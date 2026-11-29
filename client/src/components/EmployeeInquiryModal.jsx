@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
   X,
@@ -30,7 +30,10 @@ import {
   Check,
   AlertTriangle,
   Filter,
-  Briefcase
+  Briefcase,
+  Camera,
+  Trash2,
+  Eye
 } from 'lucide-react';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
@@ -105,7 +108,7 @@ const HEALTH_CONDITIONS = [
   'أخرى (يرجى التدوين في الملاحظات)'
 ];
 
-export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [], onUpdateMember, onMemberVerified }) {
+export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [], onUpdateMember, onMemberVerified, onOpenProfile = null }) {
   // Search States (Strictly National/Admin ID + رقم القيد Two-Factor Verification)
   const [searchInput, setSearchInput] = useState('');
   const [recordNumberInput, setRecordNumberInput] = useState('');
@@ -127,6 +130,11 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+
+  // Personal Photo Upload State (syncs straight to officer profile & SQLite)
+  const photoInputRef = useRef(null);
+  const [isPhotoUploading, setIsPhotoUploading] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState(null);
 
   // Complete exhaustive list of all 35 editable / completable fields
   const TRACKED_FIELDS = useMemo(() => [
@@ -207,8 +215,15 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
 
   // Load matched member record into form
   const loadMemberIntoForm = (match, autoEmail = null) => {
-    setVerifiedMember(match);
+    let savedLocalPhoto = '';
+    try {
+      savedLocalPhoto = match?.id ? (localStorage.getItem(`ubari_officer_photo_${match.id}`) || '') : '';
+    } catch (_) {}
+    const initialPhoto = (match.photo && match.photo !== '-' ? match.photo : '') || savedLocalPhoto;
+    setVerifiedMember({ ...match, photo: initialPhoto });
+    setPhotoStatus(null);
     setFormData({
+      photo: initialPhoto,
       // Career & Appointment
       appointment_decision: match.appointment_decision && match.appointment_decision !== '-' ? match.appointment_decision : '',
       appointment_date: match.appointment_date && match.appointment_date !== '-' ? match.appointment_date : '',
@@ -376,9 +391,141 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
     setSearchError(null);
     setSubmitSuccess(false);
     setSubmitError(null);
+    setPhotoStatus(null);
     setSearchInput('');
     setRecordNumberInput('');
     setShowEmptyOnly(false);
+  };
+
+  // Persist uploaded/removed personal photo straight to database & officer profile
+  const commitPhotoToProfile = async (nextPhotoDataUrl) => {
+    if (!verifiedMember) return;
+    setFormData((prev) => ({ ...prev, photo: nextPhotoDataUrl }));
+    setVerifiedMember((prev) => (prev ? { ...prev, photo: nextPhotoDataUrl, has_photo: nextPhotoDataUrl ? 1 : 0 } : prev));
+    try {
+      if (verifiedMember.id) {
+        if (nextPhotoDataUrl) {
+          localStorage.setItem(`ubari_officer_photo_${verifiedMember.id}`, nextPhotoDataUrl);
+        } else {
+          localStorage.removeItem(`ubari_officer_photo_${verifiedMember.id}`);
+        }
+      }
+    } catch (_) {}
+
+    if (onUpdateMember) {
+      const res = await onUpdateMember(
+        verifiedMember.id,
+        {
+          photo: nextPhotoDataUrl,
+          family_record: formData.family_record?.trim() || sanitizeDigits(recordNumberInput) || verifiedMember.family_record || ''
+        },
+        verifiedMember
+      );
+      if (res && res.success === false) {
+        setPhotoStatus({ type: 'error', text: res.message || 'تعذر حفظ الصورة في الخادم المركزي' });
+        setIsPhotoUploading(false);
+        return;
+      }
+      if (res && res.data) {
+        setVerifiedMember((prev) => ({ ...prev, ...res.data, photo: res.data.photo ?? nextPhotoDataUrl }));
+      }
+    }
+
+    setPhotoStatus({
+      type: 'success',
+      text: nextPhotoDataUrl
+        ? 'تم حفظ الصورة وإرسالها إلى الملف الشخصي بنجاح'
+        : 'تمت إزالة الصورة الشخصية من الملف الشخصي'
+    });
+    setIsPhotoUploading(false);
+  };
+
+  // Compress & normalize selected image (matches OfficerCardModal dimensions)
+  const handleInquiryPhotoSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const isImage =
+      (file.type && file.type.startsWith('image/')) ||
+      /\.(jpe?g|png|webp|jfif|bmp|gif|heic|avif|tiff?)$/i.test(file.name || '');
+
+    if (!isImage) {
+      setPhotoStatus({ type: 'error', text: 'يرجى اختيار ملف صورة صالح (JPG, PNG, WebP)' });
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      return;
+    }
+
+    setIsPhotoUploading(true);
+    setPhotoStatus({ type: 'info', text: 'جاري ضغط الصورة وحفظها في الملف الشخصي...' });
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    };
+    reader.onerror = () => {
+      setIsPhotoUploading(false);
+      setPhotoStatus({ type: 'error', text: 'تعذر قراءة ملف الصورة' });
+    };
+    reader.onload = (event) => {
+      const rawDataUrl = event.target?.result;
+      if (!rawDataUrl) {
+        setIsPhotoUploading(false);
+        setPhotoStatus({ type: 'error', text: 'لم يتم استلام بيانات الصورة' });
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const maxDim = 400;
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
+
+          if (!width || !height) {
+            commitPhotoToProfile(rawDataUrl);
+            return;
+          }
+
+          if (width > height && width > maxDim) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else if (height >= width && height > maxDim) {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, width, height);
+            commitPhotoToProfile(canvas.toDataURL('image/jpeg', 0.85));
+          } else {
+            commitPhotoToProfile(rawDataUrl);
+          }
+        } catch (_) {
+          commitPhotoToProfile(rawDataUrl);
+        }
+      };
+      img.onerror = () => commitPhotoToProfile(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+
+    try {
+      reader.readAsDataURL(file);
+    } catch (_) {
+      setIsPhotoUploading(false);
+      setPhotoStatus({ type: 'error', text: 'تعذر فتح الصورة المحددة' });
+    }
+  };
+
+  const handleInquiryPhotoRemove = () => {
+    if (!verifiedMember || isPhotoUploading) return;
+    setIsPhotoUploading(true);
+    commitPhotoToProfile('');
   };
 
   // Handle Input Changes
@@ -445,7 +592,10 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
         // Banking
         bank_name: formData.bank_name || '',
         bank_branch: formData.bank_branch?.trim() || '',
-        account_number: formData.account_number?.trim() || ''
+        account_number: formData.account_number?.trim() || '',
+
+        // Personal Photo synced with Profile
+        ...(formData.photo !== undefined ? { photo: formData.photo } : {})
       };
 
       // Call parent updater passing full verifiedMember so unauthenticated inquiries still identify national_id/financial_number reliably
@@ -873,11 +1023,162 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
                   <Lock size={16} style={{ color: '#d4af37' }} />
                   <span style={{ fontSize: '12px', fontWeight: 800, color: '#1e3a8a' }}>
                     البيانات السيادية الرسمية (🔒 مقفلة وغير قابلة للتعديل الذاتي):
                   </span>
+                </div>
+
+                {/* Personal Photo Bar inside Profile Header -> syncs directly to OfficerCardModal & DB */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '14px',
+                    flexWrap: 'wrap',
+                    background: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '12px',
+                    padding: '12px 14px',
+                    marginBottom: '12px'
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '78px',
+                      height: '92px',
+                      borderRadius: '10px',
+                      border: '2px solid #d4af37',
+                      background: '#ffffff',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)'
+                    }}
+                  >
+                    {(formData.photo || verifiedMember.photo) ? (
+                      <img
+                        src={formData.photo || verifiedMember.photo}
+                        alt={verifiedMember.name}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div style={{ textAlign: 'center', color: '#94a3b8', padding: '6px' }}>
+                        <User size={28} />
+                        <div style={{ fontSize: '9.5px', fontWeight: 700, marginTop: '2px' }}>لا توجد صورة</div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: '210px' }}>
+                    <div style={{ fontSize: '13px', fontWeight: 900, color: '#1e3a8a', marginBottom: '3px' }}>
+                      الصورة الشخصية الرسمية (تُحفظ مباشرة في الملف الشخصي)
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600, marginBottom: '8px' }}>
+                      عند إرفاق أو تحديث صورتك هنا تُعتمد تلقائياً في بطاقة الهوية والملف الشخصي بسجل القوة العمومية.
+                    </div>
+
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleInquiryPhotoSelect}
+                      style={{ display: 'none' }}
+                    />
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        disabled={isPhotoUploading}
+                        onClick={() => photoInputRef.current?.click()}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: isPhotoUploading ? 'wait' : 'pointer'
+                        }}
+                      >
+                        <Camera size={15} />
+                        <span>{(formData.photo || verifiedMember.photo) ? 'تغيير الصورة الشخصية' : 'إضافة صورة شخصية'}</span>
+                      </button>
+
+                      {(formData.photo || verifiedMember.photo) && (
+                        <button
+                          type="button"
+                          disabled={isPhotoUploading}
+                          onClick={handleInquiryPhotoRemove}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '7px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid #fecaca',
+                            background: '#fef2f2',
+                            color: '#b91c1c',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: isPhotoUploading ? 'wait' : 'pointer'
+                          }}
+                        >
+                          <Trash2 size={14} />
+                          <span>إزالة الصورة</span>
+                        </button>
+                      )}
+
+                      {onOpenProfile && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile({ ...verifiedMember, ...formData, photo: formData.photo || verifiedMember.photo || '' })}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '7px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid #d4af37',
+                            background: '#fffbeb',
+                            color: '#92400e',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <Eye size={14} />
+                          <span>عرض الملف الشخصي</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {photoStatus && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          color:
+                            photoStatus.type === 'error'
+                              ? '#b91c1c'
+                              : photoStatus.type === 'info'
+                              ? '#1e40af'
+                              : '#047857'
+                        }}
+                      >
+                        {photoStatus.type === 'success' ? '✅ ' : photoStatus.type === 'error' ? '❌ ' : ''}
+                        {photoStatus.text}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div

@@ -685,7 +685,18 @@ export async function selfUpdateForceMember(req, res) {
 
     const existing = check.member;
 
-    // السماح فقط بالحقول الشخصية وحقول الاتصال والمهمات العسكرية والمصرفية المعتمدة
+    const rawPhoto = updates.photo;
+    let nextPhoto = existing.photo || '';
+    if (rawPhoto !== undefined) {
+      const trimmedPhoto = String(rawPhoto || '').trim();
+      if (trimmedPhoto === '') {
+        nextPhoto = '';
+      } else if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmedPhoto) && trimmedPhoto.length <= 2000000) {
+        nextPhoto = trimmedPhoto;
+      }
+    }
+
+    // السماح فقط بالحقول الشخصية وحقول الاتصال والمهمات العسكرية والمصرفية المعتمدة والصورة الشخصية
     // الحقول السيادية (الاسم، الرتبة، الرقم الوطني، الرقم المالي، الإدارة) غير قابلة للتعديل الذاتي
     const safeUpdates = {
       phone: updates.phone !== undefined ? String(updates.phone).trim() : existing.phone,
@@ -720,7 +731,8 @@ export async function selfUpdateForceMember(req, res) {
       start_date: updates.start_date !== undefined ? String(updates.start_date).trim() : existing.start_date,
       last_promotion_decision: updates.last_promotion_decision !== undefined ? String(updates.last_promotion_decision).trim() : existing.last_promotion_decision,
       last_promotion_date: updates.last_promotion_date !== undefined ? String(updates.last_promotion_date).trim() : existing.last_promotion_date,
-      basic_salary: updates.basic_salary !== undefined ? String(updates.basic_salary).trim() : existing.basic_salary
+      basic_salary: updates.basic_salary !== undefined ? String(updates.basic_salary).trim() : existing.basic_salary,
+      photo: nextPhoto
     };
 
     // تنفيذ التحديث الفوري في SQLite بجملة مفهرسة وفائقة السرعة
@@ -759,6 +771,7 @@ export async function selfUpdateForceMember(req, res) {
         last_promotion_decision = ?,
         last_promotion_date = ?,
         basic_salary = ?,
+        photo = ?,
         self_updated = 1,
         self_updated_at = datetime('now', 'localtime'),
         updated_at = datetime('now', 'localtime')
@@ -797,6 +810,7 @@ export async function selfUpdateForceMember(req, res) {
       safeUpdates.last_promotion_decision,
       safeUpdates.last_promotion_date,
       safeUpdates.basic_salary,
+      safeUpdates.photo,
       existing.id
     ]);
 

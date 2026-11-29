@@ -89,7 +89,16 @@ function applySelfUpdatesRegistry(list) {
         (mFin && registry[mFin]) ||
         (mJob && registry[mJob]);
       if (updateEntry && updateEntry.updates) {
-        return { ...m, ...updateEntry.updates, self_updated: true, self_updated_at: updateEntry.updated_at };
+        if (updateEntry.updates.photo) {
+          try { localStorage.setItem(`ubari_officer_photo_${m.id}`, updateEntry.updates.photo); } catch (_) {}
+        }
+        return {
+          ...m,
+          ...updateEntry.updates,
+          has_photo: updateEntry.updates.photo ? 1 : (updateEntry.updates.photo === '' ? 0 : m.has_photo),
+          self_updated: true,
+          self_updated_at: updateEntry.updated_at
+        };
       }
       return m;
     });
@@ -378,9 +387,15 @@ export default function App() {
             const sFin = serverMember.financial_number ? String(serverMember.financial_number).replace(/\D/g, '') : '';
             const regUpdate = registry[String(serverMember.id)] || (sNat && registry[sNat]) || (sFin && registry[sFin]);
 
+            const localPhoto = (() => {
+              try { return localStorage.getItem(`ubari_officer_photo_${serverMember.id}`) || ''; } catch (_) { return ''; }
+            })();
+            const resolvedPhoto = serverMember.photo || prevPhotos.get(String(serverMember.id)) || (serverMember.has_photo ? localPhoto : '') || '';
+
             let mergedItem = {
               ...serverMember,
-              photo: serverMember.photo || prevPhotos.get(String(serverMember.id)) || ''
+              photo: resolvedPhoto,
+              has_photo: (serverMember.has_photo || resolvedPhoto) ? 1 : 0
             };
 
             // Only re-apply registry updates that have not yet been acknowledged by the server
@@ -388,6 +403,7 @@ export default function App() {
               mergedItem = {
                 ...mergedItem,
                 ...regUpdate.updates,
+                has_photo: regUpdate.updates.photo ? 1 : (regUpdate.updates.photo === '' ? 0 : mergedItem.has_photo),
                 self_updated: true,
                 self_updated_at: regUpdate.updated_at || mergedItem.self_updated_at
               };
@@ -445,6 +461,18 @@ export default function App() {
     const jobKey = target?.job_number ? String(target.job_number).replace(/\D/g, '') : '';
     const nowIso = new Date().toISOString();
 
+    const effectiveId = target?.id || memberId;
+    const incomingPhoto = updates?.photo !== undefined ? updates.photo : undefined;
+    if (effectiveId && incomingPhoto !== undefined) {
+      try {
+        if (incomingPhoto) {
+          localStorage.setItem(`ubari_officer_photo_${effectiveId}`, incomingPhoto);
+        } else {
+          localStorage.removeItem(`ubari_officer_photo_${effectiveId}`);
+        }
+      } catch (_) {}
+    }
+
     const applyUpdateToList = (list, extraServerData = null, pendingFlag = true) => {
       if (!Array.isArray(list) || list.length === 0) return [];
       let matchedAny = false;
@@ -459,24 +487,36 @@ export default function App() {
           (jobKey && (mJob === jobKey || mFin === jobKey));
         if (isMatch) {
           matchedAny = true;
+          const resolvedPhoto =
+            extraServerData?.photo !== undefined
+              ? extraServerData.photo
+              : (incomingPhoto !== undefined ? incomingPhoto : m.photo);
           return {
             ...m,
             ...(verifiedMemberObj || {}),
             ...updates,
             ...(extraServerData || {}),
-            self_updated: true,
+            photo: resolvedPhoto,
+            has_photo: resolvedPhoto ? 1 : (resolvedPhoto === '' ? 0 : m.has_photo),
+            self_updated: pendingFlag ? true : Boolean(extraServerData?.self_updated ?? m.self_updated),
             self_updated_at: extraServerData?.self_updated_at || nowIso
           };
         }
         return m;
       });
       if (!matchedAny && target && (target.id || memberId)) {
+        const resolvedPhoto =
+          extraServerData?.photo !== undefined
+            ? extraServerData.photo
+            : (incomingPhoto !== undefined ? incomingPhoto : target.photo);
         return [
           {
             ...target,
             ...updates,
             ...(extraServerData || {}),
             id: target.id || memberId,
+            photo: resolvedPhoto,
+            has_photo: resolvedPhoto ? 1 : (resolvedPhoto === '' ? 0 : target.has_photo),
             self_updated: true,
             self_updated_at: extraServerData?.self_updated_at || nowIso
           },
@@ -1064,22 +1104,22 @@ export default function App() {
     setShowPreviewModal(false);
   };
 
-  // Open Preview Modal for Member (معاينة بطاقة الهوية والملف الشامل مع جلب الصورة عند الطلب)
+  // Open Preview Modal for Member (معاينة بطاقة الهوية والملف الشامل مع جلب أحدث صورة من الخادم)
   const handleOpenPreview = async (member) => {
     const savedPhoto = member.photo || localStorage.getItem(`ubari_officer_photo_${member.id}`) || '';
     setPreviewMember({ ...member, photo: savedPhoto });
     setShowPreviewModal(true);
 
-    if (!savedPhoto && member.has_photo) {
+    if (member.has_photo || !savedPhoto) {
       try {
         const res = await apiFetch(`/api/force/${member.id}`);
         if (!res.ok) return;
         const json = await res.json();
         const remotePhoto = json?.data?.photo || '';
-        if (remotePhoto) {
+        if (remotePhoto && remotePhoto !== savedPhoto) {
           try { localStorage.setItem(`ubari_officer_photo_${member.id}`, remotePhoto); } catch (_) {}
-          setPreviewMember((prev) => (prev && String(prev.id) === String(member.id) ? { ...prev, photo: remotePhoto } : prev));
-          setForceMembers((prev) => prev.map((m) => (String(m.id) === String(member.id) ? { ...m, photo: remotePhoto } : m)));
+          setPreviewMember((prev) => (prev && String(prev.id) === String(member.id) ? { ...prev, photo: remotePhoto, has_photo: 1 } : prev));
+          setForceMembers((prev) => prev.map((m) => (String(m.id) === String(member.id) ? { ...m, photo: remotePhoto, has_photo: 1 } : m)));
         }
       } catch (_) {}
     }
@@ -3572,6 +3612,10 @@ export default function App() {
               forceMembers={forceMembers}
               onUpdateMember={handleSelfUpdateForceMember}
               onMemberVerified={handleMemberVerifiedBindRecord}
+              onOpenProfile={(memberObj) => {
+                setShowInquiryModal(false);
+                handleOpenPreview(memberObj);
+              }}
             />
           </Suspense>
         )}
