@@ -25,7 +25,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   // State for penalties ledger
@@ -313,22 +313,18 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   // Delete penalty
   const handleDeletePenalty = async (id) => {
     if (confirm('هل أنت متأكد من رغبتك في حذف هذا القيد من سجل العقوبات والانضباط؟')) {
-      setPenalties(prev => prev.filter(p => p.PenaltyID !== id));
-
-      try {
-        const res = await apiFetch(`/api/penalties/${id}`, {
-          method: 'DELETE'
-        }).catch(() => null);
-
-        if (!res || !res.ok) {
-          await apiFetch('api/penalties-update.php', {
-            method: 'POST',
-            body: JSON.stringify({ action: 'delete', penalty_id: id })
-          }).catch(err => console.warn('PHP delete notice:', err));
-        }
-      } catch (err) {
-        console.warn('Network sync notice on delete penalty:', err);
+      const mut = await executeApiMutation(`/api/penalties/${id}`, { method: 'DELETE' });
+      if (!mut.offline && !mut.ok && mut.status !== 404) {
+        alert(mut.message || 'تعذر حذف القيد التأديبي من قاعدة البيانات');
+        return;
       }
+      if (mut.offline) {
+        await apiFetch('api/penalties-update.php', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'delete', penalty_id: id })
+        }).catch(() => {});
+      }
+      setPenalties(prev => prev.filter(p => p.PenaltyID !== id));
     }
   };
 

@@ -7,7 +7,7 @@ import {
   deleteMail,
   getMailStats
 } from '../controllers/mailController.js';
-import { authenticateToken, requireAdmin, requireSectionAccess } from '../middleware/authMiddleware.js';
+import { authenticateToken, requireSectionAccess } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -16,6 +16,6 @@ router.get('/', authenticateToken, requireSectionAccess('mail', 'referred', 'let
 router.get('/:id', authenticateToken, requireSectionAccess('mail', 'referred', 'letters'), getMailById);
 router.post('/', authenticateToken, requireSectionAccess('mail', 'referred', 'letters'), createMail);
 router.put('/:id', authenticateToken, requireSectionAccess('mail', 'referred', 'letters'), updateMail);
-router.delete('/:id', authenticateToken, requireAdmin, deleteMail);
+router.delete('/:id', authenticateToken, requireSectionAccess('mail', 'referred', 'letters'), deleteMail);
 
 export default router;

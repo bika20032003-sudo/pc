@@ -12,6 +12,6 @@ const router = express.Router();
 router.get('/', authenticateToken, getDepartments);
 router.post('/', authenticateToken, requireSectionAccess('departments'), createDepartment);
 router.put('/:id', authenticateToken, requireSectionAccess('departments'), updateDepartment);
-router.delete('/:id', authenticateToken, requireAdmin, deleteDepartment);
+router.delete('/:id', authenticateToken, requireSectionAccess('departments'), deleteDepartment);
 
 export default router;

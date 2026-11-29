@@ -18,7 +18,7 @@ import { normalizeArabicText } from '../utils/arabicUtils.js';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 const STORAGE_KEY = 'ubari_departments';
 
@@ -171,10 +171,12 @@ export default function DepartmentsSection({ forceMembers = [] }) {
     if (!window.confirm(`هل أنت متأكد من حذف القسم: "${dept.DepartmentName}"؟`)) {
       return;
     }
+    const mut = await executeApiMutation(`/api/departments/${dept.DepartmentID}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      alert(mut.message || 'تعذر حذف القسم من قاعدة البيانات');
+      return;
+    }
     setDepartments((prev) => prev.filter((d) => d.DepartmentID !== dept.DepartmentID));
-    try {
-      await apiFetch(`/api/departments/${dept.DepartmentID}`, { method: 'DELETE' });
-    } catch (_) {}
   };
 
   const handleExportExcel = () => {

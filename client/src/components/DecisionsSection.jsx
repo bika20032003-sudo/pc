@@ -17,7 +17,7 @@ import initialDecisions from '../data/decisions_data.json';
 import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 
 const DECISION_STATUSES = [
@@ -272,23 +272,17 @@ export default function DecisionsSection({ user = {} }) {
       const method = editingId ? 'PUT' : 'POST';
 
       let savedItem = null;
-      let serverErrorMsg = '';
-      try {
-        const res = await apiFetch(url, {
-          method,
-          body: JSON.stringify(payload)
-        });
-        const json = await res.json().catch(() => null);
-        if (res.ok && json?.success && json.data) {
-          savedItem = normalizeClientDecision(json.data);
-        } else if (!res.ok && res.status !== 404) {
-          serverErrorMsg = json?.message || `تعذر الحفظ في قاعدة البيانات (رمز ${res.status})`;
-        }
-      } catch (_) {}
+      const mut = await executeApiMutation(url, {
+        method,
+        body: JSON.stringify(payload)
+      });
 
-      if (serverErrorMsg) {
-        showNotice('error', serverErrorMsg);
+      if (!mut.offline && !mut.ok && mut.status !== 404) {
+        showNotice('error', mut.message || 'تعذر الحفظ في قاعدة البيانات');
         return;
+      }
+      if (mut.ok && mut.json?.success && mut.json.data) {
+        savedItem = normalizeClientDecision(mut.json.data);
       }
 
       if (!savedItem) {
@@ -320,26 +314,20 @@ export default function DecisionsSection({ user = {} }) {
     setDecisions(optimisticList);
     persistLocalDecisions(optimisticList);
 
-    try {
-      const res = await apiFetch(`/api/decisions/${decision.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ status: nextStatus })
-      });
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (json?.success && json.data) {
-          const synced = prevList.map((d) => (Number(d.id) === Number(decision.id) ? normalizeClientDecision(json.data) : d));
-          setDecisions(synced);
-          persistLocalDecisions(synced);
-          showNotice('success', `تم تحديث حالة القرار (${decision.decision_number}/${decision.year}) إلى: ${nextStatus}`);
-        }
-      } else if (res.status !== 404) {
-        const errJson = await res.json().catch(() => null);
-        setDecisions(prevList);
-        persistLocalDecisions(prevList);
-        showNotice('error', errJson?.message || 'تعذر تحديث الحالة على الخادم');
-      }
-    } catch (_) {}
+    const mut = await executeApiMutation(`/api/decisions/${decision.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: nextStatus })
+    });
+    if (mut.ok && mut.json?.success && mut.json.data) {
+      const synced = prevList.map((d) => (Number(d.id) === Number(decision.id) ? normalizeClientDecision(mut.json.data) : d));
+      setDecisions(synced);
+      persistLocalDecisions(synced);
+      showNotice('success', `تم تحديث حالة القرار (${decision.decision_number}/${decision.year}) إلى: ${nextStatus}`);
+    } else if (!mut.offline && !mut.ok && mut.status !== 404) {
+      setDecisions(prevList);
+      persistLocalDecisions(prevList);
+      showNotice('error', mut.message || 'تعذر تحديث الحالة على الخادم');
+    }
   };
 
   const handleEditClick = (d) => {
@@ -365,19 +353,17 @@ export default function DecisionsSection({ user = {} }) {
     setDecisions(nextList);
     persistLocalDecisions(nextList);
 
-    try {
-      const res = await apiFetch(`/api/decisions/${d.id}`, { method: 'DELETE' });
-      if (!res.ok && res.status !== 404) {
-        const errJson = await res.json().catch(() => null);
-        setDecisions(prevList);
-        persistLocalDecisions(prevList);
-        showNotice('error', errJson?.message || 'تعذر حذف القرار من قاعدة البيانات');
-        return;
-      }
-      showNotice('success', `تم حذف القرار (${d.decision_number}/${d.year}) من السجل`);
-    } catch (_) {
-      showNotice('success', `تم حذف القرار (${d.decision_number}/${d.year}) محلياً`);
+    const mut = await executeApiMutation(`/api/decisions/${d.id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      setDecisions(prevList);
+      persistLocalDecisions(prevList);
+      showNotice('error', mut.message || 'تعذر حذف القرار من قاعدة البيانات');
+      return;
     }
+    showNotice('success', mut.offline
+      ? `تم حذف القرار (${d.decision_number}/${d.year}) محلياً`
+      : `تم حذف القرار (${d.decision_number}/${d.year}) نهائياً من قاعدة البيانات`
+    );
   };
 
   const handleViewAttachment = async (d) => {

@@ -1,6 +1,6 @@
 import express from 'express';
 import { getPenalties, createPenalty, deletePenalty, toggleApplied } from '../controllers/penaltiesController.js';
-import { authenticateToken, requireAdmin, requireSectionAccess } from '../middleware/authMiddleware.js';
+import { authenticateToken, requireSectionAccess } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -10,8 +10,8 @@ router.get('/', authenticateToken, requireSectionAccess('penalties'), getPenalti
 // POST create penalty (authenticated)
 router.post('/', authenticateToken, requireSectionAccess('penalties'), createPenalty);
 
-// DELETE penalty (authenticated admin)
-router.delete('/:id', authenticateToken, requireAdmin, deletePenalty);
+// DELETE penalty (authenticated section access)
+router.delete('/:id', authenticateToken, requireSectionAccess('penalties'), deletePenalty);
 
 // POST toggle penalty applied status (authenticated)
 router.post('/:id/toggle-applied', authenticateToken, requireSectionAccess('penalties'), toggleApplied);

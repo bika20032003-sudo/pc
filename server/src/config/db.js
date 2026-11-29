@@ -968,9 +968,11 @@ export async function initDatabase() {
       }
     }
 
-    // 18. ترحيل سجل القرارات والأوامر القيادية (إن كان الجدول فارغاً)
+    // 18. ترحيل سجل القرارات والأوامر القيادية مرة واحدة فقط (عدم إعادة التعبئة بعد حذف السجلات)
+    await dbInstance.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT);');
+    const decisionsSeeded = await dbInstance.get("SELECT value FROM app_meta WHERE key = 'seeded_decisions'");
     const decisionsCountRow = await dbInstance.get('SELECT COUNT(*) as c FROM decisions');
-    if (!decisionsCountRow || decisionsCountRow.c === 0) {
+    if (!decisionsSeeded && (!decisionsCountRow || decisionsCountRow.c === 0)) {
       let decJsonPath = path.resolve(__dirname, '../data/decisions_data.json');
       if (!fs.existsSync(decJsonPath)) {
         decJsonPath = path.resolve(__dirname, '../../../client/src/data/decisions_data.json');
@@ -998,6 +1000,7 @@ export async function initDatabase() {
                 ]);
               }
               await dStmt.finalize();
+              await dbInstance.run("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('seeded_decisions', '1')");
               await dbInstance.run('COMMIT;');
               console.log(`⚖️ تم ترحيل ${parsedDec.length} قراراً إلى سجل القرارات والأوامر في SQLite.`);
             } catch (txErr) {
@@ -1008,6 +1011,8 @@ export async function initDatabase() {
           console.warn('تنبيه: تعذر ترحيل decisions_data:', err.message);
         }
       }
+    } else if (decisionsCountRow && decisionsCountRow.c > 0 && !decisionsSeeded) {
+      await dbInstance.run("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('seeded_decisions', '1')");
     }
 
     isConnected = true;

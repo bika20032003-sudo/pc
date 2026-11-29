@@ -46,7 +46,7 @@ import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 // Sample pre-seeded employees matching reference image 4 + directorate officers
 const SAMPLE_EMPLOYEES = [
@@ -840,23 +840,21 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
 
   // Delete from archive & backend SQLite
   const handleDeleteTemplate = async (id, name) => {
-    if (window.confirm(`هل أنت متأكد من حذف المستند الخاص بـ "${name}" نهائياً من قاعدة البيانات؟`)) {
-      const updated = savedTemplates.filter(t => t.id !== id);
-      setSavedTemplates(updated);
-      localStorage.setItem('ubari_generated_templates', JSON.stringify(updated));
-      if (activeDocument && activeDocument.id === id) {
-        setShowDocModal(false);
-      }
-
-      try {
-        await apiFetch(`/api/mail/${id}`, { method: 'DELETE' });
-      } catch (err) {
-        console.warn('تم حذف النموذج محلياً:', err.message);
-      }
-
-      setNotificationMsg('✅ تم حذف النموذج رسمياً من قاعدة البيانات');
-      setTimeout(() => setNotificationMsg(''), 4000);
+    if (!window.confirm(`هل أنت متأكد من حذف المستند الخاص بـ "${name}" نهائياً من قاعدة البيانات؟`)) return;
+    const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف المستند من قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
     }
+    const updated = savedTemplates.filter(t => t.id !== id);
+    setSavedTemplates(updated);
+    localStorage.setItem('ubari_generated_templates', JSON.stringify(updated));
+    if (activeDocument && activeDocument.id === id) {
+      setShowDocModal(false);
+    }
+    setNotificationMsg(mut.offline ? '✅ تم حذف النموذج محلياً' : '✅ تم حذف النموذج رسمياً من قاعدة البيانات');
+    setTimeout(() => setNotificationMsg(''), 4000);
   };
 
   // Filtered archive list

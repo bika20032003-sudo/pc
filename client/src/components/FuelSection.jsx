@@ -19,7 +19,7 @@ import initialFuelData from '../data/fuel_data.json';
 import vehiclesData from '../data/vehicles_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import * as XLSX from 'xlsx';
 
@@ -178,31 +178,28 @@ export default function FuelSection({ user, forceMembers = [] }) {
       date: shipmentForm.date || new Date().toISOString().slice(0, 10)
     };
 
-    try {
-      const res = await apiFetch('/api/fuel/shipment', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      if (res.status !== 404) {
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-          showNotice('error', json?.message || 'تعذر تسجيل الشحنة في قاعدة البيانات');
-          return;
-        }
-        if (json?.success && json.data) {
-          setFuelData(json.data);
-          setShipmentForm({
-            station: 'المحطة الرئيسية',
-            fuel_type: 'بنزين 95 ممتاز',
-            quantity: '',
-            supplier: '',
-            date: new Date().toISOString().slice(0, 10)
-          });
-          showNotice('success', `✅ تم إيداع الشحنة (${qty.toLocaleString('ar-LY')} لتر) وحفظها في قاعدة البيانات المركزية`);
-          return;
-        }
+    const addMut = await executeApiMutation('/api/fuel/shipment', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    if (!addMut.offline) {
+      if (!addMut.ok && addMut.status !== 404) {
+        showNotice('error', addMut.message || 'تعذر تسجيل الشحنة في قاعدة البيانات');
+        return;
       }
-    } catch (_) {}
+      if (addMut.ok && addMut.json?.success && addMut.json.data) {
+        setFuelData(addMut.json.data);
+        setShipmentForm({
+          station: 'المحطة الرئيسية',
+          fuel_type: 'بنزين 95 ممتاز',
+          quantity: '',
+          supplier: '',
+          date: new Date().toISOString().slice(0, 10)
+        });
+        showNotice('success', `✅ تم إيداع الشحنة (${qty.toLocaleString('ar-LY')} لتر) وحفظها في قاعدة البيانات المركزية`);
+        return;
+      }
+    }
 
     const newShipment = { id: Date.now(), ...payload };
     setFuelData((prev) => ({
@@ -231,23 +228,20 @@ export default function FuelSection({ user, forceMembers = [] }) {
     );
     if (!confirmed) return;
 
-    try {
-      const res = await apiFetch(`/api/fuel/shipment/${shipment.id}`, {
-        method: 'DELETE'
-      });
-      if (res.status !== 404) {
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-          showNotice('error', json?.message || 'تعذر حذف الشحنة من قاعدة البيانات');
-          return;
-        }
-        if (json?.success && json.data) {
-          setFuelData(json.data);
-          showNotice('success', '🗑️ تم حذف الشحنة وتحديث رصيد المحطة في قاعدة البيانات');
-          return;
-        }
+    const delMut = await executeApiMutation(`/api/fuel/shipment/${shipment.id}`, {
+      method: 'DELETE'
+    });
+    if (!delMut.offline && delMut.status !== 404) {
+      if (!delMut.ok) {
+        showNotice('error', delMut.message || 'تعذر حذف الشحنة من قاعدة البيانات');
+        return;
       }
-    } catch (_) {}
+      if (delMut.json?.success && delMut.json.data) {
+        setFuelData(delMut.json.data);
+        showNotice('success', '🗑️ تم حذف الشحنة وتحديث رصيد المحطة في قاعدة البيانات');
+        return;
+      }
+    }
 
     const currentBalance = shipment.station === 'المحطة الفرعية' ? fuelData.sub_balance : fuelData.main_balance;
     if (currentBalance < qty) {

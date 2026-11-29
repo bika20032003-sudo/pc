@@ -14,7 +14,7 @@ router.get('/', authenticateToken, requireSectionAccess('leaves'), getLeaves);
 router.post('/', authenticateToken, requireSectionAccess('leaves'), createLeave);
 router.put('/:id', authenticateToken, requireSectionAccess('leaves'), updateLeave);
 router.post('/:id/resume', authenticateToken, requireSectionAccess('leaves'), resumeDuty);
-router.delete('/:id', authenticateToken, requireAdmin, deleteLeave);
+router.delete('/:id', authenticateToken, requireSectionAccess('leaves'), deleteLeave);
 
 export default router;
 

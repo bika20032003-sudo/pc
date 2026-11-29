@@ -9,7 +9,7 @@ import { normalizeArabicText } from '../utils/arabicUtils';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import QRCode from 'qrcode';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 // دالة احتساب الحالات الزمنية والتنبيهات بدقة عالية
 function calculateLeaveStatus(leave, baseDate = new Date()) {
@@ -553,18 +553,18 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
   // حذف إجازة
   const handleDeleteLeave = async (id) => {
     if (window.confirm('هل أنت متأكد من حذف هذا القيد من سجل الإجازات المركزي؟')) {
-      setLeaves(prev => prev.filter(l => l.LeaveID !== id));
-      try {
-        const res = await apiFetch(`/api/leaves/${id}`, { method: 'DELETE' }).catch(() => null);
-        if (!res || !res.ok) {
-          await apiFetch('api/leaves-update.php', {
-            method: 'POST',
-            body: JSON.stringify({ action: 'delete', leave_id: id })
-          }).catch(() => {});
-        }
-      } catch (err) {
-        console.warn('تم الحذف محلياً:', err.message);
+      const mut = await executeApiMutation(`/api/leaves/${id}`, { method: 'DELETE' });
+      if (!mut.offline && !mut.ok && mut.status !== 404) {
+        alert(mut.message || 'تعذر حذف قيد الإجازة من قاعدة البيانات');
+        return;
       }
+      if (mut.offline) {
+        await apiFetch('api/leaves-update.php', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'delete', leave_id: id })
+        }).catch(() => {});
+      }
+      setLeaves(prev => prev.filter(l => l.LeaveID !== id));
     }
   };
 

@@ -21,6 +21,6 @@ router.post('/self-update', selfInquiryLimiter, selfUpdateForceMember);
 router.get('/:id', authenticateToken, getForceMemberById);
 router.post('/', authenticateToken, requireSectionAccess('force'), createForceMember);
 router.put('/:id', authenticateToken, requireSectionAccess('force'), updateForceMember);
-router.delete('/:id', authenticateToken, requireAdmin, deleteForceMember);
+router.delete('/:id', authenticateToken, requireSectionAccess('force'), deleteForceMember);
 
 export default router;

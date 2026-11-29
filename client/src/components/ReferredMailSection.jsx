@@ -4,7 +4,7 @@ import initialReferred from '../data/referred_mail_data.json';
 import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 
 const STATUS_OPTIONS = [
@@ -261,19 +261,17 @@ export default function ReferredMailSection({ user = {} }) {
     const id = item.id || item.ReferralID;
     if (!window.confirm('هل أنت متأكد من حذف هذه المعاملة المحالة نهائياً؟')) return;
 
-    try {
-      const res = await apiFetch(`/api/mail/${id}`, { method: 'DELETE' });
-      if (res.status !== 404 && !res.ok) {
-        const errJson = await res.json().catch(() => null);
-        showNotice('error', errJson?.message || 'يتطلب الحذف صلاحية المسؤول');
-        return;
-      }
-    } catch (err) {
-      console.warn('Referred delete offline note:', err.message);
+    const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      showNotice('error', mut.message || 'تعذر حذف المعاملة المحالة من قاعدة البيانات');
+      return;
     }
 
     setReferredList((prev) => prev.filter((r) => String(r.id || r.ReferralID) !== String(id)));
-    showNotice('success', '🗑️ تم حذف المعاملة المحالة من السجل');
+    showNotice('success', mut.offline
+      ? '🗑️ تم حذف المعاملة المحالة محلياً'
+      : '🗑️ تم حذف المعاملة المحالة نهائياً من قاعدة البيانات'
+    );
   };
 
   // Print Referral Card A4

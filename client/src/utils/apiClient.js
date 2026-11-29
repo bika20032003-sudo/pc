@@ -35,6 +35,31 @@ export async function apiFetch(url, options = {}) {
   });
 }
 
+/**
+ * Executes an API mutation (POST/PUT/DELETE) and cleanly distinguishes a live JSON
+ * backend response from static hosting 404 HTML or unreachable dev-proxy 5xx responses.
+ */
+export async function executeApiMutation(url, options = {}) {
+  try {
+    const res = await apiFetch(url, options);
+    const contentType = res.headers?.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    if (!isJson) {
+      return { offline: true, ok: false, status: res.status, json: null };
+    }
+    const json = await res.json().catch(() => null);
+    return {
+      offline: false,
+      ok: res.ok,
+      status: res.status,
+      json,
+      message: json?.message || (res.ok ? '' : `تعذر تنفيذ العملية على الخادم (رمز ${res.status})`)
+    };
+  } catch (err) {
+    return { offline: true, ok: false, status: 0, json: null, message: err?.message || '' };
+  }
+}
+
 // Pure-JS SHA-256 fallback for non-HTTPS LAN origins where crypto.subtle is undefined
 function sha256Fallback(ascii) {
   const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));

@@ -14,7 +14,7 @@ router.get('/', authenticateToken, getVehicleList);
 router.post('/replace', authenticateToken, requireAdmin, replaceVehicleList);
 router.post('/', authenticateToken, requireSectionAccess('vehicles'), createVehicle);
 router.put('/:id', authenticateToken, requireSectionAccess('vehicles'), updateVehicle);
-router.delete('/:id', authenticateToken, requireAdmin, deleteVehicle);
+router.delete('/:id', authenticateToken, requireSectionAccess('vehicles'), deleteVehicle);
 
 export default router;
 

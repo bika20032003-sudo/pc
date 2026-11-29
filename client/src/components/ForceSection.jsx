@@ -26,7 +26,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 const EMPTY_FORCE_FORM = {
   type: 'شرطي', // شرطي أو مدني
@@ -295,20 +295,33 @@ export default function ForceSection({
     }
   };
 
-  const handleDeleteMember = (id, name) => {
-    if (confirm(`هل أنت متأكد من حذف قيد (${name}) نهائياً من القوة العمومية؟`)) {
-      const updated = forceMembers.filter((m) => m.id !== id);
-      if (setForceMembers) setForceMembers(updated);
+  const handleDeleteMember = async (id, name) => {
+    if (!confirm(`هل أنت متأكد من حذف قيد (${name}) نهائياً من القوة العمومية؟`)) return;
+    const prev = forceMembers;
+    const updated = forceMembers.filter((m) => m.id !== id);
+    if (setForceMembers) setForceMembers(updated);
+    try {
+      const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+      localStorage.setItem('ubari_force_members', JSON.stringify(light));
+    } catch (e) {}
+
+    const mut = await executeApiMutation(`/api/force/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      if (setForceMembers) setForceMembers(prev);
       try {
-        localStorage.setItem('ubari_force_members', JSON.stringify(updated));
+        const lightPrev = prev.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+        localStorage.setItem('ubari_force_members', JSON.stringify(lightPrev));
       } catch (e) {}
-
-      apiFetch(`/api/force/${id}`, { method: 'DELETE' }).catch(() => {});
-
       if (setNotificationMsg) {
-        setNotificationMsg(`تم حذف قيد (${name}) بنجاح`);
-        setTimeout(() => setNotificationMsg(''), 4000);
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف القيد من قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
       }
+      return;
+    }
+
+    if (setNotificationMsg) {
+      setNotificationMsg(mut.offline ? `تم حذف قيد (${name}) محلياً` : `تم حذف قيد (${name}) نهائياً من قاعدة البيانات`);
+      setTimeout(() => setNotificationMsg(''), 4000);
     }
   };
 

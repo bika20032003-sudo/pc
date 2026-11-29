@@ -33,7 +33,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import initialVehiclesData from '../data/vehicles_data.json';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 
 const API_BASE_URL = '/api/vehicles';
@@ -439,16 +439,12 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
 
   const handleDeleteVehicle = async (id, plate) => {
     if (!window.confirm(`هل أنت متأكد من حذف المركبة ذات اللوحة (${plate}) من السجل؟`)) return;
-    try {
-      const res = await apiFetch(`${API_BASE_URL}/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setVehicles(prev => prev.filter(v => v.id !== id));
-      } else {
-        setVehicles(prev => prev.filter(v => v.id !== id));
-      }
-    } catch (err) {
-      setVehicles(prev => prev.filter(v => v.id !== id));
+    const mut = await executeApiMutation(`${API_BASE_URL}/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      alert(mut.message || 'تعذر حذف المركبة من قاعدة البيانات');
+      return;
     }
+    setVehicles(prev => prev.filter(v => v.id !== id));
   };
 
   // Export to Excel

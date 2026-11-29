@@ -25,7 +25,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import initialWeaponsData from '../data/weapons_data.json';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 const API_BASE_URL = '/api/weapons';
 
@@ -389,17 +389,21 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
   };
 
   // Delete Weapon
-  const handleDeleteWeapon = (w) => {
+  const handleDeleteWeapon = async (w) => {
     const id = w.id || w.WeaponID;
     const num = w.weapon_number || w.WeaponNumber || '';
     if (!window.confirm(`تحذير رسمي:\nهل أنت متأكد من مسح وإسقاط السلاح رقم (${num}) من سجلات العهدة؟`)) {
       return;
     }
 
-    apiFetch(`${API_BASE_URL}/${id}`, { method: 'DELETE' }).catch(() => {});
+    const mut = await executeApiMutation(`${API_BASE_URL}/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      showToast(`⚠️ ${mut.message || 'تعذر مسح السلاح من قاعدة البيانات'}`);
+      return;
+    }
     const updated = weapons.filter(item => (item.id || item.WeaponID) !== id);
     saveWeaponsState(updated);
-    showToast(`تم مسح السلاح رقم (${num}) من السجلات بنجاح 🗑️`);
+    showToast(mut.offline ? `تم مسح السلاح رقم (${num}) محلياً 🗑️` : `تم مسح السلاح رقم (${num}) من قاعدة البيانات بنجاح 🗑️`);
   };
 
   // Export to Excel / CSV with Arabic UTF-8 BOM

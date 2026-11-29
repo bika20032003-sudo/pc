@@ -46,7 +46,7 @@ import initialReferredMail from '../data/referred_mail_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 
 // Default initial Outgoing Mail matching Image 1 & Image 3
@@ -484,56 +484,50 @@ export default function MailSection({ user, forceMembers = [] }) {
 
   // Delete Outgoing Mail Item - Real Deletion from SQLite & State
   const handleDeleteOutgoing = async (id) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا السجل الصادر نهائياً من قاعدة البيانات والمنظومة؟')) {
-      const updated = outgoingList.filter(o => o.id !== id);
-      setOutgoingList(updated);
-      localStorage.setItem('ubari_outgoing_mail', JSON.stringify(updated));
-
-      try {
-        await apiFetch(`/api/mail/${id}`, { method: 'DELETE' });
-      } catch (err) {
-        console.warn('تم حذف الصادر محلياً:', err.message);
-      }
-
-      setNotificationMsg('تم حذف السجل الصادر بنجاح من قاعدة البيانات المركزية');
-      setTimeout(() => setNotificationMsg(''), 4000);
+    if (!window.confirm('هل أنت متأكد من حذف هذا السجل الصادر نهائياً من قاعدة البيانات والمنظومة؟')) return;
+    const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف السجل الصادر من قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
     }
+    const updated = outgoingList.filter(o => o.id !== id);
+    setOutgoingList(updated);
+    localStorage.setItem('ubari_outgoing_mail', JSON.stringify(updated));
+    setNotificationMsg(mut.offline ? 'تم حذف السجل الصادر محلياً' : 'تم حذف السجل الصادر بنجاح من قاعدة البيانات المركزية');
+    setTimeout(() => setNotificationMsg(''), 4000);
   };
 
   // Delete Incoming Mail Item - Real Deletion from SQLite & State
   const handleDeleteIncoming = async (id) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا السجل الوارد نهائياً من قاعدة البيانات؟')) {
-      const updated = incomingList.filter(i => i.id !== id);
-      setIncomingList(updated);
-      localStorage.setItem('ubari_incoming_mail', JSON.stringify(updated));
-
-      try {
-        await apiFetch(`/api/mail/${id}`, { method: 'DELETE' });
-      } catch (err) {
-        console.warn('تم حذف الوارد محلياً:', err.message);
-      }
-
-      setNotificationMsg('تم حذف السجل الوارد بنجاح');
-      setTimeout(() => setNotificationMsg(''), 4000);
+    if (!window.confirm('هل أنت متأكد من حذف هذا السجل الوارد نهائياً من قاعدة البيانات؟')) return;
+    const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف السجل الوارد من قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
     }
+    const updated = incomingList.filter(i => i.id !== id);
+    setIncomingList(updated);
+    localStorage.setItem('ubari_incoming_mail', JSON.stringify(updated));
+    setNotificationMsg(mut.offline ? 'تم حذف السجل الوارد محلياً' : 'تم حذف السجل الوارد بنجاح من قاعدة البيانات');
+    setTimeout(() => setNotificationMsg(''), 4000);
   };
 
   // Delete Referred Mail Item - Real Deletion from SQLite & State
   const handleDeleteReferred = async (id) => {
-    if (window.confirm('هل أنت متأكد من حذف هذه المعاملة المحالة نهائياً؟')) {
-      const updated = referredList.filter(r => (r.id !== id && r.ReferralID !== id));
-      setReferredList(updated);
-      localStorage.setItem('ubari_referred_mail', JSON.stringify(updated));
-
-      try {
-        await apiFetch(`/api/mail/${id}`, { method: 'DELETE' });
-      } catch (err) {
-        console.warn('تم حذف المحال محلياً:', err.message);
-      }
-
-      setNotificationMsg('تم حذف المعاملة المحالة بنجاح');
-      setTimeout(() => setNotificationMsg(''), 4000);
+    if (!window.confirm('هل أنت متأكد من حذف هذه المعاملة المحالة نهائياً؟')) return;
+    const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok && mut.status !== 404) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف المعاملة المحالة من قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
     }
+    const updated = referredList.filter(r => (r.id !== id && r.ReferralID !== id));
+    setReferredList(updated);
+    localStorage.setItem('ubari_referred_mail', JSON.stringify(updated));
+    setNotificationMsg(mut.offline ? 'تم حذف المعاملة المحالة محلياً' : 'تم حذف المعاملة المحالة بنجاح من قاعدة البيانات');
+    setTimeout(() => setNotificationMsg(''), 4000);
   };
 
   // Save Letter Edits to Outgoing List & SQLite Database

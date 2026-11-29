@@ -14,6 +14,6 @@ router.get('/', authenticateToken, requireSectionAccess('operations'), getOperat
 router.post('/', authenticateToken, requireSectionAccess('operations'), createOperationsLocation);
 router.post('/logs', authenticateToken, requireSectionAccess('operations'), addOperationsLog);
 router.put('/:id', authenticateToken, requireSectionAccess('operations'), updateOperationsLocation);
-router.delete('/:id', authenticateToken, requireAdmin, deleteOperationsLocation);
+router.delete('/:id', authenticateToken, requireSectionAccess('operations'), deleteOperationsLocation);
 
 export default router;
