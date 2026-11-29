@@ -303,8 +303,14 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
       } catch (_) {}
     }
 
-    // 2. التحقق المحلي الاحتياطي في وضع العرض الثابت (تحميل البيانات كسولاً فقط عند عدم توفر الخادم)
+    // 2. التحقق المحلي الاحتياطي في وضع العرض الثابت (قراءة الكاش المحلي أو التحميل الكسول عند عدم توفر الخادم)
     let searchPool = forceMembers;
+    if (!searchPool || searchPool.length === 0) {
+      try {
+        const cached = JSON.parse(localStorage.getItem('ubari_force_members') || '[]');
+        if (Array.isArray(cached) && cached.length > 0) searchPool = cached;
+      } catch (_) {}
+    }
     if (!searchPool || searchPool.length === 0) {
       try {
         const mod = await import('../data/force_data.json');
@@ -430,12 +436,16 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
         account_number: formData.account_number?.trim() || ''
       };
 
-      // Call parent updater which updates memory, localStorage, and calls backend API safely
+      // Call parent updater passing full verifiedMember so unauthenticated inquiries still identify national_id/financial_number reliably
       if (onUpdateMember) {
-        const res = await onUpdateMember(verifiedMember.id, {
-          ...updates,
-          family_record: updates.family_record || sanitizeDigits(recordNumberInput)
-        });
+        const res = await onUpdateMember(
+          verifiedMember.id,
+          {
+            ...updates,
+            family_record: updates.family_record || sanitizeDigits(recordNumberInput)
+          },
+          verifiedMember
+        );
         if (res && res.success === false) {
           setSubmitError(res.message || 'تعذر حفظ التعديلات على الخادم المركزي.');
           return;

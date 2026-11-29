@@ -145,6 +145,13 @@ export default function ForceSection({
     }
   }, [externalEditingMember, clearExternalEditingMember]);
 
+  // Pull latest central SQLite records immediately when opening ForceSection
+  useEffect(() => {
+    if (onSyncForce) {
+      onSyncForce(true);
+    }
+  }, [onSyncForce]);
+
   // Open Form to Add Personnel
   const handleOpenAdd = () => {
     setEditingMemberId(null);
@@ -1762,8 +1769,24 @@ export default function ForceSection({
                       );
                     })()}
                       <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                           <span>{m.name}</span>
+                          {Boolean(m.self_updated) && (
+                            <span
+                              style={{
+                                background: '#dcfce7',
+                                color: '#166534',
+                                border: '1px solid #86efac',
+                                padding: '1px 7px',
+                                borderRadius: '10px',
+                                fontSize: '10px',
+                                fontWeight: 800
+                              }}
+                              title="تم استكمال وتحديث البيانات من بوابة الاستعلام الذاتي"
+                            >
+                              ✓ محدّث ذاتياً
+                            </span>
+                          )}
                           {(() => {
                             const penalty =
                               penalizedMembersMap.get(String(m.national_id || '').trim()) ||

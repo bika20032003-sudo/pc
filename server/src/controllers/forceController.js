@@ -23,6 +23,7 @@ const FORCE_LITE_COLUMNS = `
   diseases, height, weight, department, job_title, job_status, start_date,
   appointment_decision, appointment_date, last_promotion_decision, last_promotion_date,
   financial_number, basic_salary, bank_name, bank_branch, account_number, notes,
+  self_updated, self_updated_at,
   CASE WHEN photo IS NOT NULL AND photo != '' THEN 1 ELSE 0 END AS has_photo,
   created_at, updated_at
 `;
@@ -558,9 +559,9 @@ async function verifyMemberIdentity(db, { id, identifier, national_id, financial
   const candidates = await db.all(`
     SELECT * FROM force_members
     WHERE
-      (national_id IS NOT NULL AND national_id != '' AND REPLACE(national_id, ' ', '') IN (?, ?, ?))
-      OR (financial_number IS NOT NULL AND financial_number != '' AND REPLACE(financial_number, ' ', '') IN (?, ?, ?))
-      OR (job_number IS NOT NULL AND job_number != '' AND REPLACE(job_number, ' ', '') IN (?, ?, ?))
+      (national_id IS NOT NULL AND national_id != '' AND REPLACE(REPLACE(national_id, ' ', ''), '-', '') IN (?, ?, ?))
+      OR (financial_number IS NOT NULL AND financial_number != '' AND REPLACE(REPLACE(financial_number, ' ', ''), '-', '') IN (?, ?, ?))
+      OR (job_number IS NOT NULL AND job_number != '' AND REPLACE(REPLACE(job_number, ' ', ''), '-', '') IN (?, ?, ?))
   `, [
     cleanIdent || '___NONE___', cleanNat || '___NONE___', cleanFin || '___NONE___',
     cleanIdent || '___NONE___', cleanNat || '___NONE___', cleanFin || '___NONE___',
@@ -728,6 +729,8 @@ export async function selfUpdateForceMember(req, res) {
         last_promotion_decision = ?,
         last_promotion_date = ?,
         basic_salary = ?,
+        self_updated = 1,
+        self_updated_at = datetime('now', 'localtime'),
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `, [
@@ -770,7 +773,11 @@ export async function selfUpdateForceMember(req, res) {
     const updated = await db.get('SELECT * FROM force_members WHERE id = ?', [existing.id]);
 
     // مزامنة الملف الاحتياطي JSON بشكل غير متزامن ومجمّع في الخلفية دون تعطيل الاستجابة الفورية للمنتسب
-    scheduleJsonSync(existing.id, safeUpdates);
+    scheduleJsonSync(existing.id, {
+      ...safeUpdates,
+      self_updated: 1,
+      self_updated_at: updated?.self_updated_at || new Date().toISOString()
+    });
 
     return res.status(200).json({
       success: true,

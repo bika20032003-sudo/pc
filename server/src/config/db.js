@@ -336,10 +336,16 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_penalties_type ON penalties(penalty_type);
     `);
 
-    // 10b. إضافة عمود الصورة الشخصية لجدول القوة العمومية إن لم يكن موجوداً
+    // 10b. إضافة أعمدة الصورة الشخصية والتحديث الذاتي لجدول القوة العمومية إن لم تكن موجودة
     const forceCols = await dbInstance.all('PRAGMA table_info(force_members)');
     if (forceCols && !forceCols.some(c => c.name === 'photo')) {
       await dbInstance.exec('ALTER TABLE force_members ADD COLUMN photo TEXT;');
+    }
+    if (forceCols && !forceCols.some(c => c.name === 'self_updated')) {
+      await dbInstance.exec('ALTER TABLE force_members ADD COLUMN self_updated INTEGER DEFAULT 0;');
+    }
+    if (forceCols && !forceCols.some(c => c.name === 'self_updated_at')) {
+      await dbInstance.exec('ALTER TABLE force_members ADD COLUMN self_updated_at TEXT;');
     }
 
     // 11. جدول الأقسام والمراكز المعتمدة

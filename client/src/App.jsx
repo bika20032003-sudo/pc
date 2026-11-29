@@ -82,7 +82,12 @@ function applySelfUpdatesRegistry(list) {
     return list.map(m => {
       const mNat = m.national_id ? String(m.national_id).replace(/\D/g, '') : '';
       const mFin = m.financial_number ? String(m.financial_number).replace(/\D/g, '') : '';
-      const updateEntry = registry[String(m.id)] || (mNat && registry[mNat]) || (mFin && registry[mFin]);
+      const mJob = m.job_number ? String(m.job_number).replace(/\D/g, '') : '';
+      const updateEntry =
+        registry[String(m.id)] ||
+        (mNat && registry[mNat]) ||
+        (mFin && registry[mFin]) ||
+        (mJob && registry[mJob]);
       if (updateEntry && updateEntry.updates) {
         return { ...m, ...updateEntry.updates, self_updated: true, self_updated_at: updateEntry.updated_at };
       }
@@ -417,49 +422,96 @@ export default function App() {
   }, []);
 
   // Self-update handler for employees (inquiry portal)
-  const handleSelfUpdateForceMember = async (memberId, updates) => {
-    // 0. Locate target member
-    const target = forceMembers.find((m) =>
-      (memberId && (Number(m.id) === Number(memberId) || m.id === memberId))
-    );
+  const handleSelfUpdateForceMember = async (memberId, updates, verifiedMemberObj = null) => {
+    // 0. Locate target member (from state OR passed verifiedMemberObj when unauthenticated lazy mode)
+    let workingList = forceMembers;
+    if (!Array.isArray(workingList) || workingList.length === 0) {
+      try {
+        const cached = JSON.parse(localStorage.getItem('ubari_force_members') || '[]');
+        if (Array.isArray(cached) && cached.length > 0) workingList = cached;
+      } catch (_) {}
+      if (!workingList || workingList.length === 0) {
+        const fallback = await loadFallbackForceData();
+        if (Array.isArray(fallback) && fallback.length > 0) workingList = fallback;
+      }
+    }
+
+    const foundInList = Array.isArray(workingList)
+      ? workingList.find((m) => memberId && (Number(m.id) === Number(memberId) || m.id === memberId))
+      : null;
+    const target = foundInList || verifiedMemberObj || {};
     const natKey = target?.national_id ? String(target.national_id).replace(/\D/g, '') : '';
     const finKey = target?.financial_number ? String(target.financial_number).replace(/\D/g, '') : '';
+    const jobKey = target?.job_number ? String(target.job_number).replace(/\D/g, '') : '';
+    const nowIso = new Date().toISOString();
+
+    const applyUpdateToList = (list, extraServerData = null, pendingFlag = true) => {
+      if (!Array.isArray(list) || list.length === 0) return [];
+      let matchedAny = false;
+      const mapped = list.map((m) => {
+        const mNat = m.national_id ? String(m.national_id).replace(/\D/g, '') : '';
+        const mFin = m.financial_number ? String(m.financial_number).replace(/\D/g, '') : '';
+        const mJob = m.job_number ? String(m.job_number).replace(/\D/g, '') : '';
+        const isMatch =
+          (memberId && (Number(m.id) === Number(memberId) || m.id === memberId)) ||
+          (natKey && mNat === natKey) ||
+          (finKey && (mFin === finKey || mJob === finKey)) ||
+          (jobKey && (mJob === jobKey || mFin === jobKey));
+        if (isMatch) {
+          matchedAny = true;
+          return {
+            ...m,
+            ...(verifiedMemberObj || {}),
+            ...updates,
+            ...(extraServerData || {}),
+            self_updated: true,
+            self_updated_at: extraServerData?.self_updated_at || nowIso
+          };
+        }
+        return m;
+      });
+      if (!matchedAny && target && (target.id || memberId)) {
+        return [
+          {
+            ...target,
+            ...updates,
+            ...(extraServerData || {}),
+            id: target.id || memberId,
+            self_updated: true,
+            self_updated_at: extraServerData?.self_updated_at || nowIso
+          },
+          ...mapped
+        ];
+      }
+      return mapped;
+    };
 
     // 1. Update React state immediately on this device with self-update flags
-    const updated = forceMembers.map((m) => {
-      const isMatch =
-        (memberId && (Number(m.id) === Number(memberId) || m.id === memberId)) ||
-        (natKey && m.national_id && String(m.national_id).replace(/\D/g, '') === natKey) ||
-        (finKey && m.financial_number && String(m.financial_number).replace(/\D/g, '') === finKey);
+    const updated = applyUpdateToList(workingList);
+    if (updated.length > 0) {
+      setForceMembers(updated);
+    }
 
-      if (isMatch) {
-        return {
-          ...m,
-          ...updates,
-          self_updated: true,
-          self_updated_at: new Date().toISOString()
-        };
-      }
-      return m;
-    });
-    setForceMembers(updated);
-
-    // 2. Persist in localStorage and update resilient registry
+    // 2. Persist in localStorage (ONLY when non-empty) and update resilient registry
     try {
-      localStorage.setItem('ubari_force_members', JSON.stringify(updated));
+      if (updated.length > 0) {
+        const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+        localStorage.setItem('ubari_force_members', JSON.stringify(light));
+      }
 
       const registry = JSON.parse(localStorage.getItem('ubari_self_updates_registry') || '{}');
       const regEntry = {
-        memberId,
-        national_id: target?.national_id,
-        financial_number: target?.financial_number,
+        memberId: target.id || memberId,
+        national_id: target?.national_id || '',
+        financial_number: target?.financial_number || target?.job_number || '',
         updates,
         pendingSync: true,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       };
       if (memberId) registry[String(memberId)] = regEntry;
       if (natKey) registry[natKey] = regEntry;
       if (finKey) registry[finKey] = regEntry;
+      if (jobKey) registry[jobKey] = regEntry;
       localStorage.setItem('ubari_self_updates_registry', JSON.stringify(registry));
     } catch (err) {
       console.warn('LocalStorage save error:', err);
@@ -468,9 +520,9 @@ export default function App() {
     // 3. Sync to central backend API (Node.js / cPanel / PHP) with full 2FA verification
     try {
       const payload = {
-        id: memberId,
-        national_id: target?.national_id,
-        financial_number: target?.financial_number,
+        id: target.id || memberId,
+        national_id: target?.national_id || '',
+        financial_number: target?.financial_number || target?.job_number || '',
         record_number: updates?.family_record || target?.family_record || target?.record_number || '',
         updates
       };
@@ -508,8 +560,21 @@ export default function App() {
             if (memberId) delete registry[String(memberId)];
             if (natKey) delete registry[natKey];
             if (finKey) delete registry[finKey];
+            if (jobKey) delete registry[jobKey];
             localStorage.setItem('ubari_self_updates_registry', JSON.stringify(registry));
           } catch (_) {}
+
+          // Immediately merge authoritative server record into state & cache (works even when unauthenticated)
+          if (data.data) {
+            const syncedList = applyUpdateToList(updated.length > 0 ? updated : workingList, data.data, false);
+            if (syncedList.length > 0) {
+              setForceMembers(syncedList);
+              try {
+                const light = syncedList.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+                localStorage.setItem('ubari_force_members', JSON.stringify(light));
+              } catch (_) {}
+            }
+          }
           fetchForceFromServer(true);
         }
         return data;
