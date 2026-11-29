@@ -13,11 +13,9 @@ import {
   UserCheck,
   Award,
   Clock,
-  Printer,
   ChevronLeft,
   Briefcase,
   Activity,
-  RefreshCw,
   ExternalLink,
   FileText,
   DollarSign,
@@ -190,10 +188,6 @@ export default function DashboardSection({
     return Math.max(...stats.cleanRankList.map(r => r.count), 1);
   }, [stats.cleanRankList]);
 
-  const handlePrint = () => {
-    window.print();
-  };
-
   return (
     <div className="moi-executive-dashboard">
 
@@ -220,40 +214,6 @@ export default function DashboardSection({
                 مديرية أمن أوباري
               </p>
             </div>
-          </div>
-
-          <div className="moi-banner-actions">
-            <button
-              type="button"
-              className="btn-dash-action outline"
-              onClick={handlePrint}
-              title="طباعة التقرير الإحصائي العام"
-            >
-              <Printer size={18} />
-              <span>طباعة التقرير</span>
-            </button>
-
-            {onTriggerImport && (
-              <button
-                type="button"
-                className="btn-dash-action gold"
-                onClick={onTriggerImport}
-                title="تحديث واستيراد بيانات القوة المركزية"
-              >
-                <RefreshCw size={18} />
-                <span>تحديث البيانات</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="btn-dash-action primary"
-              onClick={() => setActiveSection && setActiveSection('force')}
-              title="الانتقال إلى سجل القوة العمومية"
-            >
-              <Users size={18} />
-              <span>سجل القوة العمومية</span>
-            </button>
           </div>
         </div>
       </section>
