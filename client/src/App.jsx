@@ -587,7 +587,8 @@ export default function App() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
-          if (r.status === 404 || r.status === 405) continue;
+          const isJson = (r.headers?.get('content-type') || '').includes('application/json');
+          if (r.status === 404 || r.status === 405 || !isJson) continue;
           if (!r.ok) {
             const errJson = await r.json().catch(() => null);
             return { success: false, message: errJson?.message || 'فشل التحقق أو رفض الخادم التعديل' };

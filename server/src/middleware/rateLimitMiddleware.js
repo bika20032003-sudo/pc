@@ -84,13 +84,13 @@ export const loginLimiter = composeLimiters(
 export const selfInquiryLimiter = composeLimiters(
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 25,
+    max: 30,
     keyGenerator: (req) => String(req.body?.identifier || req.body?.national_id || req.body?.financial_number || '').trim(),
     message: 'تم تجاوز الحد المسموح للاستعلام لهذا الرقم. يرجى الانتظار قليلاً ثم إعادة المحاولة'
   }),
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 250,
+    max: 2500,
     message: 'تم رصد ضغط استعلامات مرتفع من هذه الشبكة. يرجى الانتظار لحظات والمحاولة مجدداً'
   })
 );

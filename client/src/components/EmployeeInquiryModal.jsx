@@ -304,7 +304,8 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identifier: cleanId, record_number: cleanRecord })
         });
-        if (res.status === 404 || res.status === 405) continue;
+        const isJson = (res.headers?.get('content-type') || '').includes('application/json');
+        if (res.status === 404 || res.status === 405 || !isJson) continue;
         const json = await res.json().catch(() => null);
         if (res.ok && json && json.success && json.data) {
           const verifiedObj = { ...json.data, family_record: json.data.family_record || cleanRecord };
@@ -314,7 +315,7 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
           loadMemberIntoForm(verifiedObj);
           return;
         }
-        if (res.status === 403 || res.status === 400) {
+        if (res.status === 403 || res.status === 400 || res.status === 429) {
           setSearchError(json?.message || 'رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري.');
           setVerifiedMember(null);
           return;
@@ -322,32 +323,43 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
       } catch (_) {}
     }
 
-    // 2. التحقق المحلي الاحتياطي في وضع العرض الثابت (قراءة الكاش المحلي أو التحميل الكسول عند عدم توفر الخادم)
-    let searchPool = forceMembers;
-    if (!searchPool || searchPool.length === 0) {
+    // 2. التحقق المحلي الاحتياطي في وضع العرض الثابت (دمج الذاكرة + الكاش + السجل المركزي الكامل 2211 لضمان شمول جميع المنتسبين)
+    const findCandidates = (list) => {
+      if (!Array.isArray(list)) return [];
+      return list.filter((m) => {
+        const nat = sanitizeDigits(m.national_id);
+        const fin = sanitizeDigits(m.financial_number);
+        const job = sanitizeDigits(m.job_number);
+        const mil = sanitizeDigits(m.military_number);
+        return (nat && nat === cleanId) || (fin && fin === cleanId) || (job && job === cleanId) || (mil && mil === cleanId);
+      });
+    };
+
+    let candidates = findCandidates(forceMembers);
+    if (candidates.length === 0) {
       try {
         const cached = JSON.parse(localStorage.getItem('ubari_force_members') || '[]');
-        if (Array.isArray(cached) && cached.length > 0) searchPool = cached;
+        candidates = findCandidates(cached);
       } catch (_) {}
     }
-    if (!searchPool || searchPool.length === 0) {
+    if (candidates.length === 0) {
       try {
         const mod = await import('../data/force_data.json');
         if (Array.isArray(mod?.default)) {
-          searchPool = mod.default;
+          candidates = findCandidates(mod.default);
         }
-      } catch (_) {
-        searchPool = [];
-      }
+      } catch (_) {}
     }
 
-    const candidates = searchPool.filter((m) => {
-      const nat = sanitizeDigits(m.national_id);
-      const fin = sanitizeDigits(m.financial_number);
-      const job = sanitizeDigits(m.job_number);
-      const mil = sanitizeDigits(m.military_number);
-      return (nat && nat === cleanId) || (fin && fin === cleanId) || (job && job === cleanId) || (mil && mil === cleanId);
-    });
+    if (candidates.length > 0) {
+      try {
+        const registry = JSON.parse(localStorage.getItem('ubari_self_updates_registry') || '{}');
+        candidates = candidates.map((m) => {
+          const reg = registry[String(m.id)] || registry[sanitizeDigits(m.national_id)] || registry[sanitizeDigits(m.financial_number)] || registry[sanitizeDigits(m.job_number)];
+          return reg?.updates ? { ...m, ...reg.updates } : m;
+        });
+      } catch (_) {}
+    }
 
     if (candidates.length === 0) {
       setSearchError(`عفواً، لم يتم العثور على أي قيد مطابق للرقم الوطني أو الإداري المدخل [${searchInput}]. يرجى التأكد من كتابته بدقة.`);
