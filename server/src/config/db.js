@@ -416,6 +416,28 @@ export async function initDatabase() {
       );
     `);
 
+    // 14. جدول سجل القرارات والأوامر القيادية والإدارية
+    await dbInstance.exec(`
+      CREATE TABLE IF NOT EXISTS decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        decision_number TEXT NOT NULL,
+        year TEXT NOT NULL,
+        issue_date TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        status TEXT DEFAULT 'عاجل (لم ينفذ بعد)',
+        content TEXT DEFAULT '',
+        attachment_name TEXT DEFAULT '',
+        attachment_data TEXT DEFAULT '',
+        attachment_type TEXT DEFAULT '',
+        created_by TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now', 'localtime')),
+        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_decisions_num_year ON decisions(decision_number, year);
+      CREATE INDEX IF NOT EXISTS idx_decisions_status ON decisions(status);
+    `);
+
     // 8. التحقق من وجود مستخدم المسؤول الافتراضي
     const adminUser = await dbInstance.get('SELECT id FROM users WHERE username = ?', ['admin']);
     if (!adminUser) {
@@ -943,6 +965,48 @@ export async function initDatabase() {
         console.log(`🛰️ تم ترحيل ${seedLocations.length} موقعاً ونقطة تفتيش لغرفة العمليات في SQLite.`);
       } catch (err) {
         await dbInstance.run('ROLLBACK;').catch(() => {});
+      }
+    }
+
+    // 18. ترحيل سجل القرارات والأوامر القيادية (إن كان الجدول فارغاً)
+    const decisionsCountRow = await dbInstance.get('SELECT COUNT(*) as c FROM decisions');
+    if (!decisionsCountRow || decisionsCountRow.c === 0) {
+      let decJsonPath = path.resolve(__dirname, '../data/decisions_data.json');
+      if (!fs.existsSync(decJsonPath)) {
+        decJsonPath = path.resolve(__dirname, '../../../client/src/data/decisions_data.json');
+      }
+      if (fs.existsSync(decJsonPath)) {
+        try {
+          const parsedDec = JSON.parse(fs.readFileSync(decJsonPath, 'utf8'));
+          if (Array.isArray(parsedDec) && parsedDec.length > 0) {
+            await dbInstance.run('BEGIN TRANSACTION;');
+            try {
+              const dStmt = await dbInstance.prepare(
+                'INSERT INTO decisions (decision_number, year, issue_date, entity, subject, status, content, attachment_name, attachment_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+              );
+              for (const d of parsedDec) {
+                await dStmt.run([
+                  String(d.decision_number || d.number || ''),
+                  String(d.year || new Date().getFullYear()),
+                  String(d.issue_date || d.date || new Date().toISOString().slice(0, 10)),
+                  String(d.entity || 'كافة الأقسام والمراكز بالمديرية'),
+                  String(d.subject || ''),
+                  String(d.status || 'عاجل (لم ينفذ بعد)'),
+                  String(d.content || ''),
+                  String(d.attachment_name || ''),
+                  String(d.attachment_type || '')
+                ]);
+              }
+              await dStmt.finalize();
+              await dbInstance.run('COMMIT;');
+              console.log(`⚖️ تم ترحيل ${parsedDec.length} قراراً إلى سجل القرارات والأوامر في SQLite.`);
+            } catch (txErr) {
+              await dbInstance.run('ROLLBACK;').catch(() => {});
+            }
+          }
+        } catch (err) {
+          console.warn('تنبيه: تعذر ترحيل decisions_data:', err.message);
+        }
       }
     }
 

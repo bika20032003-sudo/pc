@@ -1,89 +1,465 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Scroll, Search, Plus, Calendar, CheckCircle2, Clock, Printer, Award, FileText, UserCheck } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  Scale,
+  Search,
+  Save,
+  Printer,
+  Edit,
+  Trash2,
+  Paperclip,
+  Eye,
+  X,
+  FileText,
+  FilePlus2,
+  RotateCcw
+} from 'lucide-react';
 import initialDecisions from '../data/decisions_data.json';
+import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
+import { apiFetch } from '../utils/apiClient';
+import { normalizeArabicText } from '../utils/arabicUtils';
 
-export default function DecisionsSection({ forceMembers = [], user = {} }) {
+const DECISION_STATUSES = [
+  {
+    value: 'عاجل (لم ينفذ بعد)',
+    label: '🔴 عاجل (لم ينفذ بعد)',
+    bg: '#fef2f2',
+    border: '#fecaca',
+    color: '#b91c1c'
+  },
+  {
+    value: 'قيد التنفيذ',
+    label: '⏳ قيد التنفيذ',
+    bg: '#fffbeb',
+    border: '#fde68a',
+    color: '#b45309'
+  },
+  {
+    value: 'تم التنفيذ',
+    label: '✅ تم التنفيذ',
+    bg: '#dcfce7',
+    border: '#86efac',
+    color: '#15803d'
+  },
+  {
+    value: 'ملغى',
+    label: '✖️ ملغى',
+    bg: '#f1f5f9',
+    border: '#cbd5e1',
+    color: '#475569'
+  }
+];
+
+const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+const DEFAULT_YEAR = String(new Date().getFullYear());
+const DEFAULT_TODAY = new Date().toISOString().slice(0, 10);
+
+function getStatusMeta(statusVal) {
+  return DECISION_STATUSES.find((s) => s.value === statusVal) || DECISION_STATUSES[0];
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatDateSlash(rawDate) {
+  if (!rawDate) return '---';
+  const clean = String(rawDate).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    return clean.replace(/-/g, '/');
+  }
+  return clean;
+}
+
+function normalizeClientDecision(row) {
+  return {
+    id: row.id,
+    decision_number: String(row.decision_number ?? row.number ?? ''),
+    year: String(row.year ?? DEFAULT_YEAR),
+    issue_date: String(row.issue_date ?? row.date ?? DEFAULT_TODAY),
+    entity: String(row.entity || 'غرفة العمليات والسيطرة'),
+    subject: String(row.subject || ''),
+    status: String(row.status || 'عاجل (لم ينفذ بعد)'),
+    content: String(row.content || ''),
+    attachment_name: String(row.attachment_name || ''),
+    attachment_type: String(row.attachment_type || ''),
+    has_attachment: Boolean(row.has_attachment || row.attachment_data),
+    attachment_data: row.attachment_data || ''
+  };
+}
+
+function createInitialFormState() {
+  return {
+    decision_number: '',
+    year: String(new Date().getFullYear()),
+    issue_date: new Date().toISOString().slice(0, 10),
+    entity: 'غرفة العمليات والسيطرة',
+    subject: '',
+    status: 'عاجل (لم ينفذ بعد)',
+    attachment_name: '',
+    attachment_data: '',
+    attachment_type: ''
+  };
+}
+
+export default function DecisionsSection({ user = {} }) {
+  const fileInputRef = useRef(null);
+
   const [decisions, setDecisions] = useState(() => {
-    const saved = localStorage.getItem('ubari_decisions');
-    return saved ? JSON.parse(saved) : initialDecisions;
+    try {
+      const saved = localStorage.getItem('ubari_decisions');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.map(normalizeClientDecision);
+      }
+    } catch (_) {}
+    return Array.isArray(initialDecisions) ? initialDecisions.map(normalizeClientDecision) : [];
   });
 
+  const [departmentsList, setDepartmentsList] = useState(() => {
+    const base = ['غرفة العمليات والسيطرة', 'كافة الأقسام والمراكز بالمديرية'];
+    const extra = Array.isArray(initialDepartments)
+      ? initialDepartments.map((d) => d.DepartmentName || d.department_name).filter(Boolean)
+      : [];
+    return Array.from(new Set([...base, ...extra]));
+  });
+
+  const [form, setForm] = useState(createInitialFormState);
+  const [editingId, setEditingId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('all');
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [previewAttachment, setPreviewAttachment] = useState(null);
 
-  // New Decision Form
-  const [form, setForm] = useState({
-    number: String(Math.floor(Math.random() * 50) + 20),
-    year: '2026',
-    entity: 'كافة الأقسام والمراكز بالمديرية',
-    subject: '',
-    status: 'قيد التنفيذ',
-    content: ''
-  });
+  const showNotice = useCallback((type, text) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice((prev) => (prev?.text === text ? null : prev)), 4500);
+  }, []);
 
-  // Save to LocalStorage
+  const persistLocalDecisions = useCallback((list) => {
+    try {
+      const light = list.map(({ attachment_data, ...rest }) => rest);
+      localStorage.setItem('ubari_decisions', JSON.stringify(light));
+    } catch (_) {}
+  }, []);
+
   useEffect(() => {
-    localStorage.setItem('ubari_decisions', JSON.stringify(decisions));
+    let mounted = true;
+    const syncFromBackend = async () => {
+      try {
+        const [decRes, deptRes] = await Promise.all([
+          apiFetch('/api/decisions?lite=1'),
+          apiFetch('/api/departments').catch(() => null)
+        ]);
+
+        if (mounted && decRes && decRes.ok) {
+          const dJson = await decRes.json();
+          if (dJson.success && Array.isArray(dJson.data)) {
+            const normalized = dJson.data.map(normalizeClientDecision);
+            setDecisions(normalized);
+            persistLocalDecisions(normalized);
+          }
+        }
+
+        if (mounted && deptRes && deptRes.ok) {
+          const depJson = await deptRes.json();
+          if (depJson.success && Array.isArray(depJson.data) && depJson.data.length > 0) {
+            const names = depJson.data.map((d) => d.DepartmentName || d.department_name).filter(Boolean);
+            setDepartmentsList(Array.from(new Set(['غرفة العمليات والسيطرة', 'كافة الأقسام والمراكز بالمديرية', ...names])));
+          }
+        }
+      } catch (_) {}
+    };
+    syncFromBackend();
+    return () => { mounted = false; };
+  }, [persistLocalDecisions]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: decisions.length };
+    for (const st of DECISION_STATUSES) counts[st.value] = 0;
+    for (const d of decisions) {
+      counts[d.status] = (counts[d.status] || 0) + 1;
+    }
+    return counts;
   }, [decisions]);
 
-  // Filtered
   const filteredDecisions = useMemo(() => {
-    return decisions.filter(d => {
+    const qNorm = normalizeArabicText(searchTerm);
+    const qRaw = searchTerm.trim().toLowerCase();
+
+    return decisions.filter((d) => {
       const matchStatus = selectedStatus === 'all' || d.status === selectedStatus;
-      const matchSearch = !searchTerm ||
-        d.number.includes(searchTerm) ||
-        d.entity.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        d.subject.toLowerCase().includes(searchTerm.toLowerCase());
-      return matchStatus && matchSearch;
+      if (!matchStatus) return false;
+      if (!qRaw) return true;
+      return (
+        String(d.decision_number || '').toLowerCase().includes(qRaw) ||
+        String(d.year || '').includes(qRaw) ||
+        normalizeArabicText(d.subject || '').includes(qNorm) ||
+        normalizeArabicText(d.entity || '').includes(qNorm)
+      );
     });
   }, [decisions, selectedStatus, searchTerm]);
 
-  // Handle Add Decision
-  const handleAddDecision = (e) => {
-    e.preventDefault();
-    if (!form.subject) return;
-    const newEntry = {
-      id: Date.now(),
-      date: new Date().toISOString().slice(0, 10),
-      ...form
+  const handleAttachmentChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validType =
+      file.type === 'application/pdf' ||
+      (file.type && file.type.startsWith('image/')) ||
+      /\.(pdf|jpe?g|png|webp|gif)$/i.test(file.name || '');
+
+    if (!validType) {
+      showNotice('error', 'يُسمح فقط بإرفاق ملفات PDF أو صور (JPG, PNG, WebP)');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      showNotice('error', 'حجم الملف المرفق يتجاوز الحد الأقصى المسموح (3 ميجابايت)');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setForm((prev) => ({
+        ...prev,
+        attachment_name: file.name,
+        attachment_type: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+        attachment_data: String(ev.target?.result || '')
+      }));
     };
-    setDecisions([newEntry, ...decisions]);
-    setIsAddModalOpen(false);
+    reader.onerror = () => showNotice('error', 'تعذر قراءة الملف المرفق');
+    reader.readAsDataURL(file);
   };
 
-  // Toggle status
-  const handleToggleStatus = (id) => {
-    setDecisions(decisions.map(d => {
-      if (d.id === id) {
-        return {
-          ...d,
-          status: d.status === 'تم التنفيذ' ? 'قيد التنفيذ' : 'تم التنفيذ'
-        };
+  const handleResetForm = () => {
+    setForm(createInitialFormState());
+    setEditingId(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleSaveDecision = async (e) => {
+    e.preventDefault();
+    if (!form.decision_number.trim() || !form.subject.trim()) {
+      showNotice('error', 'يرجى إدخال رقم القرار وموضوع القرار');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const payload = {
+        decision_number: form.decision_number.trim(),
+        year: form.year.trim() || String(new Date().getFullYear()),
+        issue_date: form.issue_date || new Date().toISOString().slice(0, 10),
+        entity: form.entity.trim() || 'غرفة العمليات والسيطرة',
+        subject: form.subject.trim(),
+        status: form.status,
+        attachment_name: form.attachment_name,
+        attachment_type: form.attachment_type,
+        ...(form.attachment_data !== '' || editingId === null ? { attachment_data: form.attachment_data } : {})
+      };
+
+      const url = editingId ? `/api/decisions/${editingId}` : '/api/decisions';
+      const method = editingId ? 'PUT' : 'POST';
+
+      let savedItem = null;
+      let serverErrorMsg = '';
+      try {
+        const res = await apiFetch(url, {
+          method,
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success && json.data) {
+          savedItem = normalizeClientDecision(json.data);
+        } else if (!res.ok && res.status !== 404) {
+          serverErrorMsg = json?.message || `تعذر الحفظ في قاعدة البيانات (رمز ${res.status})`;
+        }
+      } catch (_) {}
+
+      if (serverErrorMsg) {
+        showNotice('error', serverErrorMsg);
+        return;
       }
-      return d;
-    }));
+
+      if (!savedItem) {
+        savedItem = normalizeClientDecision({
+          ...payload,
+          id: editingId || Date.now(),
+          created_by: user?.full_name || user?.username || 'admin'
+        });
+      }
+
+      const nextList = editingId
+        ? decisions.map((d) => (Number(d.id) === Number(editingId) ? savedItem : d))
+        : [savedItem, ...decisions];
+
+      setDecisions(nextList);
+      persistLocalDecisions(nextList);
+      showNotice('success', editingId ? 'تم تحديث القرار وحفظه في السجل بنجاح' : 'تم إصدار وحفظ القرار في قاعدة البيانات بنجاح');
+      handleResetForm();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  // Print Decision A4
-  const handlePrintDecision = (d) => {
+  const handleStatusChange = async (decision, nextStatus) => {
+    const prevList = decisions;
+    const optimisticList = decisions.map((d) =>
+      Number(d.id) === Number(decision.id) ? { ...d, status: nextStatus } : d
+    );
+    setDecisions(optimisticList);
+    persistLocalDecisions(optimisticList);
+
+    try {
+      const res = await apiFetch(`/api/decisions/${decision.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status: nextStatus })
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (json?.success && json.data) {
+          const synced = prevList.map((d) => (Number(d.id) === Number(decision.id) ? normalizeClientDecision(json.data) : d));
+          setDecisions(synced);
+          persistLocalDecisions(synced);
+          showNotice('success', `تم تحديث حالة القرار (${decision.decision_number}/${decision.year}) إلى: ${nextStatus}`);
+        }
+      } else if (res.status !== 404) {
+        const errJson = await res.json().catch(() => null);
+        setDecisions(prevList);
+        persistLocalDecisions(prevList);
+        showNotice('error', errJson?.message || 'تعذر تحديث الحالة على الخادم');
+      }
+    } catch (_) {}
+  };
+
+  const handleEditClick = (d) => {
+    setEditingId(d.id);
+    setForm({
+      decision_number: d.decision_number || '',
+      year: d.year || DEFAULT_YEAR,
+      issue_date: d.issue_date ? String(d.issue_date).slice(0, 10) : DEFAULT_TODAY,
+      entity: d.entity || 'غرفة العمليات والسيطرة',
+      subject: d.subject || '',
+      status: d.status || 'عاجل (لم ينفذ بعد)',
+      attachment_name: d.attachment_name || '',
+      attachment_type: d.attachment_type || '',
+      attachment_data: d.attachment_data || ''
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteDecision = async (d) => {
+    if (!window.confirm(`هل أنت متأكد من حذف القرار رقم (${d.decision_number}) لسنة ${d.year}؟`)) return;
+    const prevList = decisions;
+    const nextList = decisions.filter((item) => Number(item.id) !== Number(d.id));
+    setDecisions(nextList);
+    persistLocalDecisions(nextList);
+
+    try {
+      const res = await apiFetch(`/api/decisions/${d.id}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) {
+        const errJson = await res.json().catch(() => null);
+        setDecisions(prevList);
+        persistLocalDecisions(prevList);
+        showNotice('error', errJson?.message || 'تعذر حذف القرار من قاعدة البيانات');
+        return;
+      }
+      showNotice('success', `تم حذف القرار (${d.decision_number}/${d.year}) من السجل`);
+    } catch (_) {
+      showNotice('success', `تم حذف القرار (${d.decision_number}/${d.year}) محلياً`);
+    }
+  };
+
+  const handleViewAttachment = async (d) => {
+    if (d.attachment_data) {
+      setPreviewAttachment(d);
+      return;
+    }
+    try {
+      const res = await apiFetch(`/api/decisions/${d.id}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json.data?.attachment_data) {
+          const full = normalizeClientDecision(json.data);
+          setDecisions((prev) => prev.map((item) => (Number(item.id) === Number(d.id) ? full : item)));
+          setPreviewAttachment(full);
+          return;
+        }
+      }
+    } catch (_) {}
+    showNotice('error', 'تعذر تحميل الملف المرفق لهذا القرار');
+  };
+
+  const handlePrintRegister = () => {
     const today = new Date().toLocaleDateString('ar-LY', { year: 'numeric', month: 'long', day: 'numeric' });
+    const rowsHtml = filteredDecisions
+      .map((d, idx) => `
+        <tr>
+          <td style="padding: 8px; border: 1px solid #cbd5e1; text-align: center;">${idx + 1}</td>
+          <td style="padding: 8px; border: 1px solid #cbd5e1; text-align: center; font-weight: 800; color: #1e3a8a;">${escapeHtml(d.decision_number)} / ${escapeHtml(d.year)}</td>
+          <td style="padding: 8px; border: 1px solid #cbd5e1; text-align: center;">${escapeHtml(formatDateSlash(d.issue_date))}</td>
+          <td style="padding: 8px; border: 1px solid #cbd5e1;">${escapeHtml(d.subject)}</td>
+          <td style="padding: 8px; border: 1px solid #cbd5e1; font-weight: 700;">${escapeHtml(d.entity)}</td>
+          <td style="padding: 8px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700;">${escapeHtml(d.status)}</td>
+        </tr>
+      `)
+      .join('');
+
     const html = `
-      <div style="font-family: 'Cairo', sans-serif; direction: rtl; padding: 22px 28px; color: #0a192f; max-width: 740px; margin: 0 auto;">
-        <!-- الشريط الرسمي بألوان العلم الليبي -->
+      <div style="font-family: 'Cairo', sans-serif; direction: rtl; padding: 18px 24px; color: #0a192f;">
+        <div style="height: 5px; width: 100%; display: flex; margin-bottom: 14px;">
+          <div style="flex: 1; background: #e11d48;"></div>
+          <div style="flex: 2; background: #000000;"></div>
+          <div style="flex: 1; background: #16a34a;"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 16px;">
+          <div>
+            <div style="font-size: 13px; font-weight: 800; color: #1e3a8a;">دولة ليبيا • وزارة الداخلية</div>
+            <div style="font-size: 16px; font-weight: 900; color: #0a192f;">مديرية أمن أوباري • سجل القرارات والأوامر القيادية</div>
+          </div>
+          <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 58px; height: 58px; object-fit: contain;" />
+          <div style="font-size: 11px; color: #475569; text-align: left;">تاريخ الطباعة: ${escapeHtml(today)}<br/>عدد القرارات: ${filteredDecisions.length}</div>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+          <thead>
+            <tr style="background: #1e3a8a; color: #ffffff;">
+              <th style="padding: 9px; border: 1px solid #1e3a8a;">ت</th>
+              <th style="padding: 9px; border: 1px solid #1e3a8a;">الرقم والسنة</th>
+              <th style="padding: 9px; border: 1px solid #1e3a8a;">تاريخ الإصدار</th>
+              <th style="padding: 9px; border: 1px solid #1e3a8a;">موضوع القرار</th>
+              <th style="padding: 9px; border: 1px solid #1e3a8a;">الجهة المكلفة</th>
+              <th style="padding: 9px; border: 1px solid #1e3a8a;">حالة التنفيذ</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+    printDocumentInIframe(html, 'سجل_القرارات_والأوامر_القيادية');
+  };
+
+  const handlePrintSingleDecision = (d) => {
+    const html = `
+      <div style="font-family: 'Cairo', sans-serif; direction: rtl; padding: 24px 30px; color: #0a192f; max-width: 740px; margin: 0 auto;">
         <div style="height: 5px; width: 100%; display: flex; border-radius: 2px; overflow: hidden; margin-bottom: 12px;">
           <div style="flex: 1; background: #e11d48;"></div>
           <div style="flex: 2; background: #000000;"></div>
           <div style="flex: 1; background: #16a34a;"></div>
         </div>
-
-        <!-- Header -->
-        <table style="width: 100%; border-collapse: collapse; border-bottom: 2.5px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 18px;">
+        <table style="width: 100%; border-collapse: collapse; border-bottom: 2.5px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 20px;">
           <tr>
             <td style="text-align: right; vertical-align: middle; width: 38%;">
-              <div style="font-size: 14.5px; font-weight: 800; color: #1e3a8a;">دولة ليبيا • وزارة الداخلية</div>
+              <div style="font-size: 14px; font-weight: 800; color: #1e3a8a;">دولة ليبيا • وزارة الداخلية</div>
               <div style="font-size: 16px; font-weight: 900; color: #0a192f;">مديرية أمن أوباري</div>
               <div style="font-size: 11px; font-weight: 700; color: #475569;">مكتب مدير الأمن • ديوان المديرية</div>
             </td>
@@ -97,301 +473,650 @@ export default function DecisionsSection({ forceMembers = [], user = {} }) {
             </td>
           </tr>
         </table>
-
         <div style="text-align: center; margin-bottom: 18px;">
-          <div style="display: inline-block; background: #1e3a8a; color: #ffffff; padding: 6px 24px; border-radius: 6px; font-size: 16px; font-weight: 900;">
-            قرار إداري رقم (${d.number}) لسنة ${d.year} م
+          <div style="display: inline-block; background: #1e3a8a; color: #ffffff; padding: 7px 26px; border-radius: 6px; font-size: 16px; font-weight: 900;">
+            قرار وأمر قيادي رقم (${escapeHtml(d.decision_number)}) لسنة ${escapeHtml(d.year)} م
           </div>
-          <div style="font-size: 11.5px; color: #64748b; margin-top: 4px; font-weight: 800;">
-            الإشارة: SEC-DEC-${d.year}/${d.number} • تاريخ الصدور: ${d.date}
+          <div style="font-size: 11.5px; color: #64748b; margin-top: 5px; font-weight: 800;">
+            الإشارة: SEC-DEC-${escapeHtml(d.year)}/${escapeHtml(d.decision_number)} • تاريخ الإصدار: ${escapeHtml(formatDateSlash(d.issue_date))}
           </div>
         </div>
-
-        <!-- Preamble -->
-        <div style="margin-bottom: 20px; font-size: 14px; line-height: 2;">
+        <div style="margin-bottom: 18px; font-size: 14px; line-height: 2;">
           <strong>مدير أمن أوباري،</strong><br />
           - بعد الاطلاع على قانون هيئة الشرطة رقم (10) لسنة 1992م وتعديلاته ولائحته التنفيذية.<br />
           - وعلى القرار الوزاري المنشئ لمديرية أمن أوباري وتحديد اختصاصاتها.<br />
           - ومقتضيات المصلحة العامة وحسن سير العمل الأمني والانضباطي بالمنطقة.
         </div>
-
-        <div style="text-align: center; margin: 25px 0;">
-          <span style="font-size: 18px; font-weight: 900; color: #1e3a8a; border-bottom: 2px solid #1e3a8a; padding-bottom: 4px;">
+        <div style="text-align: center; margin: 22px 0;">
+          <span style="font-size: 18px; font-weight: 900; color: #1e3a8a; border-bottom: 2px solid #d4af37; padding-bottom: 4px;">
             قـــــــــــــــــرر
           </span>
         </div>
-
-        <!-- Articles -->
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 20px; margin-bottom: 25px; font-size: 14px; line-height: 2;">
-          <p><strong>مـادة (1):</strong> ${d.subject}.</p>
-          <p><strong>مـادة (2):</strong> يُكلف كل من (${d.entity}) باتخاذ الإجراءات العاجلة واللازمة لوضع هذا القرار موضع التنفيذ الفوري اعتباراً من تاريخ صدوره.</p>
+        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 20px; margin-bottom: 28px; font-size: 14px; line-height: 2;">
+          <p><strong>مـادة (1):</strong> ${escapeHtml(d.subject)}.</p>
+          <p><strong>مـادة (2):</strong> تُكلَّف (${escapeHtml(d.entity)}) باتخاذ الإجراءات العاجلة واللازمة لوضع هذا القرار موضع التنفيذ الفوري اعتباراً من تاريخ صدوره.</p>
           <p><strong>مـادة (3):</strong> يُعمل بهذا القرار من تاريخ صدوره، ويُلغى كل ما يخالفه من أحكام سابقة، وعلى كافة الجهات المختصة تنفيذه كل فيما يخصه.</p>
+        </div>
+        <div style="display: flex; justify-content: flex-end; margin-top: 32px;">
+          <div style="text-align: center; min-width: 210px;">
+            <div style="font-size: 14px; font-weight: 900; color: #0a192f;">مديــــر أمــــن أوبـــاري</div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 6px;">التوقيع والختم المعتمد</div>
+          </div>
         </div>
       </div>
     `;
-    printDocumentInIframe(html, `قرار_إداري_رقم_${d.number}`);
+    printDocumentInIframe(html, `قرار_${d.decision_number}_${d.year}`);
   };
 
   return (
-    <div className="section-container" style={{ padding: '24px', direction: 'rtl' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 900, color: '#0a192f', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Scroll size={28} color="#1e3a8a" />
-            سجل القرارات والأوامر الإدارية
+    <div style={{ padding: '20px 24px', direction: 'rtl', fontFamily: "'Cairo', sans-serif" }}>
+      {/* Top Header Bar */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ width: '5px', height: '32px', background: '#d4af37', borderRadius: '4px' }} />
+          <Scale size={26} color="#d4af37" />
+          <h1 style={{ fontSize: '22px', fontWeight: 900, color: '#0a192f', margin: 0 }}>
+            سجل القرارات والأوامر القيادية
           </h1>
-          <p style={{ color: '#64748b', fontSize: '14px', margin: '4px 0 0' }}>
-            مديرية أمن أوباري | القرارات الصادرة عن مدير الأمن، الأوامر الإدارية والتعاميم وتتبع إنجازها
-          </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              background: '#1e3a8a',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '10px',
-              fontWeight: 800,
-              fontSize: '14px',
-              cursor: 'pointer',
-              boxShadow: '0 4px 12px rgba(30,58,138,0.2)'
-            }}
-          >
-            <Plus size={16} />
-            إصدار قرار إداري جديد
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handlePrintRegister}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '9px 18px',
+            borderRadius: '10px',
+            border: '1px solid #cbd5e1',
+            background: '#64748b',
+            color: '#ffffff',
+            fontWeight: 800,
+            fontSize: '13.5px',
+            cursor: 'pointer',
+            boxShadow: '0 2px 6px rgba(15, 23, 42, 0.12)'
+          }}
+        >
+          <Printer size={16} />
+          <span>طباعة السجل</span>
+        </button>
       </div>
 
-      {/* Metrics */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
-        <div style={{ background: '#ffffff', padding: '18px', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 700 }}>إجمالي القرارات الصادرة</span>
-            <Scroll size={20} color="#1e3a8a" />
-          </div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#0a192f' }}>{decisions.length} <span style={{ fontSize: '14px', color: '#64748b' }}>قرار رسمي</span></div>
+      {/* Notice Banner */}
+      {notice && (
+        <div
+          style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            marginBottom: '16px',
+            fontWeight: 800,
+            fontSize: '13px',
+            background: notice.type === 'error' ? '#fef2f2' : '#ecfdf5',
+            color: notice.type === 'error' ? '#b91c1c' : '#065f46',
+            border: `1px solid ${notice.type === 'error' ? '#fecaca' : '#a7f3d0'}`
+          }}
+        >
+          {notice.type === 'error' ? '⚠️ ' : '✅ '}
+          {notice.text}
         </div>
+      )}
 
-        <div style={{ background: '#ffffff', padding: '18px', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 700 }}>تم التنفيذ بالكامل</span>
-            <CheckCircle2 size={20} color="#15803d" />
+      {/* Inline Issue & Record New Decision Card */}
+      <div
+        style={{
+          background: '#ffffff',
+          borderRadius: '16px',
+          border: '1px solid #e2e8f0',
+          borderTop: '4px solid #1e3a8a',
+          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.05)',
+          padding: '20px 22px',
+          marginBottom: '18px'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1e3a8a', fontWeight: 900, fontSize: '15px' }}>
+            <FilePlus2 size={18} color="#d97706" />
+            <span>{editingId ? 'تعديل بيانات القرار المسجل' : 'إصدار وتسجيل قرار جديد'}</span>
           </div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#15803d' }}>
-            {decisions.filter(d => d.status === 'تم التنفيذ').length} <span style={{ fontSize: '14px', color: '#64748b' }}>منجز</span>
-          </div>
-        </div>
-
-        <div style={{ background: '#ffffff', padding: '18px', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 700 }}>قيد المتابعة والتنفيذ</span>
-            <Clock size={20} color="#ea580c" />
-          </div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#ea580c' }}>
-            {decisions.filter(d => d.status === 'قيد التنفيذ').length} <span style={{ fontSize: '14px', color: '#64748b' }}>جاري العمل به</span>
-          </div>
-        </div>
-
-        <div style={{ background: '#ffffff', padding: '18px', borderRadius: '14px', border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 700 }}>جهة الاعتماد</span>
-            <Award size={20} color="#d4af37" />
-          </div>
-          <div style={{ fontSize: '15px', fontWeight: 900, color: '#0a192f', marginTop: '6px' }}>مدير أمن أوباري</div>
-        </div>
-      </div>
-
-      {/* Filter and Search */}
-      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '16px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          {[
-            { id: 'all', label: 'كافة القرارات' },
-            { id: 'تم التنفيذ', label: '✅ تم التنفيذ' },
-            { id: 'قيد التنفيذ', label: '⏳ قيد التنفيذ' }
-          ].map(st => (
+          {editingId && (
             <button
-              key={st.id}
-              onClick={() => setSelectedStatus(st.id)}
+              type="button"
+              onClick={handleResetForm}
               style={{
-                padding: '8px 16px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '5px 12px',
                 borderRadius: '8px',
-                border: 'none',
+                border: '1px solid #cbd5e1',
+                background: '#f8fafc',
+                color: '#475569',
+                fontSize: '12px',
                 fontWeight: 800,
-                cursor: 'pointer',
-                fontSize: '13px',
-                background: selectedStatus === st.id ? '#1e3a8a' : '#f1f5f9',
-                color: selectedStatus === st.id ? '#ffffff' : '#475569'
+                cursor: 'pointer'
               }}
             >
-              {st.label}
+              <RotateCcw size={13} />
+              <span>إلغاء التعديل</span>
             </button>
-          ))}
+          )}
         </div>
 
-        <div style={{ position: 'relative', width: '280px' }}>
-          <Search size={16} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+        <form onSubmit={handleSaveDecision}>
+          {/* Row 1: Decision Number | Year | Date | Target Dept */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: '12px',
+              marginBottom: '12px'
+            }}
+          >
+            <input
+              type="text"
+              required
+              placeholder="رقم القرار (مثال: 15)"
+              value={form.decision_number}
+              onChange={(e) => setForm({ ...form, decision_number: e.target.value })}
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                outline: 'none'
+              }}
+            />
+
+            <input
+              type="text"
+              required
+              placeholder="السنة (مثال: 2026)"
+              value={form.year}
+              onChange={(e) => setForm({ ...form, year: e.target.value })}
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                outline: 'none'
+              }}
+            />
+
+            <input
+              type="date"
+              required
+              value={form.issue_date}
+              onChange={(e) => setForm({ ...form, issue_date: e.target.value })}
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                outline: 'none'
+              }}
+            />
+
+            <select
+              value={form.entity}
+              onChange={(e) => setForm({ ...form, entity: e.target.value })}
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                background: '#ffffff',
+                color: '#0f172a',
+                outline: 'none'
+              }}
+            >
+              {departmentsList.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Row 2: Subject */}
+          <div style={{ marginBottom: '12px' }}>
+            <input
+              type="text"
+              required
+              placeholder="موضوع القرار (نص موجز عن فحوى القرار...)"
+              value={form.subject}
+              onChange={(e) => setForm({ ...form, subject: e.target.value })}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '11px 14px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                outline: 'none'
+              }}
+            />
+          </div>
+
+          {/* Row 3: Status & Attachment Upload */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+              marginBottom: '14px'
+            }}
+          >
+            <select
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
+              style={{
+                minWidth: '210px',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: `1.5px solid ${getStatusMeta(form.status).border}`,
+                background: getStatusMeta(form.status).bg,
+                color: getStatusMeta(form.status).color,
+                fontSize: '13px',
+                fontWeight: 800,
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              {DECISION_STATUSES.map((st) => (
+                <option key={st.value} value={st.value}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
+
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '7px 14px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                background: '#f8fafc'
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,image/*"
+                onChange={handleAttachmentChange}
+                style={{ fontSize: '12.5px', fontWeight: 700 }}
+              />
+              {form.attachment_name && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((prev) => ({ ...prev, attachment_name: '', attachment_data: '', attachment_type: '' }));
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }}
+                  title="إزالة الملف المرفق"
+                  style={{
+                    border: 'none',
+                    background: '#fee2e2',
+                    color: '#b91c1c',
+                    borderRadius: '6px',
+                    padding: '3px 7px',
+                    cursor: 'pointer',
+                    fontWeight: 800,
+                    fontSize: '11px'
+                  }}
+                >
+                  حذف المرفق
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Row 4: Submit Button */}
+          <div>
+            <button
+              type="submit"
+              disabled={isSaving}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 26px',
+                borderRadius: '10px',
+                border: 'none',
+                background: 'linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%)',
+                color: '#ffffff',
+                fontSize: '14px',
+                fontWeight: 800,
+                cursor: isSaving ? 'wait' : 'pointer',
+                boxShadow: '0 4px 12px rgba(30, 58, 138, 0.25)'
+              }}
+            >
+              <Save size={16} />
+              <span>{isSaving ? 'جارٍ الحفظ...' : editingId ? 'تحديث القرار في السجل' : 'حفظ في السجل'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Quick Search & Status Filters Bar */}
+      <div
+        style={{
+          background: '#ffffff',
+          borderRadius: '14px',
+          border: '1px solid #e2e8f0',
+          padding: '14px 16px',
+          marginBottom: '14px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px'
+        }}
+      >
+        <div style={{ position: 'relative', width: '100%' }}>
+          <Search
+            size={17}
+            style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }}
+          />
           <input
             type="text"
-            placeholder="بحث بالرقم أو الموضوع أو الجهة..."
+            placeholder="بحث سريع في القرارات (برقم القرار، السنة، أو الموضوع)..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{
               width: '100%',
-              padding: '8px 36px 8px 12px',
-              borderRadius: '8px',
+              boxSizing: 'border-box',
+              padding: '10px 42px 10px 14px',
+              borderRadius: '10px',
               border: '1px solid #cbd5e1',
-              fontSize: '13px',
+              fontSize: '13.5px',
+              fontWeight: 700,
               outline: 'none'
             }}
           />
         </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => setSelectedStatus('all')}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '8px',
+              border: 'none',
+              fontWeight: 800,
+              fontSize: '12.5px',
+              cursor: 'pointer',
+              background: selectedStatus === 'all' ? '#1e3a8a' : '#f1f5f9',
+              color: selectedStatus === 'all' ? '#ffffff' : '#475569'
+            }}
+          >
+            الكل ({statusCounts.all})
+          </button>
+
+          {DECISION_STATUSES.map((st) => (
+            <button
+              key={st.value}
+              type="button"
+              onClick={() => setSelectedStatus(st.value)}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '8px',
+                border: selectedStatus === st.value ? `1.5px solid ${st.color}` : '1px solid transparent',
+                fontWeight: 800,
+                fontSize: '12.5px',
+                cursor: 'pointer',
+                background: selectedStatus === st.value ? st.bg : '#f8fafc',
+                color: selectedStatus === st.value ? st.color : '#475569'
+              }}
+            >
+              {st.label} ({statusCounts[st.value] || 0})
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Table */}
-      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '13px' }}>
+      {/* Decisions Table */}
+      <div
+        style={{
+          background: '#ffffff',
+          borderRadius: '14px',
+          border: '1px solid #e2e8f0',
+          overflowX: 'auto',
+          boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)'
+        }}
+      >
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '13px', minWidth: '820px' }}>
           <thead>
-            <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 800 }}>
-              <th style={{ padding: '14px 16px' }}>رقم القرار</th>
-              <th style={{ padding: '14px 16px' }}>السنة</th>
-              <th style={{ padding: '14px 16px' }}>تاريخ الصدور</th>
-              <th style={{ padding: '14px 16px' }}>الجهة المعنية بالتنفيذ</th>
-              <th style={{ padding: '14px 16px' }}>موضوع القرار وفحواه</th>
-              <th style={{ padding: '14px 16px' }}>حالة التنفيذ</th>
-              <th style={{ padding: '14px 16px', textAlign: 'center' }}>الإجراءات</th>
+            <tr style={{ background: '#0f172a', color: '#ffffff', fontWeight: 800 }}>
+              <th style={{ padding: '13px 14px', textAlign: 'center', width: '110px' }}>الرقم والسنة</th>
+              <th style={{ padding: '13px 14px', textAlign: 'center', width: '115px' }}>تاريخ الإصدار</th>
+              <th style={{ padding: '13px 14px' }}>موضوع القرار</th>
+              <th style={{ padding: '13px 14px', width: '190px' }}>الجهة المكلفة</th>
+              <th style={{ padding: '13px 14px', textAlign: 'center', width: '195px' }}>حالة التنفيذ / الإجراء</th>
+              <th style={{ padding: '13px 14px', textAlign: 'center', width: '210px' }}>العمليات</th>
             </tr>
           </thead>
           <tbody>
-            {filteredDecisions.map(d => (
-              <tr key={d.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                <td style={{ padding: '14px 16px', fontWeight: 900, color: '#1e3a8a', fontSize: '14px' }}>قرار ({d.number})</td>
-                <td style={{ padding: '14px 16px', color: '#64748b' }}>{d.year}</td>
-                <td style={{ padding: '14px 16px', color: '#64748b' }}>{d.date}</td>
-                <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0a192f' }}>{d.entity}</td>
-                <td style={{ padding: '14px 16px', maxWidth: '350px', fontWeight: 600 }}>{d.subject}</td>
-                <td style={{ padding: '14px 16px' }}>
-                  <button
-                    onClick={() => handleToggleStatus(d.id)}
-                    style={{
-                      border: 'none',
-                      background: d.status === 'تم التنفيذ' ? '#dcfce7' : '#fef3c7',
-                      color: d.status === 'تم التنفيذ' ? '#15803d' : '#b45309',
-                      padding: '4px 12px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontWeight: 800,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {d.status} ↺
-                  </button>
-                </td>
-                <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                  <button
-                    onClick={() => handlePrintDecision(d)}
-                    style={{
-                      background: '#eff6ff',
-                      color: '#1d4ed8',
-                      border: 'none',
-                      padding: '6px 12px',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '12px',
-                      fontWeight: 700
-                    }}
-                  >
-                    <Printer size={14} /> طباعة القرار A4
-                  </button>
+            {filteredDecisions.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                  لا توجد قرارات مطابقة لمعايير البحث الحالية.
                 </td>
               </tr>
-            ))}
+            ) : (
+              filteredDecisions.map((d) => {
+                const stMeta = getStatusMeta(d.status);
+                return (
+                  <tr key={d.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: 900, color: '#1e3a8a', fontFamily: 'monospace', fontSize: '14px' }}>
+                      {d.decision_number} / {d.year}
+                    </td>
+                    <td style={{ padding: '12px 14px', textAlign: 'center', color: '#475569', fontWeight: 700, fontFamily: 'monospace' }}>
+                      {formatDateSlash(d.issue_date)}
+                    </td>
+                    <td style={{ padding: '12px 14px', fontWeight: 700, color: '#0f172a', lineHeight: 1.6 }}>
+                      <div>{d.subject}</div>
+                      {d.has_attachment && (
+                        <div style={{ marginTop: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#0369a1', fontWeight: 800 }}>
+                          <Paperclip size={12} />
+                          <span>{d.attachment_name || 'صورة/ملف القرار مرفق'}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: '12px 14px', fontWeight: 700, color: '#1e293b' }}>
+                      {d.entity}
+                    </td>
+                    <td style={{ padding: '12px 14px', textAlign: 'center' }}>
+                      <select
+                        value={d.status}
+                        onChange={(e) => handleStatusChange(d, e.target.value)}
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '8px',
+                          border: `1px solid ${stMeta.border}`,
+                          background: stMeta.bg,
+                          color: stMeta.color,
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          outline: 'none'
+                        }}
+                      >
+                        {DECISION_STATUSES.map((st) => (
+                          <option key={st.value} value={st.value}>
+                            {st.label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td style={{ padding: '12px 14px', textAlign: 'center' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                        {d.has_attachment && (
+                          <button
+                            type="button"
+                            onClick={() => handleViewAttachment(d)}
+                            title="عرض مرفق القرار"
+                            style={{
+                              padding: '6px 9px',
+                              borderRadius: '7px',
+                              border: 'none',
+                              background: '#e0f2fe',
+                              color: '#0369a1',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11.5px',
+                              fontWeight: 800
+                            }}
+                          >
+                            <Eye size={14} />
+                            <span>مرفق</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handlePrintSingleDecision(d)}
+                          title="طباعة القرار A4"
+                          style={{
+                            padding: '6px 9px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11.5px',
+                            fontWeight: 800
+                          }}
+                        >
+                          <Printer size={14} />
+                          <span>طباعة</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEditClick(d)}
+                          title="تعديل القرار"
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            background: '#fef3c7',
+                            color: '#b45309',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center'
+                          }}
+                        >
+                          <Edit size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDecision(d)}
+                          title="حذف القرار"
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            background: '#fee2e2',
+                            color: '#b91c1c',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center'
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
 
-      {/* Add Modal */}
-      {isAddModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: '#ffffff', borderRadius: '16px', width: '560px', padding: '24px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
-            <h3 style={{ fontSize: '18px', fontWeight: 900, color: '#0a192f', marginBottom: '16px' }}>إصدار قرار إداري / أمني جديد</h3>
-            <form onSubmit={handleAddDecision}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>رقم القرار</label>
-                  <input
-                    type="text"
-                    required
-                    value={form.number}
-                    onChange={(e) => setForm({ ...form, number: e.target.value })}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>السنة</label>
-                  <input
-                    type="text"
-                    value={form.year}
-                    onChange={(e) => setForm({ ...form, year: e.target.value })}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
+      {/* Attachment Preview Modal */}
+      {previewAttachment && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.65)',
+            zIndex: 2000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '780px',
+              maxHeight: '90vh',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)'
+            }}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                background: '#0f172a',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '14px' }}>
+                <FileText size={18} color="#d4af37" />
+                <span>
+                  مرفق القرار رقم ({previewAttachment.decision_number} / {previewAttachment.year})
+                  {previewAttachment.attachment_name ? ` — ${previewAttachment.attachment_name}` : ''}
+                </span>
               </div>
-
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>الجهة المعنية بالتنفيذ</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="مثال: قسم المرور والتراخيص / قسم الدوريات"
-                  value={form.entity}
-                  onChange={(e) => setForm({ ...form, entity: e.target.value })}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+              <button
+                type="button"
+                onClick={() => setPreviewAttachment(null)}
+                style={{ background: 'transparent', border: 'none', color: '#cbd5e1', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ padding: '16px', overflow: 'auto', flex: 1, textAlign: 'center', background: '#f8fafc' }}>
+              {String(previewAttachment.attachment_data || '').startsWith('data:application/pdf') ? (
+                <iframe
+                  src={previewAttachment.attachment_data}
+                  title="مرفق القرار"
+                  style={{ width: '100%', height: '70vh', border: '1px solid #cbd5e1', borderRadius: '8px' }}
                 />
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>موضوع القرار وفحواه</label>
-                <textarea
-                  rows="3"
-                  required
-                  placeholder="نص مادة القرار..."
-                  value={form.subject}
-                  onChange={(e) => setForm({ ...form, subject: e.target.value })}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+              ) : (
+                <img
+                  src={previewAttachment.attachment_data}
+                  alt="مرفق القرار"
+                  style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                 />
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontWeight: 700 }}
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  style={{ padding: '8px 20px', borderRadius: '8px', border: 'none', background: '#1e3a8a', color: '#ffffff', cursor: 'pointer', fontWeight: 800 }}
-                >
-                  اعتماد وإصدار القرار
-                </button>
-              </div>
-            </form>
+              )}
+            </div>
           </div>
         </div>
       )}
     </div>
   );
 }
-

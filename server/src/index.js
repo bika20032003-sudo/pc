@@ -18,6 +18,7 @@ import penaltiesRoutes from './routes/penaltiesRoutes.js';
 import departmentRoutes from './routes/departmentRoutes.js';
 import fuelRoutes from './routes/fuelRoutes.js';
 import operationsRoutes from './routes/operationsRoutes.js';
+import decisionsRoutes from './routes/decisionsRoutes.js';
 import { authenticateToken } from './middleware/authMiddleware.js';
 import { getDashboardLiveStats } from './controllers/operationsController.js';
 
@@ -87,6 +88,7 @@ app.use('/api/penalties', penaltiesRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/fuel', fuelRoutes);
 app.use('/api/operations', operationsRoutes);
+app.use('/api/decisions', decisionsRoutes);
 app.get('/api/dashboard/stats', authenticateToken, getDashboardLiveStats);
 
 // Health check route

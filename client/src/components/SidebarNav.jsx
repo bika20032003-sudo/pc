@@ -26,7 +26,7 @@ export const SECTION_DIVISIONS = [
     title: 'القيادة والعمليات المركزية',
     icon: Shield,
     color: '#1e3a8a',
-    itemIds: ['dashboard', 'operations']
+    itemIds: ['dashboard', 'operations', 'decisions']
   },
   {
     id: 'hr_force',
