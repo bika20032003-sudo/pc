@@ -214,45 +214,76 @@ export default function ForceSection({
       return;
     }
 
-    if (editingMemberId) {
-      // Update existing person
-      const updated = forceMembers.map((m) =>
-        m.id === editingMemberId ? { ...forceFormData, id: editingMemberId } : m
-      );
-      if (setForceMembers) setForceMembers(updated);
-      try {
-        localStorage.setItem('ubari_force_members', JSON.stringify(updated));
-      } catch (e) {}
+    const normalizedPayload = {
+      ...forceFormData,
+      name: String(forceFormData.name || '').trim(),
+      family_record: String(forceFormData.family_record ?? '').trim(),
+      national_id: String(forceFormData.national_id ?? '').trim(),
+      job_number: String(forceFormData.job_number ?? '').trim(),
+      financial_number: String(forceFormData.financial_number || forceFormData.job_number || '').trim()
+    };
 
-      // Sync with API
-      apiFetch(`/api/force/${editingMemberId}`, {
-        method: 'PUT',
-        body: JSON.stringify(forceFormData)
-      }).catch(() => {});
+    const persistLocal = (nextList) => {
+      if (setForceMembers) setForceMembers(nextList);
+      try {
+        const light = nextList.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+        localStorage.setItem('ubari_force_members', JSON.stringify(light));
+      } catch (err) {}
+    };
+
+    if (editingMemberId) {
+      let savedRecord = { ...normalizedPayload, id: editingMemberId };
+      let syncWarning = '';
+      try {
+        const res = await apiFetch(`/api/force/${editingMemberId}`, {
+          method: 'PUT',
+          body: JSON.stringify(normalizedPayload)
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success && json.data) {
+          savedRecord = json.data;
+        } else if (!res.ok && res.status !== 404) {
+          syncWarning = json?.message || `تعذر الحفظ في قاعدة البيانات (رمز ${res.status})`;
+        }
+      } catch (_) {}
+
+      const updated = forceMembers.map((m) =>
+        m.id === editingMemberId ? { ...m, ...savedRecord, id: savedRecord.id || editingMemberId } : m
+      );
+      persistLocal(updated);
 
       if (setNotificationMsg) {
-        setNotificationMsg(`تم تحديث وتعديل بيانات (${forceFormData.name}) بنجاح`);
+        setNotificationMsg(
+          syncWarning
+            ? `⚠️ تم التعديل محلياً لكن ${syncWarning}`
+            : `✅ تم حفظ وتحديث بيانات (${savedRecord.name}) في قاعدة البيانات بنجاح`
+        );
       }
     } else {
-      // Add new person
-      const newMember = {
-        ...forceFormData,
-        id: Date.now()
-      };
-      const updated = [newMember, ...forceMembers];
-      if (setForceMembers) setForceMembers(updated);
+      let createdRecord = { ...normalizedPayload, id: Date.now() };
+      let syncWarning = '';
       try {
-        localStorage.setItem('ubari_force_members', JSON.stringify(updated));
-      } catch (e) {}
+        const res = await apiFetch('/api/force', {
+          method: 'POST',
+          body: JSON.stringify(normalizedPayload)
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success && json.data) {
+          createdRecord = json.data;
+        } else if (!res.ok && res.status !== 404) {
+          syncWarning = json?.message || `تعذر الحفظ في قاعدة البيانات (رمز ${res.status})`;
+        }
+      } catch (_) {}
 
-      // Sync with API
-      apiFetch('/api/force', {
-        method: 'POST',
-        body: JSON.stringify(newMember)
-      }).catch(() => {});
+      const updated = [createdRecord, ...forceMembers];
+      persistLocal(updated);
 
       if (setNotificationMsg) {
-        setNotificationMsg(`تم حفظ وتوثيق بيانات (${forceFormData.name}) بنجاح في القوة العمومية`);
+        setNotificationMsg(
+          syncWarning
+            ? `⚠️ تم الحفظ محلياً لكن ${syncWarning}`
+            : `✅ تم حفظ وتوثيق بيانات (${createdRecord.name}) في قاعدة البيانات بنجاح`
+        );
       }
     }
 
@@ -353,6 +384,7 @@ export default function ForceSection({
         (m.financial_number && String(m.financial_number).includes(term)) ||
         (m.job_number && String(m.job_number).toLowerCase().includes(term)) ||
         (m.national_id && String(m.national_id).includes(term)) ||
+        (m.family_record && String(m.family_record).includes(term)) ||
         (m.phone && String(m.phone).includes(term)) ||
         (m.mother_name && m.mother_name.toLowerCase().includes(term)) ||
         (m.wife_name && m.wife_name.toLowerCase().includes(term)) ||
@@ -1203,7 +1235,7 @@ export default function ForceSection({
                   <input
                     type="text"
                     placeholder="رقم القيد المعتمد للاستعلام..."
-                    value={forceFormData.family_record}
+                    value={forceFormData.family_record || ''}
                     onChange={(e) => setForceFormData({ ...forceFormData, family_record: e.target.value })}
                   />
                 </div>

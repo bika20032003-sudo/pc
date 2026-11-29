@@ -47,15 +47,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    foreach ($data as $item) {
+    $matchedAnyIdent = false;
+    $anyHasRecord = false;
+    $firstIdentIndex = null;
+
+    foreach ($data as $idx => $item) {
         $itemNat = normalizeDigits($item['national_id'] ?? '');
         $itemFin = normalizeDigits($item['financial_number'] ?? '');
         $itemJob = normalizeDigits($item['job_number'] ?? '');
         $itemRec = normalizeDigits($item['family_record'] ?? ($item['record_number'] ?? ''));
 
         $identMatch = ($itemNat && $itemNat === $ident) || ($itemFin && $itemFin === $ident) || ($itemJob && $itemJob === $ident);
-        if ($identMatch && $itemRec && $itemRec === $rec) {
-            echo json_encode(['success' => true, 'data' => $item], JSON_UNESCAPED_UNICODE);
+        if (!$identMatch) {
+            continue;
+        }
+        $matchedAnyIdent = true;
+        if ($firstIdentIndex === null) {
+            $firstIdentIndex = $idx;
+        }
+        if (!empty($itemRec)) {
+            $anyHasRecord = true;
+        }
+        if ($itemRec && $itemRec === $rec) {
+            echo json_encode(['success' => true, 'data' => $item, 'boundRecord' => false], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+    }
+
+    // ربط وحفظ رقم القيد في قاعدة البيانات إذا كان الحقل فارغاً لهذا المنتسب
+    if ($matchedAnyIdent && !$anyHasRecord && $firstIdentIndex !== null) {
+        $outcome = withLockedJsonFile($dataFile, function ($list) use ($ident, $rec) {
+            foreach ($list as &$item) {
+                $itemNat = normalizeDigits($item['national_id'] ?? '');
+                $itemFin = normalizeDigits($item['financial_number'] ?? '');
+                $itemJob = normalizeDigits($item['job_number'] ?? '');
+                $itemRec = normalizeDigits($item['family_record'] ?? ($item['record_number'] ?? ''));
+                $identMatch = ($itemNat && $itemNat === $ident) || ($itemFin && $itemFin === $ident) || ($itemJob && $itemJob === $ident);
+                if ($identMatch && empty($itemRec)) {
+                    $item['family_record'] = $rec;
+                    $item['updated_at'] = date('Y-m-d H:i:s');
+                    return ['save' => true, 'list' => $list, 'item' => $item];
+                }
+            }
+            return ['save' => false];
+        });
+        if (!empty($outcome['item'])) {
+            echo json_encode(['success' => true, 'data' => $outcome['item'], 'boundRecord' => true], JSON_UNESCAPED_UNICODE);
             exit;
         }
     }

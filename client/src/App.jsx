@@ -523,7 +523,8 @@ export default function App() {
         id: target.id || memberId,
         national_id: target?.national_id || '',
         financial_number: target?.financial_number || target?.job_number || '',
-        record_number: updates?.family_record || target?.family_record || target?.record_number || '',
+        verified_record_number: target?.family_record || target?.record_number || '',
+        record_number: target?.family_record || target?.record_number || updates?.family_record || '',
         updates
       };
 
@@ -582,6 +583,63 @@ export default function App() {
       return { success: true, localOnly: true };
     } catch (err) {
       return { success: true, localOnly: true };
+    }
+  };
+
+  // Persist newly bound رقم القيد (family_record) into state & cache immediately upon inquiry verification
+  const handleMemberVerifiedBindRecord = async (memberObj, opts = {}) => {
+    if (!memberObj || !memberObj.family_record) return;
+    const natKey = memberObj.national_id ? String(memberObj.national_id).replace(/\D/g, '') : '';
+    const finKey = memberObj.financial_number ? String(memberObj.financial_number).replace(/\D/g, '') : '';
+    const jobKey = memberObj.job_number ? String(memberObj.job_number).replace(/\D/g, '') : '';
+
+    let workingList = forceMembers;
+    if (!workingList || workingList.length === 0) {
+      try {
+        const cached = JSON.parse(localStorage.getItem('ubari_force_members') || '[]');
+        if (Array.isArray(cached) && cached.length > 0) workingList = cached;
+      } catch (_) {}
+    }
+    if (!workingList || workingList.length === 0) {
+      workingList = await loadFallbackForceData();
+    }
+
+    if (Array.isArray(workingList) && workingList.length > 0) {
+      const nextList = workingList.map((m) => {
+        const mNat = m.national_id ? String(m.national_id).replace(/\D/g, '') : '';
+        const mFin = m.financial_number ? String(m.financial_number).replace(/\D/g, '') : '';
+        const mJob = m.job_number ? String(m.job_number).replace(/\D/g, '') : '';
+        const isMatch =
+          (memberObj.id && Number(m.id) === Number(memberObj.id)) ||
+          (natKey && mNat === natKey) ||
+          (finKey && (mFin === finKey || mJob === finKey)) ||
+          (jobKey && (mJob === jobKey || mFin === jobKey));
+        return isMatch ? { ...m, family_record: memberObj.family_record, updated_at: memberObj.updated_at || m.updated_at } : m;
+      });
+      setForceMembers(nextList);
+      try {
+        const light = nextList.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+        localStorage.setItem('ubari_force_members', JSON.stringify(light));
+      } catch (_) {}
+    }
+
+    if (opts.localOnly) {
+      try {
+        const registry = JSON.parse(localStorage.getItem('ubari_self_updates_registry') || '{}');
+        const entry = {
+          memberId: memberObj.id,
+          national_id: memberObj.national_id || '',
+          financial_number: memberObj.financial_number || memberObj.job_number || '',
+          updates: { family_record: memberObj.family_record },
+          pendingSync: true,
+          updated_at: new Date().toISOString()
+        };
+        if (memberObj.id) registry[String(memberObj.id)] = entry;
+        if (natKey) registry[natKey] = entry;
+        if (finKey) registry[finKey] = entry;
+        if (jobKey) registry[jobKey] = entry;
+        localStorage.setItem('ubari_self_updates_registry', JSON.stringify(registry));
+      } catch (_) {}
     }
   };
 
@@ -3513,6 +3571,7 @@ export default function App() {
               }}
               forceMembers={forceMembers}
               onUpdateMember={handleSelfUpdateForceMember}
+              onMemberVerified={handleMemberVerifiedBindRecord}
             />
           </Suspense>
         )}
@@ -3857,6 +3916,7 @@ export default function App() {
             }}
             forceMembers={forceMembers}
             onUpdateMember={handleSelfUpdateForceMember}
+            onMemberVerified={handleMemberVerifiedBindRecord}
           />
         </Suspense>
       )}

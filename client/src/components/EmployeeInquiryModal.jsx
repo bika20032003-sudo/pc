@@ -105,7 +105,7 @@ const HEALTH_CONDITIONS = [
   'أخرى (يرجى التدوين في الملاحظات)'
 ];
 
-export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [], onUpdateMember }) {
+export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [], onUpdateMember, onMemberVerified }) {
   // Search States (Strictly National/Admin ID + رقم القيد Two-Factor Verification)
   const [searchInput, setSearchInput] = useState('');
   const [recordNumberInput, setRecordNumberInput] = useState('');
@@ -292,7 +292,11 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
         if (res.status === 404 || res.status === 405) continue;
         const json = await res.json().catch(() => null);
         if (res.ok && json && json.success && json.data) {
-          loadMemberIntoForm({ ...json.data, family_record: json.data.family_record || cleanRecord });
+          const verifiedObj = { ...json.data, family_record: json.data.family_record || cleanRecord };
+          if (onMemberVerified) {
+            onMemberVerified(verifiedObj, { boundRecord: Boolean(json.boundRecord) });
+          }
+          loadMemberIntoForm(verifiedObj);
           return;
         }
         if (res.status === 403 || res.status === 400) {
@@ -346,10 +350,18 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
     if (!exactMatch) {
       const anyHasRecord = candidates.some((m) => Boolean(getRecordDigits(m)));
       if (!anyHasRecord) {
-        setSearchError('عذراً، لم يتم ربط وتفعيل رقم القيد لهذا المنتسب في السجل المركزي بعد. يرجى مراجعة قسم شؤون الضباط والأفراد لإضافة رقم القيد، ولا يمكن إظهار الاستعلام بدونه.');
-      } else {
-        setSearchError('عذراً، رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري لهذا المنتسب. تم حجب البيانات لحماية الخصوصية.');
+        // ربط وحفظ رقم القيد عند إضافته لأول مرة إذا لم يكن مسجلاً مسبقاً لهذا المنتسب
+        const boundMember = {
+          ...candidates[0],
+          family_record: cleanRecord
+        };
+        if (onMemberVerified) {
+          await onMemberVerified(boundMember, { boundRecord: true, localOnly: true });
+        }
+        loadMemberIntoForm(boundMember);
+        return;
       }
+      setSearchError('عذراً، رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري لهذا المنتسب. تم حجب البيانات لحماية الخصوصية.');
       setVerifiedMember(null);
       return;
     }
@@ -728,7 +740,7 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
                     </div>
                   </div>
                   <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 700, marginTop: '6px' }}>
-                    تنبيه أمني: من لم يدخل رقم القيد المطابق لرقمه الوطني أو الإداري لن يتمكن من فتح الاستعلام أو عرض البيانات.
+                    ملاحظة أمنية: عند إدخال رقم القيد لأول مرة يُربط ويُسجل في قاعدة البيانات بالرقم الوطني/الإداري، ولا يُفتح الملف لاحقاً إلا بمطابقته.
                   </div>
                 </div>
 

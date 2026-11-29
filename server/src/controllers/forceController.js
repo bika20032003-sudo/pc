@@ -95,7 +95,7 @@ function scheduleJsonSync(id, updates) {
   jsonBatchTimer = setTimeout(() => {
     jsonBatchTimer = null;
     flushJsonSync();
-  }, 3000);
+  }, 500);
 }
 
 /**
@@ -149,11 +149,12 @@ export async function getForceList(req, res) {
         national_id LIKE ? OR
         job_number LIKE ? OR
         financial_number LIKE ? OR
+        family_record LIKE ? OR
         job_title LIKE ? OR
         department LIKE ? OR
         bank_name LIKE ?
       )`);
-      params.push(rawQ, normQ, rawQ, rawQ, rawQ, rawQ, rawQ, rawQ);
+      params.push(rawQ, normQ, rawQ, rawQ, rawQ, rawQ, rawQ, rawQ, rawQ);
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -250,7 +251,7 @@ export async function createForceMember(req, res) {
       m.education_level || '',
       m.family_book || '',
       m.family_paper || '',
-      m.family_record || '',
+      String(m.family_record ?? m.record_number ?? '').trim(),
       m.passport_number || '',
       m.suit_number || '',
       m.shoe_size ? String(m.shoe_size) : '',
@@ -370,7 +371,9 @@ export async function updateForceMember(req, res) {
       m.education_level,
       m.family_book,
       m.family_paper,
-      m.family_record,
+      m.family_record !== undefined
+        ? String(m.family_record).trim()
+        : (m.record_number !== undefined ? String(m.record_number).trim() : undefined),
       m.passport_number,
       m.suit_number,
       m.shoe_size ? String(m.shoe_size) : undefined,
@@ -540,8 +543,9 @@ export async function replaceForceList(req, res) {
 
 /**
  * التحقق الصارم 1-إلى-1 من هوية المنتسب عبر (الرقم الوطني أو الإداري/المالي) + (رقم القيد)
+ * مع ربط وحفظ رقم القيد تلقائياً في قاعدة البيانات إذا كان الحقل فارغاً لهذا المنتسب
  */
-async function verifyMemberIdentity(db, { id, identifier, national_id, financial_number, record_number }) {
+async function verifyMemberIdentity(db, { id, identifier, national_id, financial_number, record_number }, { allowBindIfEmpty = true } = {}) {
   const cleanId = Number(id) || 0;
   const cleanIdent = sanitizeDigits(identifier || national_id || financial_number);
   const cleanNat = sanitizeDigits(national_id);
@@ -586,28 +590,49 @@ async function verifyMemberIdentity(db, { id, identifier, national_id, financial
     return dbRec && dbRec === cleanRec;
   });
 
-  if (!matched) {
-    const anyHasRecord = pool.some(m => Boolean(sanitizeDigits(m.family_record)));
+  if (matched) {
+    return { ok: true, member: matched, boundRecord: false };
+  }
+
+  const anyHasRecord = pool.some(m => Boolean(sanitizeDigits(m.family_record)));
+  if (!anyHasRecord && allowBindIfEmpty) {
+    const target = pool[0];
+    await db.run(
+      `UPDATE force_members
+       SET family_record = ?,
+           updated_at = datetime('now', 'localtime')
+       WHERE id = ?`,
+      [cleanRec, target.id]
+    );
+    const updatedTarget = await db.get('SELECT * FROM force_members WHERE id = ?', [target.id]);
+    scheduleJsonSync(target.id, {
+      family_record: cleanRec,
+      updated_at: updatedTarget?.updated_at || new Date().toISOString()
+    });
     return {
-      ok: false,
-      status: 403,
-      message: anyHasRecord
-        ? 'رقم القيد المدخل غير متطابق مع السجل المربوط بالرقم الوطني أو الإداري.'
-        : 'لم يتم ربط رقم القيد لهذا المنتسب في السجل المركزي بعد؛ يرجى مراجعة قسم شؤون الضباط والأفراد.'
+      ok: true,
+      member: updatedTarget || { ...target, family_record: cleanRec },
+      boundRecord: true
     };
   }
 
-  return { ok: true, member: matched };
+  return {
+    ok: false,
+    status: 403,
+    message: anyHasRecord
+      ? 'رقم القيد المدخل غير متطابق مع السجل المربوط بالرقم الوطني أو الإداري.'
+      : 'لم يتم ربط رقم القيد لهذا المنتسب في السجل المركزي بعد؛ يرجى مراجعة قسم شؤون الضباط والأفراد.'
+  };
 }
 
 /**
- * استعلام فردي آمن للخدمة الذاتية (يرجع سجل منتسب واحد فقط بعد التحقق الثنائي)
+ * استعلام فردي آمن للخدمة الذاتية (يرجع سجل منتسب واحد فقط بعد التحقق الثنائي أو ربط رقم القيد الأولي)
  */
 export async function selfInquiryForceMember(req, res) {
   try {
     const { identifier, record_number } = req.body || {};
     const { db } = getDb();
-    const check = await verifyMemberIdentity(db, { identifier, record_number });
+    const check = await verifyMemberIdentity(db, { identifier, record_number }, { allowBindIfEmpty: true });
 
     if (!check.ok) {
       return res.status(check.status).json({ success: false, message: check.message });
@@ -615,6 +640,7 @@ export async function selfInquiryForceMember(req, res) {
 
     return res.status(200).json({
       success: true,
+      boundRecord: Boolean(check.boundRecord),
       data: check.member
     });
   } catch (error) {
@@ -629,7 +655,7 @@ export async function selfInquiryForceMember(req, res) {
  */
 export async function selfUpdateForceMember(req, res) {
   try {
-    const { id, national_id, financial_number, record_number, updates } = req.body;
+    const { id, national_id, financial_number, record_number, verified_record_number, updates } = req.body;
 
     if (!updates || typeof updates !== 'object') {
       return res.status(400).json({
@@ -639,12 +665,16 @@ export async function selfUpdateForceMember(req, res) {
     }
 
     const { db } = getDb();
-    const check = await verifyMemberIdentity(db, {
-      id,
-      national_id,
-      financial_number,
-      record_number: record_number || updates.family_record
-    });
+    const check = await verifyMemberIdentity(
+      db,
+      {
+        id,
+        national_id,
+        financial_number,
+        record_number: verified_record_number || record_number || updates.family_record
+      },
+      { allowBindIfEmpty: true }
+    );
 
     if (!check.ok) {
       return res.status(check.status).json({

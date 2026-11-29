@@ -18,7 +18,7 @@ $body = json_decode($rawInput, true);
 $memberId = intval($body['id'] ?? 0);
 $nationalId = normalizeDigits($body['national_id'] ?? '');
 $financialNumber = normalizeDigits($body['financial_number'] ?? '');
-$recordNumber = normalizeDigits($body['record_number'] ?? ($body['updates']['family_record'] ?? ''));
+$recordNumber = normalizeDigits($body['verified_record_number'] ?? ($body['record_number'] ?? ($body['updates']['family_record'] ?? '')));
 $updates = is_array($body['updates'] ?? null) ? $body['updates'] : [];
 
 if (!$body || (empty($nationalId) && empty($financialNumber)) || empty($recordNumber) || empty($updates)) {
@@ -61,12 +61,15 @@ $outcome = withLockedJsonFile($dataFile, function ($list) use ($memberId, $natio
         $matchesId = ($memberId <= 0 || $itemId === $memberId);
         $matchesNat = (!empty($nationalId) && $itemNat === $nationalId);
         $matchesFin = (!empty($financialNumber) && ($itemFin === $financialNumber || $itemJob === $financialNumber));
-        $matchesRec = (!empty($itemRec) && $itemRec === $recordNumber);
+        $matchesRec = (!empty($itemRec) && $itemRec === $recordNumber) || (empty($itemRec) && !empty($recordNumber));
 
-        // تحقق صارم (AND): يجب تطابق المعرف (إن وجد) مع الرقم الوطني/المالي ومع رقم القيد معاً
+        // تحقق صارم (AND): يجب تطابق المعرف (إن وجد) مع الرقم الوطني/المالي ومع رقم القيد (أو ربطه إذا كان فارغاً)
         if ($matchesId && ($matchesNat || $matchesFin) && $matchesRec) {
             $sovereignFields = ['id', 'name', 'national_id', 'financial_number', 'job_number', 'job_title', 'type', 'department'];
 
+            if (empty($itemRec) && empty($updates['family_record'])) {
+                $item['family_record'] = $recordNumber;
+            }
             foreach ($updates as $key => $val) {
                 if (in_array($key, $sovereignFields, true)) {
                     continue;
