@@ -1,4 +1,4 @@
-import{M as b}from"./index-0QH6XySa.js";const h=(i,c="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let m="./";if(typeof window<"u"&&window.location){const o=window.location.href.split("#")[0].split("?")[0];m=o.endsWith("/")?o:o.substring(0,o.lastIndexOf("/")+1)}let p=i;p.includes("moi-logo.png")&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${b}"`));const f=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(o=>o.outerHTML).join(`
+import{M as b}from"./index-CbMcEB-f.js";const h=(i,c="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let m="./";if(typeof window<"u"&&window.location){const o=window.location.href.split("#")[0].split("?")[0];m=o.endsWith("/")?o:o.substring(0,o.lastIndexOf("/")+1)}let p=i;p.includes("moi-logo.png")&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${b}"`));const f=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(o=>o.outerHTML).join(`
 `),r=t.contentWindow.document;r.open(),r.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
@@ -221,14 +221,14 @@ import{M as b}from"./index-0QH6XySa.js";const h=(i,c="وثيقة رسمية")=>{
             line-height: 1.3 !important;
           }
           .header-emblem-center {
-            width: 80px !important;
+            width: 88px !important;
             text-align: center !important;
             flex-shrink: 0 !important;
             margin: 0 10px !important;
           }
           .emblem-img {
-            width: 66px !important;
-            height: 66px !important;
+            width: 76px !important;
+            height: 76px !important;
             object-fit: contain !important;
             display: block !important;
             margin: 0 auto !important;

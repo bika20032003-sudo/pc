@@ -723,12 +723,10 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div
               style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '50%',
-                background: 'rgba(255, 255, 255, 0.1)',
-                padding: '4px',
-                border: '1.5px solid #d4af37',
+                width: '58px',
+                height: '58px',
+                background: 'transparent',
+                padding: 0,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -741,7 +739,7 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
                   e.currentTarget.src = MOI_LOGO_BASE64;
                 }}
                 alt="شعار وزارة الداخلية"
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', filter: 'drop-shadow(0 3px 8px rgba(0, 0, 0, 0.35))' }}
               />
             </div>
             <div>

@@ -271,14 +271,14 @@ export const printDocumentInIframe = (contentHtml, documentTitle = 'وثيقة �
             line-height: 1.3 !important;
           }
           .header-emblem-center {
-            width: 80px !important;
+            width: 88px !important;
             text-align: center !important;
             flex-shrink: 0 !important;
             margin: 0 10px !important;
           }
           .emblem-img {
-            width: 66px !important;
-            height: 66px !important;
+            width: 76px !important;
+            height: 76px !important;
             object-fit: contain !important;
             display: block !important;
             margin: 0 auto !important;

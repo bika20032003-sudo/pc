@@ -68,17 +68,26 @@
 }
 
 .moi-banner-logo-box {
-  width: 62px;
-  height: 62px;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 2px solid #d4af37;
+  width: 74px;
+  height: 74px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #1e3a8a;
-  box-shadow: 0 4px 14px rgba(212, 175, 55, 0.25);
+  box-shadow: none;
   flex-shrink: 0;
+}
+
+.moi-banner-logo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 4px 12px rgba(10, 25, 47, 0.22));
+  image-rendering: -webkit-optimize-contrast;
 }
 
 .moi-banner-badge {

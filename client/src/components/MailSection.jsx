@@ -3205,8 +3205,8 @@ function OfficialLetterSheet({ letter, qrUrl }) {
           <h3 className="title-dir-ar" style={{ fontSize: '15.5px', fontWeight: 700, margin: '3px 0 0 0', letterSpacing: 0, lineHeight: 1.3 }}>مديرية أمن أوباري</h3>
         </div>
 
-        <div className="header-emblem-center" style={{ width: '80px', textAlign: 'center', flexShrink: 0, margin: '0 10px' }}>
-          <img src={MOI_LOGO_BASE64} alt="شعار مديرية أمن أوباري" className="emblem-img" style={{ width: '66px', height: '66px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
+        <div className="header-emblem-center" style={{ width: '88px', textAlign: 'center', flexShrink: 0, margin: '0 10px' }}>
+          <img src={MOI_LOGO_BASE64} alt="شعار مديرية أمن أوباري" className="emblem-img" style={{ width: '76px', height: '76px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
         </div>
 
         <div className="header-lang-left" style={{ flex: 1, textAlign: 'left', direction: 'ltr', fontFamily: 'Arial, sans-serif' }}>

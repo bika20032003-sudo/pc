@@ -1973,8 +1973,8 @@ function OfficialTemplateA4Sheet({ doc, qrUrl }) {
         </div>
 
         {doc.show_header_emblem !== false && (
-          <div className="header-emblem-center" style={{ width: '80px', textAlign: 'center', flexShrink: 0, margin: '0 10px' }}>
-            <img src={MOI_LOGO_BASE64} alt="شعار مديرية أمن أوباري" className="emblem-img" style={{ width: '66px', height: '66px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
+          <div className="header-emblem-center" style={{ width: '88px', textAlign: 'center', flexShrink: 0, margin: '0 10px' }}>
+            <img src={MOI_LOGO_BASE64} alt="شعار مديرية أمن أوباري" className="emblem-img" style={{ width: '76px', height: '76px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
           </div>
         )}
 
