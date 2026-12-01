@@ -1882,9 +1882,6 @@ export default function App() {
                 <p style={{ fontSize: '13px', color: '#1e3a8a', fontWeight: 700, margin: '0 0 12px' }}>{user.rank_title || 'لواء شرطة / رئيس مركز العمليات والتحكم'}</p>
 
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '18px' }}>
-                  <span style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '4px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}>
-                    {user.badge_number || 'MOI-10492'}
-                  </span>
                   <span style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '4px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}>
                     ● نشط ومصرح
                   </span>
@@ -1924,10 +1921,6 @@ export default function App() {
                   <span style={{ color: '#64748b' }}>الهاتف المعتمد:</span>
                   <strong style={{ color: '#0a192f' }}>{user.phone || '091-2345678'}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '12.5px' }}>
-                  <span style={{ color: '#64748b' }}>البريد الرسمي:</span>
-                  <strong style={{ color: '#0a192f' }}>{user.email || 'admin@moi.gov.ly'}</strong>
-                </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
                   <span style={{ color: '#64748b' }}>مستوى التفويض:</span>
                   <strong style={{ color: '#d97706' }}>صلاحيات سيادية شاملة</strong>
@@ -1960,15 +1953,6 @@ export default function App() {
                   </div>
 
                   <div className="input-field-group">
-                    <label>الرقم العسكري / الأمني</label>
-                    <input
-                      type="text"
-                      value={profileFormData.badge_number || user.badge_number}
-                      onChange={(e) => setProfileFormData({ ...profileFormData, badge_number: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="input-field-group">
                     <label>الرتبة والصفة القيادية</label>
                     <input
                       type="text"
@@ -1993,16 +1977,6 @@ export default function App() {
                       value={profileFormData.phone || user.phone}
                       onChange={(e) => setProfileFormData({ ...profileFormData, phone: e.target.value })}
                       placeholder="091-XXXXXXX"
-                    />
-                  </div>
-
-                  <div className="input-field-group">
-                    <label>البريد الإلكتروني الرسمي</label>
-                    <input
-                      type="email"
-                      value={profileFormData.email || user.email}
-                      onChange={(e) => setProfileFormData({ ...profileFormData, email: e.target.value })}
-                      placeholder="user@moi.gov.ly"
                     />
                   </div>
                 </div>
@@ -2147,11 +2121,10 @@ export default function App() {
                 type="button"
                 className="btn-toolbar-excel"
                 onClick={() => {
-                  const headers = ['الاسم الكامل', 'اسم الدخول', 'الرقم الأمني', 'الرتبة والوظيفة', 'الصلاحية', 'الحالة', 'الهاتف'];
+                  const headers = ['الاسم الكامل', 'اسم الدخول', 'الرتبة والوظيفة', 'الصلاحية', 'الحالة', 'الهاتف'];
                   const rows = filteredUsers.map(u => [
                     `"${u.full_name}"`,
                     `"${u.username}"`,
-                    `"${u.badge_number}"`,
                     `"${u.rank_title}"`,
                     `"${u.role_label || u.role}"`,
                     `"${u.status === 'active' ? 'نشط ومصرح' : 'معلق'}"`,
@@ -2256,7 +2229,7 @@ export default function App() {
                 <Search size={18} />
                 <input
                   type="text"
-                  placeholder="...بحث باسم المستخدم، الاسم الكامل، الرقم العسكري أو الرتبة"
+                  placeholder="...بحث باسم المستخدم، الاسم الكامل، أو الرتبة"
                   value={userSearchTerm}
                   onChange={(e) => setUserSearchTerm(e.target.value)}
                 />
@@ -2301,7 +2274,6 @@ export default function App() {
                   <tr>
                     <th>المستخدم والصفة</th>
                     <th>اسم الدخول</th>
-                    <th>الرقم الأمني</th>
                     <th>مستوى الصلاحية</th>
                     <th>الأقسام المخولة</th>
                     <th>الحالة</th>
@@ -2330,7 +2302,6 @@ export default function App() {
                       <td style={{ direction: 'ltr', textAlign: 'right' }}>
                         <code style={{ background: '#f1f5f9', padding: '3px 8px', borderRadius: '5px', fontSize: '12px', color: '#0f172a', whiteSpace: 'nowrap' }}>{u.username}</code>
                       </td>
-                      <td style={{ fontWeight: 800, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{u.badge_number}</td>
                       <td>
                         <span className={`role-badge ${u.role}`} style={{ whiteSpace: 'nowrap' }}>
                           {u.role_label || u.role}
@@ -2644,15 +2615,6 @@ export default function App() {
                     </div>
 
                     <div className="input-field-group">
-                      <label>الرقم العسكري / الأمني</label>
-                      <input
-                        type="text"
-                        value={profileFormData.badge_number}
-                        onChange={(e) => setProfileFormData({ ...profileFormData, badge_number: e.target.value })}
-                      />
-                    </div>
-
-                    <div className="input-field-group">
                       <label>الرتبة والصفة الوظيفية</label>
                       <input
                         type="text"
@@ -2677,16 +2639,6 @@ export default function App() {
                         value={profileFormData.phone}
                         onChange={(e) => setProfileFormData({ ...profileFormData, phone: e.target.value })}
                         placeholder="091-XXXXXXX"
-                      />
-                    </div>
-
-                    <div className="input-field-group">
-                      <label>البريد الإلكتروني الرسمي</label>
-                      <input
-                        type="email"
-                        value={profileFormData.email}
-                        onChange={(e) => setProfileFormData({ ...profileFormData, email: e.target.value })}
-                        placeholder="user@moi.gov.ly"
                       />
                     </div>
                   </div>
@@ -2885,16 +2837,6 @@ export default function App() {
                     </div>
 
                     <div className="input-field-group">
-                      <label>الرقم الأمني / العسكري</label>
-                      <input
-                        type="text"
-                        placeholder="MOI-..."
-                        value={newUserFormData.badge_number}
-                        onChange={(e) => setNewUserFormData({ ...newUserFormData, badge_number: e.target.value })}
-                      />
-                    </div>
-
-                    <div className="input-field-group">
                       <label>الرتبة والصفة</label>
                       <input
                         type="text"
@@ -2950,16 +2892,6 @@ export default function App() {
                         placeholder="091-XXXXXXX"
                         value={newUserFormData.phone}
                         onChange={(e) => setNewUserFormData({ ...newUserFormData, phone: e.target.value })}
-                      />
-                    </div>
-
-                    <div className="input-field-group">
-                      <label>البريد الإلكتروني</label>
-                      <input
-                        type="email"
-                        placeholder="user@ubari.moi.gov.ly"
-                        value={newUserFormData.email}
-                        onChange={(e) => setNewUserFormData({ ...newUserFormData, email: e.target.value })}
                       />
                     </div>
                   </div>
@@ -3073,15 +3005,6 @@ export default function App() {
                         type="text"
                         value={editingUserData.rank_title}
                         onChange={(e) => setEditingUserData({ ...editingUserData, rank_title: e.target.value })}
-                      />
-                    </div>
-
-                    <div className="input-field-group">
-                      <label>الرقم العسكري / الأمني</label>
-                      <input
-                        type="text"
-                        value={editingUserData.badge_number}
-                        onChange={(e) => setEditingUserData({ ...editingUserData, badge_number: e.target.value })}
                       />
                     </div>
 
@@ -3235,9 +3158,6 @@ export default function App() {
                     <h2>{viewingUserData.full_name}</h2>
                     <p>{viewingUserData.rank_title} | {viewingUserData.department || 'مديرية أمن أوباري'}</p>
                     <div className="dossier-badges-row">
-                      <span className="dossier-badge-pill" style={{ background: '#3b82f6', color: '#ffffff' }}>
-                        الرقم الأمني: {viewingUserData.badge_number}
-                      </span>
                       <span className="dossier-badge-pill" style={{ background: viewingUserData.status === 'active' ? '#10b981' : '#ef4444', color: '#ffffff' }}>
                         {viewingUserData.status === 'active' ? '● نشط ومصرح' : '● حساب معلق'}
                       </span>
@@ -3263,10 +3183,6 @@ export default function App() {
                   <div className="dossier-meta-item">
                     <span className="dossier-meta-label">رقم الهاتف المعتمد</span>
                     <span className="dossier-meta-val">{viewingUserData.phone || 'غير مسجل'}</span>
-                  </div>
-                  <div className="dossier-meta-item">
-                    <span className="dossier-meta-label">البريد الإلكتروني الرسمي</span>
-                    <span className="dossier-meta-val">{viewingUserData.email || 'غير مسجل'}</span>
                   </div>
                   <div className="dossier-meta-item">
                     <span className="dossier-meta-label">آخر تسجيل دخول للمنظومة</span>
@@ -3394,10 +3310,6 @@ export default function App() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الرتبة والصفة:</span>
                     <strong style={{ color: '#0f172a' }}>{userToDelete.rank_title}</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <span style={{ color: '#64748b', fontWeight: 700 }}>الرقم الأمني:</span>
-                    <strong style={{ color: '#1e3a8a' }}>{userToDelete.badge_number}</strong>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>اسم الدخول:</span>
@@ -3797,7 +3709,7 @@ export default function App() {
               <form onSubmit={handleLogin} className="auth-form" noValidate style={{ animation: 'fadeIn 0.3s ease-in' }}>
                 <div className="form-group">
                   <label className="form-label" htmlFor="identifier">
-                    البريد الإلكتروني / المستخدم
+                    اسم المستخدم
                   </label>
                   <div className="input-container">
                     <input

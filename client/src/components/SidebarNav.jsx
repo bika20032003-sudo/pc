@@ -242,9 +242,7 @@ export default function SidebarNav({
           </div>
           <div className="sidebar-user-info">
             <h4>{user.full_name || 'سيادة اللواء / موسى سعد محمد البدين'}</h4>
-            <p>
-              {user.badge_number || 'MOI-10492'} | {user.rank_title || 'لواء شرطة'}
-            </p>
+            <p>{user.rank_title || 'لواء شرطة'}</p>
           </div>
           <div className="sidebar-user-settings-icon" title="إعدادات الحساب">
             <Settings size={18} />
