@@ -1,4 +1,4 @@
-import{M as b}from"./index-C9OipXsb.js";const x=(i,c="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let m="./";if(typeof window<"u"&&window.location){const o=window.location.href.split("#")[0].split("?")[0];m=o.endsWith("/")?o:o.substring(0,o.lastIndexOf("/")+1)}let p=i;p.includes("moi-logo.png")&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${b}"`));const f=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(o=>o.outerHTML).join(`
+import{M as b}from"./index-FAVve0gh.js";const h=(i,c="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let m="./";if(typeof window<"u"&&window.location){const o=window.location.href.split("#")[0].split("?")[0];m=o.endsWith("/")?o:o.substring(0,o.lastIndexOf("/")+1)}let p=i;p.includes("moi-logo.png")&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${b}"`));const f=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(o=>o.outerHTML).join(`
 `),r=t.contentWindow.document;r.open(),r.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
@@ -384,6 +384,32 @@ import{M as b}from"./index-C9OipXsb.js";const x=(i,c="وثيقة رسمية")=>{
           .body-main-clause {
             white-space: pre-line !important;
           }
+          .moi-letter-table-block,
+          .moi-letter-table-block *,
+          .moi-letter-table,
+          .moi-letter-table * {
+            white-space: normal !important;
+          }
+          .moi-letter-table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            direction: rtl !important;
+            background: #ffffff !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .moi-letter-table tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .moi-letter-table th,
+          .moi-letter-table td {
+            border: 1.25px solid #1e293b !important;
+            padding: 5px 8px !important;
+            vertical-align: middle !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
           .body-prayer-line {
             font-size: 15px !important;
             font-weight: 700 !important;
@@ -543,4 +569,4 @@ import{M as b}from"./index-C9OipXsb.js";const x=(i,c="وثيقة رسمية")=>{
         ${p}
       </body>
       </html>
-    `),r.close();let l=!1;const g=()=>{if(!l){l=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(o){console.warn("Iframe print error, attempting popup print fallback:",o);try{const a=window.open("","_blank");a?(a.document.write(r.documentElement.outerHTML),a.document.close(),a.focus(),setTimeout(()=>{a.print(),a.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},s=async()=>{try{const o=Array.from(r.querySelectorAll("img")).map(e=>e.complete?Promise.resolve():new Promise(d=>{e.addEventListener("load",d,{once:!0}),e.addEventListener("error",d,{once:!0})})),a=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([a,...o]),new Promise(e=>setTimeout(e,650))])}catch{}g()};t.onload=()=>{setTimeout(s,80)},setTimeout(s,500)}catch(n){console.error("Iframe creation error:",n)}};export{x as p};
+    `),r.close();let l=!1;const g=()=>{if(!l){l=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(o){console.warn("Iframe print error, attempting popup print fallback:",o);try{const a=window.open("","_blank");a?(a.document.write(r.documentElement.outerHTML),a.document.close(),a.focus(),setTimeout(()=>{a.print(),a.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},d=async()=>{try{const o=Array.from(r.querySelectorAll("img")).map(e=>e.complete?Promise.resolve():new Promise(s=>{e.addEventListener("load",s,{once:!0}),e.addEventListener("error",s,{once:!0})})),a=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([a,...o]),new Promise(e=>setTimeout(e,650))])}catch{}g()};t.onload=()=>{setTimeout(d,80)},setTimeout(d,500)}catch(n){console.error("Iframe creation error:",n)}};export{h as p};

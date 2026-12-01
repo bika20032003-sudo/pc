@@ -4263,6 +4263,27 @@ body {
   white-space: pre-line;
 }
 
+.moi-letter-table-block,
+.moi-letter-table-block *,
+.moi-letter-table,
+.moi-letter-table * {
+  white-space: normal;
+}
+
+.moi-letter-table {
+  width: 100%;
+  border-collapse: collapse;
+  direction: rtl;
+  background: #ffffff;
+}
+
+.moi-letter-table th,
+.moi-letter-table td {
+  border: 1.25px solid #1e293b;
+  padding: 5px 8px;
+  vertical-align: middle;
+}
+
 /* Official Libyan Signature & Stamp Block: Positioned on the LEFT (ع اليسار) */
 .a4-signature-block {
   display: flex;

@@ -5,6 +5,7 @@ import { MOI_LOGO_BASE64 } from './logoBase64.js';
  * يولد قالباً رسمياً A4 عالي الدقة متوافقاً مع معايير المراسلات الحكومية الليبية
  */
 import { OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from './editorFonts.js';
+import { renderBodyTextWithTablesHtml } from './letterTables.js';
 
 export function createOfficialLetterHtml({
   reference = '12/2026',
@@ -39,7 +40,8 @@ export function createOfficialLetterHtml({
 }) {
   const resolvedPhone = resolveOfficialPhone(phone);
   const resolvedEmail = resolveOfficialEmail(email);
-  const contentBody = bodyHtml || `<p style="line-height: 2.1; font-size: 15px; margin: 0; text-align: justify; white-space: pre-line;">${bodyText || 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وتدابير وفق ما تقتضيه المصلحة الأمنية العامة وخدمة الوطن والمواطن.'}</p>`;
+  const effectiveBodySource = bodyText || 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وتدابير وفق ما تقتضيه المصلحة الأمنية العامة وخدمة الوطن والمواطن.';
+  const contentBody = bodyHtml || renderBodyTextWithTablesHtml(effectiveBodySource);
 
   const halfCc = Math.ceil(ccList.length / 2);
   const ccCol1 = ccList.slice(0, halfCc);

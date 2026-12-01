@@ -434,6 +434,32 @@ export const printDocumentInIframe = (contentHtml, documentTitle = 'وثيقة �
           .body-main-clause {
             white-space: pre-line !important;
           }
+          .moi-letter-table-block,
+          .moi-letter-table-block *,
+          .moi-letter-table,
+          .moi-letter-table * {
+            white-space: normal !important;
+          }
+          .moi-letter-table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            direction: rtl !important;
+            background: #ffffff !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .moi-letter-table tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .moi-letter-table th,
+          .moi-letter-table td {
+            border: 1.25px solid #1e293b !important;
+            padding: 5px 8px !important;
+            vertical-align: middle !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
           .body-prayer-line {
             font-size: 15px !important;
             font-weight: 700 !important;

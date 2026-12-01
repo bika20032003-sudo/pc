@@ -48,6 +48,8 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
+import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
+import LetterBodyRenderer from './LetterBodyRenderer';
 
 // Default initial Outgoing Mail matching Image 1 & Image 3
 const INITIAL_OUTGOING_MAIL = [
@@ -1346,27 +1348,23 @@ export default function MailSection({ user, forceMembers = [] }) {
                 </div>
               </div>
 
-              {/* Main Letter Body Editor */}
-              <div className="editor-input-group">
-                <label className="editor-control-lbl">متن ونص الرسالة الرسمية:</label>
-                <textarea
-                  rows={8}
-                  className="rich-body-textarea"
-                  style={{
-                    fontFamily: previewLetter.font_family || "'Cairo', sans-serif",
-                    fontSize: previewLetter.font_size || '16px',
-                    lineHeight: previewLetter.line_height || '1.9',
-                    textAlign: previewLetter.text_align || 'right',
-                    fontWeight: previewLetter.font_weight || 'normal',
-                    fontStyle: previewLetter.font_style || 'normal',
-                    textDecoration: previewLetter.text_decoration || 'none',
-                    color: previewLetter.text_color || '#000000'
-                  }}
-                  value={previewLetter.letter_body || ''}
-                  onChange={(e) => setPreviewLetter(prev => ({ ...prev, letter_body: e.target.value }))}
-                  placeholder="اكتب هنا نص الرسالة والتوجيهات الأمنية الرسمية..."
-                />
-              </div>
+              {/* Main Letter Body & Tables Editor */}
+              <RichBodyWithTablesEditor
+                value={previewLetter.letter_body || ''}
+                onChange={(nextBody) => setPreviewLetter(prev => ({ ...prev, letter_body: nextBody }))}
+                label="متن ونص الرسالة الرسمية (مع دعم الجداول المدمجة):"
+                placeholder="اكتب هنا نص الرسالة والتوجيهات الأمنية الرسمية، أو أدرج جدولاً رسمياً من شريط الأدوات أعلاه..."
+                textareaStyle={{
+                  fontFamily: previewLetter.font_family || "'Cairo', sans-serif",
+                  fontSize: previewLetter.font_size || '16px',
+                  lineHeight: previewLetter.line_height || '1.9',
+                  textAlign: previewLetter.text_align || 'right',
+                  fontWeight: previewLetter.font_weight || 'normal',
+                  fontStyle: previewLetter.font_style || 'normal',
+                  textDecoration: previewLetter.text_decoration || 'none',
+                  color: previewLetter.text_color || '#000000'
+                }}
+              />
             </div>
           )}
 
@@ -3288,10 +3286,11 @@ function OfficialLetterSheet({ letter, qrUrl }) {
         <p className="body-prayer-line">
           {letter.prayer_line || 'وفقكم الله لما فيه خدمة الوطن والمواطن، والسلام عليكم ورحمة الله وبركاتــــه'}
         </p>
-        <p
+        <LetterBodyRenderer
+          bodyText={letter.letter_body}
+          fallbackText="إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة."
           className="body-main-clause"
           style={{
-            whiteSpace: 'pre-line',
             fontFamily: letter.font_family || "'Cairo', sans-serif",
             fontSize: letter.font_size || '16px',
             lineHeight: letter.line_height || '1.9',
@@ -3301,9 +3300,7 @@ function OfficialLetterSheet({ letter, qrUrl }) {
             textDecoration: letter.text_decoration || 'none',
             color: letter.text_color || '#000000'
           }}
-        >
-          {letter.letter_body || 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.'}
-        </p>
+        />
       </div>
 
       {/* Signature & Stamp Block (Positioned on the LEFT in Libyan correspondence) */}

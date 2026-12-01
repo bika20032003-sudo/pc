@@ -47,6 +47,8 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
+import LetterBodyRenderer from './LetterBodyRenderer';
 
 // Sample pre-seeded employees matching reference image 4 + directorate officers
 const SAMPLE_EMPLOYEES = [
@@ -798,9 +800,10 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
   const insertVariableIntoBody = (val) => {
     if (!activeDocument) return;
     const current = activeDocument.body_text || '';
+    const sep = current.trimEnd().endsWith(']]') ? '\n' : ' ';
     setActiveDocument({
       ...activeDocument,
-      body_text: current ? `${current} ${val}` : val
+      body_text: current ? `${current}${sep}${val}` : val
     });
   };
 
@@ -1476,34 +1479,23 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
                         </button>
                       </div>
 
-                      {/* Main Rich Textarea for Document Body */}
-                      <div className="editor-input-group">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                          <label style={{ fontWeight: 800, fontSize: '13px', color: '#0f172a' }}>
-                            متن وصياغة نص الكتاب / النموذج:
-                          </label>
-                          <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                            {activeDocument.body_text?.length || 0} حرف | {activeDocument.body_text?.split(/\s+/).filter(Boolean).length || 0} كلمة
-                          </span>
-                        </div>
-                        <textarea
-                          rows={8}
-                          className="rich-body-textarea"
-                          style={{
-                            fontFamily: activeDocument.font_family || "'Cairo', sans-serif",
-                            fontSize: activeDocument.font_size || '16.5px',
-                            lineHeight: activeDocument.line_height || '2',
-                            textAlign: activeDocument.text_align || 'right',
-                            fontWeight: activeDocument.font_weight || 'normal',
-                            fontStyle: activeDocument.font_style || 'normal',
-                            textDecoration: activeDocument.text_decoration || 'none',
-                            color: activeDocument.text_color || '#000000'
-                          }}
-                          value={activeDocument.body_text || ''}
-                          onChange={(e) => setActiveDocument({ ...activeDocument, body_text: e.target.value })}
-                          placeholder="اكتب أو عدّل نص المستند وصياغته بحرية كاملة..."
-                        />
-                      </div>
+                      {/* Main Rich Body & Visual Tables Editor */}
+                      <RichBodyWithTablesEditor
+                        value={activeDocument.body_text || ''}
+                        onChange={(nextBody) => setActiveDocument({ ...activeDocument, body_text: nextBody })}
+                        label="متن وصياغة نص الكتاب / النموذج (مع دعم الجداول المدمجة):"
+                        placeholder="اكتب أو عدّل نص المستند وصياغته بحرية كاملة، أو أدرج جدولاً رسمياً من شريط الأدوات أعلاه..."
+                        textareaStyle={{
+                          fontFamily: activeDocument.font_family || "'Cairo', sans-serif",
+                          fontSize: activeDocument.font_size || '16.5px',
+                          lineHeight: activeDocument.line_height || '2',
+                          textAlign: activeDocument.text_align || 'right',
+                          fontWeight: activeDocument.font_weight || 'normal',
+                          fontStyle: activeDocument.font_style || 'normal',
+                          textDecoration: activeDocument.text_decoration || 'none',
+                          color: activeDocument.text_color || '#000000'
+                        }}
+                      />
 
                       {/* Quick Official Phrases Accordion */}
                       <div className="quick-phrases-bar">
@@ -2050,10 +2042,10 @@ function OfficialTemplateA4Sheet({ doc, qrUrl }) {
 
       {/* Document Body Content */}
       <div className="a4-body-content">
-        <div
+        <LetterBodyRenderer
+          bodyText={doc.body_text}
           className="body-main-clause"
           style={{
-            whiteSpace: 'pre-line',
             fontFamily: doc.font_family || "'Cairo', sans-serif",
             fontSize: doc.font_size || '16.5px',
             lineHeight: doc.line_height || '2',
@@ -2063,9 +2055,7 @@ function OfficialTemplateA4Sheet({ doc, qrUrl }) {
             textDecoration: doc.text_decoration || 'none',
             color: doc.text_color || '#000000'
           }}
-        >
-          {doc.body_text}
-        </div>
+        />
         {doc.prayer_line && (
           <p className="body-prayer-line">
             {doc.prayer_line}
