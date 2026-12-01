@@ -19,6 +19,7 @@ import departmentRoutes from './routes/departmentRoutes.js';
 import fuelRoutes from './routes/fuelRoutes.js';
 import operationsRoutes from './routes/operationsRoutes.js';
 import decisionsRoutes from './routes/decisionsRoutes.js';
+import clinicRoutes from './routes/clinicRoutes.js';
 import { authenticateToken } from './middleware/authMiddleware.js';
 import { getDashboardLiveStats } from './controllers/dashboardController.js';
 
@@ -89,6 +90,7 @@ app.use('/api/departments', departmentRoutes);
 app.use('/api/fuel', fuelRoutes);
 app.use('/api/operations', operationsRoutes);
 app.use('/api/decisions', decisionsRoutes);
+app.use('/api/clinic', clinicRoutes);
 app.get('/api/dashboard/stats', authenticateToken, getDashboardLiveStats);
 
 // Health check route

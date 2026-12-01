@@ -33,7 +33,7 @@ export const SECTION_DIVISIONS = [
     title: 'شؤون القوة والذاتية والخدمة',
     icon: Users,
     color: '#047857',
-    itemIds: ['force', 'departments', 'leaves', 'penalties']
+    itemIds: ['force', 'departments', 'leaves', 'clinic', 'penalties']
   },
   {
     id: 'field_ops',

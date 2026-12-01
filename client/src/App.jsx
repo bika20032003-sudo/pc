@@ -55,7 +55,8 @@ import {
   ShieldCheck,
   User,
   Share2,
-  Crosshair
+  Crosshair,
+  Stethoscope
 } from 'lucide-react';
 
 import SidebarNav from './components/SidebarNav';
@@ -118,6 +119,7 @@ const LeavesSection = lazy(() => import('./components/LeavesSection'));
 const PenaltiesSection = lazy(() => import('./components/PenaltiesSection'));
 const OperationsSection = lazy(() => import('./components/OperationsSection'));
 const DecisionsSection = lazy(() => import('./components/DecisionsSection'));
+const ClinicSection = lazy(() => import('./components/ClinicSection'));
 const MailSection = lazy(() => import('./components/MailSection'));
 const ReferredMailSection = lazy(() => import('./components/ReferredMailSection'));
 const TemplatesSection = lazy(() => import('./components/TemplatesSection'));
@@ -135,6 +137,7 @@ export const SECTIONS = [
   { id: 'fuel', name: 'قسم الوقود والمحروقات', icon: Fuel },
   { id: 'weapons', name: 'الأسلحة والذخائر والعهد', icon: Crosshair },
   { id: 'leaves', name: 'سجل الإجازات', icon: Plane },
+  { id: 'clinic', name: 'العيادة (ورقة عيادة)', icon: Stethoscope },
   { id: 'penalties', name: 'الانضباط والعقوبات', icon: Scale },
   { id: 'mail', name: 'البريد والمراسلات', icon: Mail },
   { id: 'referred', name: 'البريد المحال (تأشيرات)', icon: Share2 },
@@ -2104,6 +2107,10 @@ export default function App() {
 
     if (activeSection === 'leaves') {
       return <LeavesSection forceMembers={forceMembers} setForceMembers={setForceMembers} user={user} />;
+    }
+
+    if (activeSection === 'clinic') {
+      return <ClinicSection forceMembers={forceMembers} user={user} />;
     }
 
     if (activeSection === 'penalties') {

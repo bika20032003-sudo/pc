@@ -438,6 +438,48 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_decisions_status ON decisions(status);
     `);
 
+    // 15. جداول قسم العيادة الطبية ونموذج ورقة عيادة (ن ش / 128)
+    await dbInstance.exec(`
+      CREATE TABLE IF NOT EXISTS clinic_sheets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        form_code TEXT DEFAULT 'ن ش / 128',
+        sheet_number TEXT DEFAULT '',
+        unit_name TEXT DEFAULT '',
+        sheet_date TEXT NOT NULL,
+        date_day TEXT DEFAULT '',
+        date_month TEXT DEFAULT '',
+        date_year TEXT DEFAULT '',
+        duty_officer_signature TEXT DEFAULT '',
+        certificate_receive_hour TEXT DEFAULT '',
+        doctor_signature TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        created_by TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now', 'localtime')),
+        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_clinic_sheets_date ON clinic_sheets(sheet_date);
+
+      CREATE TABLE IF NOT EXISTS clinic_patients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sheet_id INTEGER NOT NULL,
+        row_order INTEGER NOT NULL DEFAULT 1,
+        force_member_id INTEGER NULL,
+        patient_number TEXT DEFAULT '',
+        rank_title TEXT DEFAULT '',
+        full_name TEXT NOT NULL DEFAULT '',
+        full_name_normalized TEXT DEFAULT '',
+        is_at_work TEXT DEFAULT '',
+        is_guilty TEXT DEFAULT '',
+        illness TEXT DEFAULT '',
+        doctor_notes TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (sheet_id) REFERENCES clinic_sheets(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_clinic_patients_sheet ON clinic_patients(sheet_id);
+      CREATE INDEX IF NOT EXISTS idx_clinic_patients_name ON clinic_patients(full_name_normalized);
+      CREATE INDEX IF NOT EXISTS idx_clinic_patients_force ON clinic_patients(force_member_id);
+    `);
+
     // 8. التحقق من وجود مستخدم المسؤول الافتراضي
     const adminUser = await dbInstance.get('SELECT id FROM users WHERE username = ?', ['admin']);
     if (!adminUser) {
