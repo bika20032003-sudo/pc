@@ -356,12 +356,6 @@ export default function DepartmentsSection({ forceMembers = [] }) {
 
       {/* Main Departments Panel */}
       <div className="table-panel-card" style={{ position: 'relative', overflow: 'hidden' }}>
-        {/* Official 4-color Libyan Ribbon */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '4px', display: 'flex' }}>
-          <div style={{ flex: 1, background: '#e11d48' }} />
-          <div style={{ flex: 2, background: '#000000' }} />
-          <div style={{ flex: 1, background: '#16a34a' }} />
-        </div>
 
         {/* Search & Filter Row */}
         <div style={{

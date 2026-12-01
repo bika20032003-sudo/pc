@@ -2081,13 +2081,6 @@ export default function ForceSection({
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* 4-Color Libyan Ribbon */}
-            <div style={{ height: '6px', width: '100%', display: 'flex' }}>
-              <div style={{ flex: 1, background: '#e11d48' }} />
-              <div style={{ flex: 2, background: '#000000' }} />
-              <div style={{ flex: 1, background: '#16a34a' }} />
-            </div>
-
             {/* Modal Header */}
             <div style={{
               background: 'linear-gradient(135deg, #0a192f 0%, #1e3a8a 100%)',

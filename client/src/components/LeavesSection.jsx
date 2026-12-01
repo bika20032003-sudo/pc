@@ -1276,12 +1276,6 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
 
   return (
     <div className="leaves-section-container" style={{ padding: '20px', direction: 'rtl', fontFamily: "'Cairo', sans-serif" }}>
-      {/* 4-Color Libyan Flag Ribbon Banner */}
-      <div style={{ height: '4px', width: '100%', display: 'flex', borderRadius: '2px', overflow: 'hidden', marginBottom: '16px' }}>
-        <div style={{ flex: 1, background: '#e11d48' }}></div>
-        <div style={{ flex: 2, background: '#000000' }}></div>
-        <div style={{ flex: 1, background: '#16a34a' }}></div>
-      </div>
 
       {/* Main Header */}
       <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#ffffff', padding: '16px 22px', borderRadius: '14px', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>

@@ -815,12 +815,6 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
 
   return (
     <div className="weapons-module-container" style={{ direction: 'rtl', padding: '20px 28px', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Libyan 4-Color Ribbon */}
-      <div style={{ height: '4px', width: '100%', display: 'flex', borderRadius: '2px', overflow: 'hidden', marginBottom: '16px' }}>
-        <div style={{ flex: 1, background: '#e11d48' }} />
-        <div style={{ flex: 2, background: '#000000' }} />
-        <div style={{ flex: 1, background: '#16a34a' }} />
-      </div>
 
       {/* Module Header Bar */}
       <div className="module-view-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '22px', flexWrap: 'wrap', gap: '16px' }}>
