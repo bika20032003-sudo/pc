@@ -19,8 +19,8 @@ const ALLOWED_STATUSES = [
   'ملغى'
 ];
 
-const MAX_ATTACHMENT_LENGTH = 4000000;
-const ALLOWED_ATTACHMENT_RE = /^data:(image\/(png|jpe?g|webp|gif)|application\/pdf);base64,/i;
+const MAX_ATTACHMENT_LENGTH = 16000000;
+const ALLOWED_ATTACHMENT_RE = /^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,/i;
 
 function normalizeDecisionRow(row) {
   if (!row) return null;
@@ -51,10 +51,10 @@ function validateAttachment(attachmentData) {
   const trimmed = String(attachmentData || '').trim();
   if (!trimmed) return { ok: true, value: '' };
   if (trimmed.length > MAX_ATTACHMENT_LENGTH) {
-    return { ok: false, message: 'حجم الملف المرفق يتجاوز الحد المسموح به (3 ميجابايت كحد أقصى)' };
+    return { ok: false, message: 'حجم الملف المرفق يتجاوز الحد المسموح به (10 ميجابايت كحد أقصى)' };
   }
   if (!ALLOWED_ATTACHMENT_RE.test(trimmed)) {
-    return { ok: false, message: 'صيغة المرفق غير مدعومة؛ يُسمح فقط بملفات PDF والصور (JPG/PNG/WebP)' };
+    return { ok: false, message: 'صيغة المرفق غير مدعومة؛ يُسمح بملفات PDF والصور (JPG/PNG/WebP) ومستندات Word' };
   }
   return { ok: true, value: trimmed };
 }
@@ -236,14 +236,20 @@ export async function updateDecision(req, res) {
     const rawStatus = body.status !== undefined ? String(body.status).trim() : existing.status;
     const status = ALLOWED_STATUSES.includes(rawStatus) ? rawStatus : existing.status;
     const content = body.content !== undefined ? String(body.content).trim() : existing.content;
-    const attachmentName = body.attachment_name !== undefined ? String(body.attachment_name).trim() : existing.attachment_name;
-    const attachmentType = body.attachment_type !== undefined ? String(body.attachment_type).trim() : existing.attachment_type;
+    const attachmentName = body.attachment_removed
+      ? ''
+      : (body.attachment_name !== undefined ? String(body.attachment_name).trim() : existing.attachment_name);
+    const attachmentType = body.attachment_removed
+      ? ''
+      : (body.attachment_type !== undefined ? String(body.attachment_type).trim() : existing.attachment_type);
 
     if (!decisionNumber || !subject) {
       return res.status(400).json({ success: false, message: 'رقم القرار وموضوع القرار مطلوبان' });
     }
 
-    const attCheck = validateAttachment(body.attachment_data);
+    const attCheck = body.attachment_removed
+      ? { ok: true, value: '' }
+      : validateAttachment(body.attachment_data);
     if (!attCheck.ok) {
       return res.status(400).json({ success: false, message: attCheck.message });
     }

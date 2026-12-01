@@ -11,7 +11,9 @@ import {
   X,
   FileText,
   FilePlus2,
-  RotateCcw
+  RotateCcw,
+  Download,
+  ExternalLink
 } from 'lucide-react';
 import initialDecisions from '../data/decisions_data.json';
 import initialDepartments from '../data/departments_data.json';
@@ -19,6 +21,14 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
+import {
+  saveDecisionAttachmentLocal,
+  getDecisionAttachmentLocal,
+  deleteDecisionAttachmentLocal,
+  readAndOptimizeDecisionFile,
+  dataUrlToBlobUrl,
+  formatReadableFileSize
+} from '../utils/attachmentStorage';
 
 const DECISION_STATUSES = [
   {
@@ -51,7 +61,7 @@ const DECISION_STATUSES = [
   }
 ];
 
-const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const DEFAULT_YEAR = String(new Date().getFullYear());
 const DEFAULT_TODAY = new Date().toISOString().slice(0, 10);
 
@@ -104,7 +114,9 @@ function createInitialFormState() {
     status: 'عاجل (لم ينفذ بعد)',
     attachment_name: '',
     attachment_data: '',
-    attachment_type: ''
+    attachment_type: '',
+    attachment_size: 0,
+    attachment_removed: false
   };
 }
 
@@ -135,6 +147,7 @@ export default function DecisionsSection({ user = {} }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [isSaving, setIsSaving] = useState(false);
+  const [isReadingFile, setIsReadingFile] = useState(false);
   const [notice, setNotice] = useState(null);
   const [previewAttachment, setPreviewAttachment] = useState(null);
 
@@ -207,38 +220,53 @@ export default function DecisionsSection({ user = {} }) {
     });
   }, [decisions, selectedStatus, searchTerm]);
 
-  const handleAttachmentChange = (e) => {
+  const handleAttachmentChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const validType =
       file.type === 'application/pdf' ||
+      file.type === 'application/msword' ||
+      file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
       (file.type && file.type.startsWith('image/')) ||
-      /\.(pdf|jpe?g|png|webp|gif)$/i.test(file.name || '');
+      /\.(pdf|jpe?g|png|webp|gif|bmp|doc|docx)$/i.test(file.name || '');
 
     if (!validType) {
-      showNotice('error', 'يُسمح فقط بإرفاق ملفات PDF أو صور (JPG, PNG, WebP)');
+      showNotice('error', 'يُسمح بإرفاق ملفات PDF أو صور (JPG, PNG, WebP) أو مستندات Word فقط');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     if (file.size > MAX_ATTACHMENT_BYTES) {
-      showNotice('error', 'حجم الملف المرفق يتجاوز الحد الأقصى المسموح (3 ميجابايت)');
+      showNotice('error', 'حجم الملف المرفق يتجاوز الحد الأقصى المسموح (10 ميجابايت)');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (ev) => {
+    setIsReadingFile(true);
+    try {
+      const { dataUrl, mimeType } = await readAndOptimizeDecisionFile(file);
+      const baseSubject = String(file.name || '')
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[_-]+/g, ' ')
+        .trim();
+
       setForm((prev) => ({
         ...prev,
+        subject: prev.subject.trim() ? prev.subject : (baseSubject ? `قرار مرفق: ${baseSubject}` : prev.subject),
         attachment_name: file.name,
-        attachment_type: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
-        attachment_data: String(ev.target?.result || '')
+        attachment_type: mimeType || file.type || 'application/pdf',
+        attachment_data: dataUrl,
+        attachment_size: file.size,
+        attachment_removed: false
       }));
-    };
-    reader.onerror = () => showNotice('error', 'تعذر قراءة الملف المرفق');
-    reader.readAsDataURL(file);
+      showNotice('success', `تم تجهيز الملف المرفق (${file.name}) بنجاح — اضغط «حفظ في السجل» لإتمام الحفظ.`);
+    } catch (err) {
+      showNotice('error', err?.message || 'تعذر قراءة الملف المرفق');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    } finally {
+      setIsReadingFile(false);
+    }
   };
 
   const handleResetForm = () => {
@@ -249,23 +277,47 @@ export default function DecisionsSection({ user = {} }) {
 
   const handleSaveDecision = async (e) => {
     e.preventDefault();
-    if (!form.decision_number.trim() || !form.subject.trim()) {
-      showNotice('error', 'يرجى إدخال رقم القرار وموضوع القرار');
+    if (isReadingFile) {
+      showNotice('error', 'يرجى الانتظار ثانية واحدة حتى يكتمل تحميل الملف المرفق');
+      return;
+    }
+
+    const hasFile = Boolean(form.attachment_name && (form.attachment_data || editingId));
+    let finalNumber = String(form.decision_number || '').trim();
+    let finalSubject = String(form.subject || '').trim();
+
+    if (!finalNumber && hasFile) {
+      const numericIds = decisions
+        .map((d) => parseInt(String(d.decision_number || '').replace(/\D/g, ''), 10))
+        .filter((n) => !Number.isNaN(n));
+      finalNumber = String((numericIds.length ? Math.max(...numericIds) : 0) + 1);
+    }
+    if (!finalSubject && form.attachment_name) {
+      finalSubject = `قرار مرفق: ${form.attachment_name.replace(/\.[^/.]+$/, '')}`;
+    }
+
+    if (!finalNumber || !finalSubject) {
+      showNotice('error', 'يرجى إدخال رقم القرار وموضوع القرار (أو إرفاق ملف قرار ليتم الحفظ)');
       return;
     }
 
     setIsSaving(true);
     try {
       const payload = {
-        decision_number: form.decision_number.trim(),
+        decision_number: finalNumber,
         year: form.year.trim() || String(new Date().getFullYear()),
         issue_date: form.issue_date || new Date().toISOString().slice(0, 10),
         entity: form.entity.trim() || 'غرفة العمليات والسيطرة',
-        subject: form.subject.trim(),
+        subject: finalSubject,
         status: form.status,
-        attachment_name: form.attachment_name,
-        attachment_type: form.attachment_type,
-        ...(form.attachment_data !== '' || editingId === null ? { attachment_data: form.attachment_data } : {})
+        attachment_name: form.attachment_removed ? '' : form.attachment_name,
+        attachment_type: form.attachment_removed ? '' : form.attachment_type,
+        attachment_removed: Boolean(form.attachment_removed),
+        ...(form.attachment_removed
+          ? { attachment_data: '' }
+          : form.attachment_data !== '' || editingId === null
+            ? { attachment_data: form.attachment_data }
+            : {})
       };
 
       const url = editingId ? `/api/decisions/${editingId}` : '/api/decisions';
@@ -278,7 +330,11 @@ export default function DecisionsSection({ user = {} }) {
       });
 
       if (!mut.offline && !mut.ok && mut.status !== 404) {
-        showNotice('error', mut.message || 'تعذر الحفظ في قاعدة البيانات');
+        const msg =
+          mut.status === 413
+            ? 'حجم الملف كبير جداً على الخادم؛ يرجى ضغط الملف لأقل من 10 ميجابايت'
+            : (mut.message || 'تعذر الحفظ في قاعدة البيانات');
+        showNotice('error', msg);
         return;
       }
       if (mut.ok && mut.json?.success && mut.json.data) {
@@ -293,13 +349,30 @@ export default function DecisionsSection({ user = {} }) {
         });
       }
 
+      const fullAttachment = form.attachment_removed
+        ? ''
+        : (savedItem.attachment_data || form.attachment_data || '');
+
+      if (form.attachment_removed) {
+        await deleteDecisionAttachmentLocal(savedItem.id);
+      } else if (fullAttachment) {
+        savedItem.attachment_data = fullAttachment;
+        savedItem.has_attachment = true;
+        await saveDecisionAttachmentLocal(savedItem.id, fullAttachment);
+      }
+
       const nextList = editingId
         ? decisions.map((d) => (Number(d.id) === Number(editingId) ? savedItem : d))
         : [savedItem, ...decisions];
 
       setDecisions(nextList);
       persistLocalDecisions(nextList);
-      showNotice('success', editingId ? 'تم تحديث القرار وحفظه في السجل بنجاح' : 'تم إصدار وحفظ القرار في قاعدة البيانات بنجاح');
+      showNotice(
+        'success',
+        editingId
+          ? 'تم تحديث القرار والملف المرفق وحفظهما في السجل بالكامل بنجاح'
+          : 'تم حفظ القرار والملف المرفق في السجل بالكامل بنجاح'
+      );
       handleResetForm();
     } finally {
       setIsSaving(false);
@@ -330,7 +403,7 @@ export default function DecisionsSection({ user = {} }) {
     }
   };
 
-  const handleEditClick = (d) => {
+  const handleEditClick = async (d) => {
     setEditingId(d.id);
     setForm({
       decision_number: d.decision_number || '',
@@ -341,9 +414,34 @@ export default function DecisionsSection({ user = {} }) {
       status: d.status || 'عاجل (لم ينفذ بعد)',
       attachment_name: d.attachment_name || '',
       attachment_type: d.attachment_type || '',
-      attachment_data: d.attachment_data || ''
+      attachment_data: d.attachment_data || '',
+      attachment_size: 0,
+      attachment_removed: false
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (d.has_attachment && !d.attachment_data) {
+      let fullData = '';
+      try {
+        const res = await apiFetch(`/api/decisions/${d.id}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && json.data?.attachment_data) {
+            fullData = json.data.attachment_data;
+          }
+        }
+      } catch (_) {}
+      if (!fullData) {
+        fullData = await getDecisionAttachmentLocal(d.id);
+      }
+      if (fullData) {
+        setForm((prev) =>
+          prev.attachment_name === (d.attachment_name || '')
+            ? { ...prev, attachment_data: fullData }
+            : prev
+        );
+      }
+    }
   };
 
   const handleDeleteDecision = async (d) => {
@@ -360,15 +458,31 @@ export default function DecisionsSection({ user = {} }) {
       showNotice('error', mut.message || 'تعذر حذف القرار من قاعدة البيانات');
       return;
     }
+    await deleteDecisionAttachmentLocal(d.id);
     showNotice('success', mut.offline
       ? `تم حذف القرار (${d.decision_number}/${d.year}) محلياً`
       : `تم حذف القرار (${d.decision_number}/${d.year}) نهائياً من قاعدة البيانات`
     );
   };
 
+  const openAttachmentPreview = (record) => {
+    const blobUrl = dataUrlToBlobUrl(record.attachment_data);
+    setPreviewAttachment((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return { ...record, blobUrl };
+    });
+  };
+
+  const closeAttachmentPreview = () => {
+    setPreviewAttachment((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  };
+
   const handleViewAttachment = async (d) => {
     if (d.attachment_data) {
-      setPreviewAttachment(d);
+      openAttachmentPreview(d);
       return;
     }
     try {
@@ -377,13 +491,23 @@ export default function DecisionsSection({ user = {} }) {
         const json = await res.json();
         if (json?.success && json.data?.attachment_data) {
           const full = normalizeClientDecision(json.data);
+          await saveDecisionAttachmentLocal(full.id, full.attachment_data);
           setDecisions((prev) => prev.map((item) => (Number(item.id) === Number(d.id) ? full : item)));
-          setPreviewAttachment(full);
+          openAttachmentPreview(full);
           return;
         }
       }
     } catch (_) {}
-    showNotice('error', 'تعذر تحميل الملف المرفق لهذا القرار');
+
+    const localData = await getDecisionAttachmentLocal(d.id);
+    if (localData) {
+      const hydrated = { ...d, attachment_data: localData };
+      setDecisions((prev) => prev.map((item) => (Number(item.id) === Number(d.id) ? hydrated : item)));
+      openAttachmentPreview(hydrated);
+      return;
+    }
+
+    showNotice('error', 'تعذر تحميل الملف المرفق لهذا القرار؛ يرجى إعادة إرفاقه وحفظ القرار.');
   };
 
   const handlePrintRegister = () => {
@@ -601,8 +725,7 @@ export default function DecisionsSection({ user = {} }) {
           >
             <input
               type="text"
-              required
-              placeholder="رقم القرار (مثال: 15)"
+              placeholder="رقم القرار (مثال: 15 أو تلقائي عند إرفاق ملف)"
               value={form.decision_number}
               onChange={(e) => setForm({ ...form, decision_number: e.target.value })}
               style={{
@@ -672,8 +795,7 @@ export default function DecisionsSection({ user = {} }) {
           <div style={{ marginBottom: '12px' }}>
             <input
               type="text"
-              required
-              placeholder="موضوع القرار (نص موجز عن فحوى القرار...)"
+              placeholder="موضوع القرار (نص موجز عن فحوى القرار، أو يُؤخذ من اسم الملف المرفق...)"
               value={form.subject}
               onChange={(e) => setForm({ ...form, subject: e.target.value })}
               style={{
@@ -728,40 +850,58 @@ export default function DecisionsSection({ user = {} }) {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
+                flexWrap: 'wrap',
                 padding: '7px 14px',
                 borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                background: '#f8fafc'
+                border: form.attachment_name ? '1.5px solid #86efac' : '1px solid #cbd5e1',
+                background: form.attachment_name ? '#f0fdf4' : '#f8fafc'
               }}
             >
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,image/*"
+                accept=".pdf,image/*,.doc,.docx"
                 onChange={handleAttachmentChange}
                 style={{ fontSize: '12.5px', fontWeight: 700 }}
               />
-              {form.attachment_name && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForm((prev) => ({ ...prev, attachment_name: '', attachment_data: '', attachment_type: '' }));
-                    if (fileInputRef.current) fileInputRef.current.value = '';
-                  }}
-                  title="إزالة الملف المرفق"
-                  style={{
-                    border: 'none',
-                    background: '#fee2e2',
-                    color: '#b91c1c',
-                    borderRadius: '6px',
-                    padding: '3px 7px',
-                    cursor: 'pointer',
-                    fontWeight: 800,
-                    fontSize: '11px'
-                  }}
-                >
-                  حذف المرفق
-                </button>
+              {isReadingFile && (
+                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0369a1' }}>
+                  ⏳ جارٍ تجهيز الملف...
+                </span>
+              )}
+              {form.attachment_name && !isReadingFile && (
+                <>
+                  <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#15803d' }}>
+                    ✓ جاهز للحفظ {form.attachment_size ? `(${formatReadableFileSize(form.attachment_size)})` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm((prev) => ({
+                        ...prev,
+                        attachment_name: '',
+                        attachment_data: '',
+                        attachment_type: '',
+                        attachment_size: 0,
+                        attachment_removed: Boolean(editingId)
+                      }));
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                    title="إزالة الملف المرفق"
+                    style={{
+                      border: 'none',
+                      background: '#fee2e2',
+                      color: '#b91c1c',
+                      borderRadius: '6px',
+                      padding: '3px 7px',
+                      cursor: 'pointer',
+                      fontWeight: 800,
+                      fontSize: '11px'
+                    }}
+                  >
+                    حذف المرفق
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -770,7 +910,7 @@ export default function DecisionsSection({ user = {} }) {
           <div>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || isReadingFile}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -782,12 +922,21 @@ export default function DecisionsSection({ user = {} }) {
                 color: '#ffffff',
                 fontSize: '14px',
                 fontWeight: 800,
-                cursor: isSaving ? 'wait' : 'pointer',
-                boxShadow: '0 4px 12px rgba(30, 58, 138, 0.25)'
+                cursor: (isSaving || isReadingFile) ? 'wait' : 'pointer',
+                boxShadow: '0 4px 12px rgba(30, 58, 138, 0.25)',
+                opacity: (isSaving || isReadingFile) ? 0.78 : 1
               }}
             >
               <Save size={16} />
-              <span>{isSaving ? 'جارٍ الحفظ...' : editingId ? 'تحديث القرار في السجل' : 'حفظ في السجل'}</span>
+              <span>
+                {isReadingFile
+                  ? 'جارٍ قراءة الملف...'
+                  : isSaving
+                    ? 'جارٍ الحفظ...'
+                    : editingId
+                      ? 'تحديث القرار في السجل'
+                      : 'حفظ في السجل'}
+              </span>
             </button>
           </div>
         </form>
@@ -1067,7 +1216,9 @@ export default function DecisionsSection({ user = {} }) {
                 color: '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between'
+                justifyContent: 'space-between',
+                gap: '10px',
+                flexWrap: 'wrap'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '14px' }}>
@@ -1077,27 +1228,82 @@ export default function DecisionsSection({ user = {} }) {
                   {previewAttachment.attachment_name ? ` — ${previewAttachment.attachment_name}` : ''}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewAttachment(null)}
-                style={{ background: 'transparent', border: 'none', color: '#cbd5e1', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {(previewAttachment.blobUrl || previewAttachment.attachment_data) && (
+                  <>
+                    <a
+                      href={previewAttachment.blobUrl || previewAttachment.attachment_data}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        background: '#1e3a8a',
+                        color: '#ffffff',
+                        textDecoration: 'none',
+                        fontSize: '11.5px',
+                        fontWeight: 800
+                      }}
+                    >
+                      <ExternalLink size={13} />
+                      <span>فتح بحجم كامل</span>
+                    </a>
+                    <a
+                      href={previewAttachment.blobUrl || previewAttachment.attachment_data}
+                      download={previewAttachment.attachment_name || `قرار_${previewAttachment.decision_number}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        background: '#047857',
+                        color: '#ffffff',
+                        textDecoration: 'none',
+                        fontSize: '11.5px',
+                        fontWeight: 800
+                      }}
+                    >
+                      <Download size={13} />
+                      <span>تنزيل</span>
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={closeAttachmentPreview}
+                  style={{ background: 'transparent', border: 'none', color: '#cbd5e1', cursor: 'pointer' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
             </div>
             <div style={{ padding: '16px', overflow: 'auto', flex: 1, textAlign: 'center', background: '#f8fafc' }}>
               {String(previewAttachment.attachment_data || '').startsWith('data:application/pdf') ? (
                 <iframe
-                  src={previewAttachment.attachment_data}
+                  src={previewAttachment.blobUrl || previewAttachment.attachment_data}
                   title="مرفق القرار"
-                  style={{ width: '100%', height: '70vh', border: '1px solid #cbd5e1', borderRadius: '8px' }}
+                  style={{ width: '100%', height: '70vh', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#ffffff' }}
                 />
-              ) : (
+              ) : String(previewAttachment.attachment_data || '').startsWith('data:image/') ? (
                 <img
-                  src={previewAttachment.attachment_data}
+                  src={previewAttachment.blobUrl || previewAttachment.attachment_data}
                   alt="مرفق القرار"
                   style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                 />
+              ) : (
+                <div style={{ padding: '36px 20px' }}>
+                  <FileText size={48} color="#1e3a8a" style={{ marginBottom: '12px' }} />
+                  <div style={{ fontWeight: 800, fontSize: '15px', color: '#0f172a', marginBottom: '8px' }}>
+                    {previewAttachment.attachment_name || 'مستند مرفق للقرار'}
+                  </div>
+                  <p style={{ fontSize: '12.5px', color: '#64748b', marginBottom: '16px' }}>
+                    انقر على «تنزيل» أو «فتح بحجم كامل» بالأعلى لاستعراض المستند على جهازك.
+                  </p>
+                </div>
               )}
             </div>
           </div>
