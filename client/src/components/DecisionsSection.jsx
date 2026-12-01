@@ -13,7 +13,9 @@ import {
   FilePlus2,
   RotateCcw,
   Download,
-  ExternalLink
+  ExternalLink,
+  UploadCloud,
+  CheckCircle2
 } from 'lucide-react';
 import initialDecisions from '../data/decisions_data.json';
 import initialDepartments from '../data/departments_data.json';
@@ -148,6 +150,7 @@ export default function DecisionsSection({ user = {} }) {
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [isSaving, setIsSaving] = useState(false);
   const [isReadingFile, setIsReadingFile] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [notice, setNotice] = useState(null);
   const [previewAttachment, setPreviewAttachment] = useState(null);
 
@@ -220,8 +223,7 @@ export default function DecisionsSection({ user = {} }) {
     });
   }, [decisions, selectedStatus, searchTerm]);
 
-  const handleAttachmentChange = async (e) => {
-    const file = e.target.files?.[0];
+  const processSelectedFile = async (file) => {
     if (!file) return;
 
     const validType =
@@ -267,6 +269,19 @@ export default function DecisionsSection({ user = {} }) {
     } finally {
       setIsReadingFile(false);
     }
+  };
+
+  const handleAttachmentChange = async (e) => {
+    const file = e.target.files?.[0];
+    await processSelectedFile(file);
+  };
+
+  const handleFileDrop = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer?.files?.[0];
+    await processSelectedFile(file);
   };
 
   const handleResetForm = () => {
@@ -845,35 +860,193 @@ export default function DecisionsSection({ user = {} }) {
               ))}
             </select>
 
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                flexWrap: 'wrap',
-                padding: '7px 14px',
-                borderRadius: '10px',
-                border: form.attachment_name ? '1.5px solid #86efac' : '1px solid #cbd5e1',
-                background: form.attachment_name ? '#f0fdf4' : '#f8fafc'
-              }}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,image/*,.doc,.docx"
-                onChange={handleAttachmentChange}
-                style={{ fontSize: '12.5px', fontWeight: 700 }}
-              />
-              {isReadingFile && (
-                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0369a1' }}>
-                  ⏳ جارٍ تجهيز الملف...
-                </span>
-              )}
-              {form.attachment_name && !isReadingFile && (
-                <>
-                  <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#15803d' }}>
-                    ✓ جاهز للحفظ {form.attachment_size ? `(${formatReadableFileSize(form.attachment_size)})` : ''}
-                  </span>
+            {/* Upgraded Interactive File Dropzone & Picker */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,image/*,.doc,.docx"
+              onChange={handleAttachmentChange}
+              style={{ display: 'none' }}
+            />
+
+            {!form.attachment_name ? (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => !isReadingFile && fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !isReadingFile) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(true);
+                }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={handleFileDrop}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '9px 16px',
+                  borderRadius: '12px',
+                  border: isDraggingFile ? '2px dashed #1d4ed8' : '1.5px dashed #1e3a8a',
+                  background: isDraggingFile ? '#dbeafe' : '#eff6ff',
+                  cursor: isReadingFile ? 'wait' : 'pointer',
+                  transition: 'all 0.18s ease',
+                  minWidth: '280px',
+                  maxWidth: '100%'
+                }}
+              >
+                <div
+                  style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '10px',
+                    background: '#1e3a8a',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    boxShadow: '0 3px 8px rgba(30, 58, 138, 0.25)'
+                  }}
+                >
+                  <UploadCloud size={18} />
+                </div>
+                <div style={{ textAlign: 'right', lineHeight: 1.35 }}>
+                  <div style={{ fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>
+                    {isReadingFile ? '⏳ جارٍ قراءة وتجهيز الملف...' : 'اختيار ملف القرار أو سحبه هنا'}
+                  </div>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                    PDF • صور (JPG / PNG) • Word (حتى 10 م.ب)
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  padding: '8px 14px',
+                  borderRadius: '12px',
+                  border: '1.5px solid #86efac',
+                  background: '#f0fdf4',
+                  boxShadow: '0 2px 8px rgba(22, 163, 74, 0.08)'
+                }}
+              >
+                {String(form.attachment_data || '').startsWith('data:image/') ? (
+                  <img
+                    src={form.attachment_data}
+                    alt={form.attachment_name}
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      objectFit: 'cover',
+                      borderRadius: '8px',
+                      border: '1px solid #86efac',
+                      flexShrink: 0
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      background: '#dcfce7',
+                      color: '#15803d',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}
+                  >
+                    <FileText size={18} />
+                  </div>
+                )}
+
+                <div style={{ textAlign: 'right', maxWidth: '220px' }}>
+                  <div
+                    style={{
+                      fontSize: '12.5px',
+                      fontWeight: 900,
+                      color: '#0f172a',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}
+                    title={form.attachment_name}
+                  >
+                    {form.attachment_name}
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 800, color: '#15803d' }}>
+                    <CheckCircle2 size={12} />
+                    <span>
+                      {isReadingFile
+                        ? 'جارٍ التجهيز...'
+                        : `جاهز للحفظ${form.attachment_size ? ` (${formatReadableFileSize(form.attachment_size)})` : ''}`}
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  {form.attachment_data && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAttachmentPreview({
+                          decision_number: form.decision_number || 'جديد',
+                          year: form.year || DEFAULT_YEAR,
+                          attachment_name: form.attachment_name,
+                          attachment_type: form.attachment_type,
+                          attachment_data: form.attachment_data
+                        })
+                      }
+                      style={{
+                        border: '1px solid #bae6fd',
+                        background: '#e0f2fe',
+                        color: '#0369a1',
+                        borderRadius: '7px',
+                        padding: '5px 9px',
+                        cursor: 'pointer',
+                        fontWeight: 800,
+                        fontSize: '11.5px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                    >
+                      <Eye size={13} />
+                      <span>معاينة</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#1e3a8a',
+                      borderRadius: '7px',
+                      padding: '5px 9px',
+                      cursor: 'pointer',
+                      fontWeight: 800,
+                      fontSize: '11.5px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <UploadCloud size={13} />
+                    <span>تغيير</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -892,18 +1065,22 @@ export default function DecisionsSection({ user = {} }) {
                       border: 'none',
                       background: '#fee2e2',
                       color: '#b91c1c',
-                      borderRadius: '6px',
-                      padding: '3px 7px',
+                      borderRadius: '7px',
+                      padding: '5px 9px',
                       cursor: 'pointer',
                       fontWeight: 800,
-                      fontSize: '11px'
+                      fontSize: '11.5px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px'
                     }}
                   >
-                    حذف المرفق
+                    <Trash2 size={13} />
+                    <span>حذف</span>
                   </button>
-                </>
-              )}
-            </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Row 4: Submit Button */}
