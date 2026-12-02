@@ -91,7 +91,7 @@ function applySelfUpdatesRegistry(list) {
         (mJob && registry[mJob]);
       if (updateEntry && updateEntry.updates) {
         if (updateEntry.updates.photo) {
-          try { localStorage.setItem(`ubari_officer_photo_${m.id}`, updateEntry.updates.photo); } catch (_) {}
+          try { localStorage.setItem(`ubari_officer_photo_${m.id}`, updateEntry.updates.photo); } catch (_) { }
         }
         return {
           ...m,
@@ -337,7 +337,7 @@ export default function App() {
           const valid = parsed.filter(m => m && m.name && String(m.name).trim().length > 1);
           if (valid.length > 0) initialList = valid;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     return applySelfUpdatesRegistry(initialList);
@@ -370,7 +370,7 @@ export default function App() {
             res = r;
             break;
           }
-        } catch (e) {}
+        } catch (e) { }
       }
       if (!res) return false;
       const json = await res.json();
@@ -387,7 +387,7 @@ export default function App() {
           try {
             const raw = localStorage.getItem('ubari_self_updates_registry');
             if (raw) registry = JSON.parse(raw);
-          } catch (e) {}
+          } catch (e) { }
 
           const merged = list.map((serverMember) => {
             const sNat = serverMember.national_id ? String(serverMember.national_id).replace(/\D/g, '') : '';
@@ -428,7 +428,7 @@ export default function App() {
               return m;
             });
             localStorage.setItem('ubari_force_members', JSON.stringify(lightForStorage));
-          } catch (e) {}
+          } catch (e) { }
           return merged;
         });
 
@@ -452,7 +452,7 @@ export default function App() {
       try {
         const cached = JSON.parse(localStorage.getItem('ubari_force_members') || '[]');
         if (Array.isArray(cached) && cached.length > 0) workingList = cached;
-      } catch (_) {}
+      } catch (_) { }
       if (!workingList || workingList.length === 0) {
         const fallback = await loadFallbackForceData();
         if (Array.isArray(fallback) && fallback.length > 0) workingList = fallback;
@@ -477,7 +477,7 @@ export default function App() {
         } else {
           localStorage.removeItem(`ubari_officer_photo_${effectiveId}`);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const applyUpdateToList = (list, extraServerData = null, pendingFlag = true) => {
@@ -598,7 +598,7 @@ export default function App() {
           }
           res = r;
           break;
-        } catch (e) {}
+        } catch (e) { }
       }
 
       if (res) {
@@ -611,7 +611,7 @@ export default function App() {
             if (finKey) delete registry[finKey];
             if (jobKey) delete registry[jobKey];
             localStorage.setItem('ubari_self_updates_registry', JSON.stringify(registry));
-          } catch (_) {}
+          } catch (_) { }
 
           // Immediately merge authoritative server record into state & cache (works even when unauthenticated)
           if (data.data) {
@@ -621,7 +621,7 @@ export default function App() {
               try {
                 const light = syncedList.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
                 localStorage.setItem('ubari_force_members', JSON.stringify(light));
-              } catch (_) {}
+              } catch (_) { }
             }
           }
           fetchForceFromServer(true);
@@ -646,7 +646,7 @@ export default function App() {
       try {
         const cached = JSON.parse(localStorage.getItem('ubari_force_members') || '[]');
         if (Array.isArray(cached) && cached.length > 0) workingList = cached;
-      } catch (_) {}
+      } catch (_) { }
     }
     if (!workingList || workingList.length === 0) {
       workingList = await loadFallbackForceData();
@@ -668,7 +668,7 @@ export default function App() {
       try {
         const light = nextList.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
         localStorage.setItem('ubari_force_members', JSON.stringify(light));
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (opts.localOnly) {
@@ -687,7 +687,7 @@ export default function App() {
         if (finKey) registry[finKey] = entry;
         if (jobKey) registry[jobKey] = entry;
         localStorage.setItem('ubari_self_updates_registry', JSON.stringify(registry));
-      } catch (_) {}
+      } catch (_) { }
     }
   };
 
@@ -709,7 +709,7 @@ export default function App() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           usersList = parsed;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Sanitize any user in usersList:
@@ -827,7 +827,7 @@ export default function App() {
           localStorage.setItem('ubari_system_users', JSON.stringify(usersList));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [user, token]);
 
   // Fetch sync force from API only when authenticated, loading static bundle lazily ONLY if offline & uncached
@@ -929,8 +929,8 @@ export default function App() {
         const userSections = isAbdulSamad
           ? ADMIN_ALL_SECTIONS
           : ((Array.isArray(data.user.allowed_sections) && data.user.allowed_sections.length > 0)
-              ? data.user.allowed_sections
-              : ['dashboard', 'force']);
+            ? data.user.allowed_sections
+            : ['dashboard', 'force']);
 
         const loggedUser = {
           ...data.user,
@@ -970,7 +970,7 @@ export default function App() {
           localUsers = parsed;
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     // Find user by username, email, badge_number, or full_name (with Arabic normalization)
     const foundUser = localUsers.find(u => {
@@ -1027,8 +1027,8 @@ export default function App() {
         const rawSections = isAbdulSamad
           ? ADMIN_ALL_SECTIONS
           : ((Array.isArray(foundUser.allowed_sections) && foundUser.allowed_sections.length > 0)
-              ? foundUser.allowed_sections
-              : ['dashboard', 'force']);
+            ? foundUser.allowed_sections
+            : ['dashboard', 'force']);
         const userSections = rawSections.includes('dashboard') ? rawSections : ['dashboard', ...rawSections];
 
         const authenticatedUser = {
@@ -1125,11 +1125,11 @@ export default function App() {
         const json = await res.json();
         const remotePhoto = json?.data?.photo || '';
         if (remotePhoto && remotePhoto !== savedPhoto) {
-          try { localStorage.setItem(`ubari_officer_photo_${member.id}`, remotePhoto); } catch (_) {}
+          try { localStorage.setItem(`ubari_officer_photo_${member.id}`, remotePhoto); } catch (_) { }
           setPreviewMember((prev) => (prev && String(prev.id) === String(member.id) ? { ...prev, photo: remotePhoto, has_photo: 1 } : prev));
           setForceMembers((prev) => prev.map((m) => (String(m.id) === String(member.id) ? { ...m, photo: remotePhoto, has_photo: 1 } : m)));
         }
-      } catch (_) {}
+      } catch (_) { }
     }
   };
 
@@ -1176,7 +1176,7 @@ export default function App() {
     apiFetch(`/api/force/${memberId}`, {
       method: 'PUT',
       body: JSON.stringify({ photo: photoDataUrl })
-    }).catch(() => {});
+    }).catch(() => { });
 
     setNotificationMsg(photoDataUrl ? '✅ تم حفظ وتحديث صورة المنتسب في السجل الأمني' : '🗑️ تم إزالة الصورة الشخصية');
     setTimeout(() => setNotificationMsg(''), 4500);
@@ -1561,7 +1561,7 @@ export default function App() {
           userId: user.id
         })
       });
-    } catch (err) {}
+    } catch (err) { }
 
     setShowProfileModal(false);
     setNotificationMsg('تم تحديث البيانات الشخصية والصورة بنجاح');
@@ -1680,7 +1680,7 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({ ...newUserFormData, id: localUserEntry.id })
       });
-    } catch (err) {}
+    } catch (err) { }
 
     setShowAddUserModal(false);
     setNotificationMsg(`تمت إضافة وتفعيل حساب (${localUserEntry.full_name}) بنجاح`);
@@ -1708,7 +1708,7 @@ export default function App() {
         method: 'PUT',
         body: JSON.stringify(editingUserData)
       });
-    } catch (err) {}
+    } catch (err) { }
 
     setShowEditUserModal(false);
     setEditingUserData(null);
@@ -1731,7 +1731,7 @@ export default function App() {
     apiFetch(`/api/users/${id}`, {
       method: 'PUT',
       body: JSON.stringify({ status: newStatus })
-    }).catch(() => {});
+    }).catch(() => { });
 
     setNotificationMsg(`تم ${newStatus === 'active' ? 'تنشيط' : 'تعليق'} حساب (${userToToggle.full_name}) بنجاح`);
     setTimeout(() => setNotificationMsg(''), 4000);
@@ -1771,7 +1771,7 @@ export default function App() {
 
     try {
       await apiFetch(`/api/users/${id}`, { method: 'DELETE' });
-    } catch (err) {}
+    } catch (err) { }
 
     setShowDeleteUserModal(false);
     setUserToDelete(null);
@@ -3443,7 +3443,7 @@ export default function App() {
                   </div>
                   {pendingImportData.length > 5 && (
                     <div style={{ fontSize: '11px', color: '#166534', marginTop: '6px', textAlign: 'center', fontWeight: 700 }}>
-                      ... بالإضافة إلى ({ (pendingImportData.length - 5).toLocaleString('ar-LY') }) فرداً آخرين سيتم إضافتهم وإلحاقهم بالقوة العمومية دون المساس بالقوة السابقة.
+                      ... بالإضافة إلى ({(pendingImportData.length - 5).toLocaleString('ar-LY')}) فرداً آخرين سيتم إضافتهم وإلحاقهم بالقوة العمومية دون المساس بالقوة السابقة.
                     </div>
                   )}
                 </div>
