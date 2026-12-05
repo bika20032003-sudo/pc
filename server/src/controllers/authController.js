@@ -168,3 +168,22 @@ export function getSystemStatus(req, res) {
     timestamp: new Date().toISOString()
   });
 }
+
+export async function logout(req, res) {
+  try {
+    const { db } = getDb();
+    if (db && req.user) {
+      await writeAuditLog(db, {
+        userId: req.user.id || null,
+        username: req.user.username || 'system',
+        action: 'تسجيل خروج',
+        ipAddress: req.ip || '127.0.0.1',
+        status: 'success',
+        details: 'قام المستخدم بتسجيل الخروج من المنظومة'
+      });
+    }
+    return res.status(200).json({ success: true, message: 'تم تسجيل الخروج وتوثيق الجلسة' });
+  } catch (error) {
+    return sendServerError(res, error, 'Error during logout', 'تعذر تسجيل الخروج');
+  }
+}

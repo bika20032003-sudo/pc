@@ -63,6 +63,7 @@ import SidebarNav from './components/SidebarNav';
 import GlobalToast from './components/GlobalToast';
 import DirectorNotificationsBell from './components/DirectorNotificationsBell';
 import { isSecurityDirector } from './utils/directorAccess';
+import { recordLocalAuditEvent } from './utils/clientAudit';
 import { MOI_LOGO_BASE64 } from './utils/logoBase64';
 
 let fallbackForcePromise = null;
@@ -909,6 +910,12 @@ export default function App() {
         const data = await response.json();
 
         if (!response.ok || !data.success || !data.user) {
+          recordLocalAuditEvent({
+            username: cleanId,
+            action: 'محاولة دخول فاشلة',
+            status: 'failed',
+            details: data?.message || 'بيانات دخول غير صحيحة'
+          });
           setErrorMessage(data?.message || 'بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم أو كلمة المرور.');
           setIsLoading(false);
           return;
@@ -954,6 +961,13 @@ export default function App() {
         sessionStorage.setItem('moi_session_active', 'true');
         localStorage.setItem('moi_token', tok);
         localStorage.setItem('moi_user', JSON.stringify(loggedUser));
+        recordLocalAuditEvent({
+          username: loggedUser.username,
+          actorFullName: loggedUser.full_name,
+          action: 'تسجيل دخول',
+          status: 'success',
+          details: 'تسجيل دخول ناجح عبر الخادم المركزي'
+        });
         setIsLoading(false);
         return;
       }
@@ -1060,9 +1074,23 @@ export default function App() {
         sessionStorage.setItem('moi_session_active', 'true');
         localStorage.setItem('moi_token', tokenVal);
         localStorage.setItem('moi_user', JSON.stringify(authenticatedUser));
+        recordLocalAuditEvent({
+          username: authenticatedUser.username,
+          actorFullName: authenticatedUser.full_name,
+          action: 'تسجيل دخول',
+          status: 'success',
+          details: 'تسجيل دخول ناجح (الوضع المحلي)'
+        });
         setIsLoading(false);
         return;
       } else {
+        recordLocalAuditEvent({
+          username: foundUser.username || cleanId,
+          actorFullName: foundUser.full_name || '',
+          action: 'محاولة دخول فاشلة',
+          status: 'failed',
+          details: `كلمة مرور غير صحيحة للحساب (${foundUser.username || cleanId})`
+        });
         setErrorMessage('كلمة المرور غير صحيحة أو أن هذا الحساب يتطلب اتصالاً بالخادم المركزي للتحقق.');
         setIsLoading(false);
         return;
@@ -1093,15 +1121,41 @@ export default function App() {
       sessionStorage.setItem('moi_session_active', 'true');
       localStorage.setItem('moi_token', tokenVal);
       localStorage.setItem('moi_user', JSON.stringify(adminUser));
+      recordLocalAuditEvent({
+        username: 'admin',
+        actorFullName: adminUser.full_name,
+        action: 'تسجيل دخول',
+        status: 'success',
+        details: 'تسجيل دخول سيادي (الوضع المحلي)'
+      });
       setIsLoading(false);
       return;
     }
 
     setErrorMessage('بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم أو كلمة المرور.');
+    recordLocalAuditEvent({
+      username: cleanId,
+      action: 'محاولة دخول فاشلة',
+      status: 'failed',
+      details: `محاولة دخول بكلمة مرور أو اسم مستخدم غير صحيح (${cleanId})`
+    });
     setIsLoading(false);
   };
 
   const handleLogout = () => {
+    const activeToken = getAuthToken();
+    if (activeToken) {
+      apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => { });
+    }
+    if (user) {
+      recordLocalAuditEvent({
+        username: user.username,
+        actorFullName: user.full_name,
+        action: 'تسجيل خروج',
+        status: 'success',
+        details: 'قام المستخدم بتسجيل الخروج من المنظومة'
+      });
+    }
     setUser(null);
     setToken('');
     sessionStorage.removeItem('moi_session_active');
@@ -1690,6 +1744,13 @@ export default function App() {
     } catch (err) { }
 
     setShowAddUserModal(false);
+    recordLocalAuditEvent({
+      username: user?.username || 'admin',
+      actorFullName: user?.full_name || '',
+      action: 'إضافة مستخدم وصلاحيات',
+      status: 'success',
+      details: `إنشاء حساب (${localUserEntry.full_name} / ${localUserEntry.username})`
+    });
     setNotificationMsg(`تمت إضافة وتفعيل حساب (${localUserEntry.full_name}) بنجاح`);
     setTimeout(() => setNotificationMsg(''), 4500);
   };
@@ -1718,6 +1779,13 @@ export default function App() {
     } catch (err) { }
 
     setShowEditUserModal(false);
+    recordLocalAuditEvent({
+      username: user?.username || 'admin',
+      actorFullName: user?.full_name || '',
+      action: 'تعديل صلاحيات مستخدم',
+      status: 'success',
+      details: `تحديث بيانات وصلاحيات (${editingUserData.full_name})`
+    });
     setEditingUserData(null);
     setNotificationMsg(`تم تحديث بيانات وصلاحيات (${editingUserData.full_name}) بنجاح`);
     setTimeout(() => setNotificationMsg(''), 4500);
@@ -1781,6 +1849,13 @@ export default function App() {
     } catch (err) { }
 
     setShowDeleteUserModal(false);
+    recordLocalAuditEvent({
+      username: user?.username || 'admin',
+      actorFullName: user?.full_name || '',
+      action: 'حذف مستخدم',
+      status: 'success',
+      details: `حذف الحساب (${full_name})`
+    });
     setUserToDelete(null);
     setNotificationMsg(`تم حذف حساب (${full_name}) بنجاح وإلغاء كافة صلاحياته الأمنية`);
     setTimeout(() => setNotificationMsg(''), 4500);

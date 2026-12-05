@@ -15,13 +15,23 @@ import {
   Info,
   Clock,
   Server,
-  Lock
+  Lock,
+  Fuel,
+  Car,
+  X,
+  Eye
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { isSecurityDirector } from '../utils/directorAccess';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
+import {
+  ROLE_LABELS_AR,
+  buildLocalMonitoringSnapshot,
+  formatArabicDateTime,
+  markLocalNotificationsRead
+} from '../utils/clientAudit';
 
 const REFRESH_INTERVAL_MS = 15000;
 
@@ -41,11 +51,13 @@ export default function MonitoringSection({ user, onNavigateSection }) {
   const isDirector = isSecurityDirector(user);
   const [activeTab, setActiveTab] = useState('logs'); // 'logs' | 'users'
   const [category, setCategory] = useState('all'); // 'all' | 'security' | 'writes' | 'failed'
+  const [selectedUsername, setSelectedUsername] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [overview, setOverview] = useState(null);
+  const [inspectedLog, setInspectedLog] = useState(null);
 
   const loadOverview = useCallback(async (silent = false) => {
     if (!isDirector) return;
@@ -54,20 +66,24 @@ export default function MonitoringSection({ user, onNavigateSection }) {
     try {
       const res = await apiFetch('/api/monitoring/overview');
       const contentType = res.headers?.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        setErrorMsg('يتطلب مركز المراقبة الحي اتصالاً مباشراً بالخادم المركزي للمديرية.');
+      if (res.ok && contentType.includes('application/json')) {
+        const json = await res.json();
+        if (json?.success && json?.data) {
+          setOverview(json.data);
+          setLoading(false);
+          return;
+        }
+      }
+      if (res.status === 403 || res.status === 401) {
+        const errJson = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
+        setErrorMsg(errJson?.message || 'صلاحية هذا القسم مقصورة على سيادة مدير الأمن فقط.');
         setLoading(false);
         return;
       }
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        setErrorMsg(json?.message || 'غير مصرح أو تعذر تحميل بيانات المراقبة.');
-        setLoading(false);
-        return;
-      }
-      setOverview(json.data);
+      // Static GitHub Pages or offline mode: build live local browser monitoring snapshot
+      setOverview(buildLocalMonitoringSnapshot());
     } catch (_) {
-      setErrorMsg('تعذر الاتصال بخادم المراقبة حالياً.');
+      setOverview(buildLocalMonitoringSnapshot());
     } finally {
       setLoading(false);
     }
@@ -81,8 +97,22 @@ export default function MonitoringSection({ user, onNavigateSection }) {
   useEffect(() => {
     if (!isDirector || !autoRefresh) return undefined;
     const timer = setInterval(() => loadOverview(true), REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
+    const onRefresh = () => loadOverview(true);
+    window.addEventListener('moi-monitoring-refresh', onRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('moi-monitoring-refresh', onRefresh);
+    };
   }, [isDirector, autoRefresh, loadOverview]);
+
+  const distinctLogUsers = useMemo(() => {
+    const logs = overview?.logs || [];
+    const seen = new Set();
+    logs.forEach((l) => {
+      if (l.username) seen.add(l.username);
+    });
+    return Array.from(seen);
+  }, [overview]);
 
   const filteredLogs = useMemo(() => {
     const logs = overview?.logs || [];
@@ -90,10 +120,11 @@ export default function MonitoringSection({ user, onNavigateSection }) {
     const qRaw = searchQuery.trim().toLowerCase();
 
     return logs.filter((log) => {
+      if (selectedUsername !== 'all' && log.username !== selectedUsername) return false;
       if (category === 'failed' && log.status !== 'failed') return false;
       if (category === 'security') {
         const act = normalizeArabicText(log.action || '');
-        if (!(log.status === 'failed' || act.includes('دخول') || act.includes('صلاح') || act.includes('مستخدم'))) {
+        if (!(log.status === 'failed' || act.includes('دخول') || act.includes('خروج') || act.includes('صلاح') || act.includes('مستخدم'))) {
           return false;
         }
       }
@@ -106,13 +137,14 @@ export default function MonitoringSection({ user, onNavigateSection }) {
       if (!qNorm) return true;
       return (
         normalizeArabicText(log.username || '').includes(qNorm) ||
+        normalizeArabicText(log.actor_full_name || '').includes(qNorm) ||
         normalizeArabicText(log.action || '').includes(qNorm) ||
         normalizeArabicText(log.details || '').includes(qNorm) ||
         String(log.ip_address || '').toLowerCase().includes(qRaw) ||
         String(log.created_at || '').includes(qRaw)
       );
     });
-  }, [overview, category, searchQuery]);
+  }, [overview, category, selectedUsername, searchQuery]);
 
   if (!isDirector) {
     return (
@@ -142,17 +174,20 @@ export default function MonitoringSection({ user, onNavigateSection }) {
 
   const handleMarkAllRead = async () => {
     const res = await executeApiMutation('/api/monitoring/notifications/read', { method: 'POST' });
-    if (res.ok) {
+    if (!res.ok) {
+      markLocalNotificationsRead();
+    } else {
       window.dispatchEvent(new Event('moi-monitoring-refresh'));
-      loadOverview(true);
     }
+    loadOverview(true);
   };
 
   const handleExportExcel = () => {
     const rows = filteredLogs.map((l) => ({
       'رقم الحركة': l.id,
-      'التوقيت': l.created_at || '',
+      'التوقيت': formatArabicDateTime(l.created_at),
       'اسم المستخدم': l.username || 'system',
+      'الاسم الكامل': l.actor_full_name || '',
       'الإجراء / الحدث': l.action || '',
       'التفاصيل': l.details || '',
       'عنوان IP': l.ip_address || '',
@@ -168,8 +203,8 @@ export default function MonitoringSection({ user, onNavigateSection }) {
     const rowsHtml = filteredLogs.slice(0, 150).map((l, idx) => `
       <tr>
         <td>${idx + 1}</td>
-        <td>${l.created_at || '-'}</td>
-        <td>${l.username || 'system'}</td>
+        <td>${formatArabicDateTime(l.created_at)}</td>
+        <td>${l.actor_full_name ? `${l.actor_full_name} (${l.username})` : (l.username || 'system')}</td>
         <td>${l.action || '-'}</td>
         <td>${l.details || '-'}</td>
         <td>${l.ip_address || '-'}</td>
@@ -210,17 +245,45 @@ export default function MonitoringSection({ user, onNavigateSection }) {
 
   const health = overview?.system_health;
   const summary = overview?.summary;
+  const counters = overview?.operational_counters || {};
   const alerts = overview?.operational_alerts || [];
   const usersList = overview?.users || [];
+  const isLiveSqlite = overview?.source !== 'local_browser';
 
   return (
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      {/* Sovereign Director Banner */}
+      {/* Official Section Header matching MOI standards */}
+      <div className="module-view-header">
+        <div className="module-title-box">
+          <div className="title-gold-bar" />
+          <div>
+            <h1>مركز مراقبة المنظومة والإشعارات الأمنية</h1>
+            <span>مديرية أمن أوباري | صلاحية قيادية حصرية لسيادة مدير الأمن لمتابعة كافة الأحداث لحظياً</span>
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+          <span
+            style={{
+              padding: '6px 12px',
+              borderRadius: '999px',
+              fontSize: '12px',
+              fontWeight: 800,
+              background: isLiveSqlite ? '#dcfce7' : '#fef3c7',
+              color: isLiveSqlite ? '#166534' : '#92400e',
+              border: `1px solid ${isLiveSqlite ? '#86efac' : '#fde68a'}`
+            }}
+          >
+            {isLiveSqlite ? 'متصل بخادم SQLite الحي' : 'وضع المراقبة المحلية (سحابة ثابتة)'}
+          </span>
+        </div>
+      </div>
+
+      {/* Sovereign Director Command Strip */}
       <div
         style={{
           background: 'linear-gradient(135deg, #0a192f 0%, #1e3a8a 100%)',
           borderRadius: '16px',
-          padding: '20px 24px',
+          padding: '18px 22px',
           color: '#ffffff',
           border: '1.5px solid #d4af37',
           display: 'flex',
@@ -234,37 +297,26 @@ export default function MonitoringSection({ user, onNavigateSection }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div
             style={{
-              width: '50px',
-              height: '50px',
+              width: '48px',
+              height: '48px',
               borderRadius: '12px',
               background: 'rgba(212, 175, 55, 0.16)',
               border: '1.5px solid #d4af37',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center'
+              justifyContent: 'center',
+              flexShrink: 0
             }}
           >
-            <ShieldCheck size={28} color="#d4af37" />
+            <ShieldCheck size={26} color="#d4af37" />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '20px', fontWeight: 900, margin: 0 }}>مركز مراقبة المنظومة والتنبيهات الأمنية</h1>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  padding: '2px 9px',
-                  borderRadius: '999px',
-                  background: '#d4af37',
-                  color: '#0a192f'
-                }}
-              >
-                حصري لمدير الأمن فقط
-              </span>
+            <div style={{ fontSize: '15.5px', fontWeight: 900 }}>
+              المراقب النشط: {user?.full_name || 'سيادة مدير الأمن'}
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#cbd5e1' }}>
-              رصد مباشر لحظي لكافة حركات المستخدمين، محاولات الدخول الفاشلة، وسلامة قاعدة البيانات المركزية
-            </p>
+            <div style={{ fontSize: '12.5px', color: '#cbd5e1', marginTop: '2px' }}>
+              رصد مباشر لحظي لحركات المستخدمين، محاولات الاختراق أو الدخول الفاشل، وجاهزية الأقسام التشغيلية
+            </div>
           </div>
         </div>
 
@@ -327,7 +379,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
             }}
           >
             <RefreshCw size={15} />
-            <span>تحديث الآن</span>
+            <span>تحديث فوري</span>
           </button>
         </div>
       </div>
@@ -340,20 +392,20 @@ export default function MonitoringSection({ user, onNavigateSection }) {
 
       {/* System Health & KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(15,23,42,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b', fontSize: '12.5px', fontWeight: 700 }}>
-            <span>حالة الخادم وقاعدة SQLite</span>
+            <span>حالة محرك البيانات</span>
             <Database size={18} color="#1e3a8a" />
           </div>
-          <div style={{ fontSize: '18px', fontWeight: 900, color: health?.status === 'online' ? '#15803d' : '#b45309', marginTop: '6px' }}>
-            {health?.status === 'online' ? 'متصل ويعمل بكفاءة' : loading ? 'جارٍ الفحص...' : 'غير متصل'}
+          <div style={{ fontSize: '17px', fontWeight: 900, color: health?.status === 'online' ? '#15803d' : '#b45309', marginTop: '6px' }}>
+            {health?.status === 'online' ? 'SQLite متصل ويعمل بكفاءة' : health?.status === 'local' ? 'وضع التشغيل المحلي' : loading ? 'جارٍ الفحص...' : 'متصل'}
           </div>
           <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '4px' }}>
             مدة التشغيل: {formatUptimeArabic(health?.uptime_seconds)}
           </div>
         </div>
 
-        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(15,23,42,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b', fontSize: '12.5px', fontWeight: 700 }}>
             <span>حركات النظام اليوم</span>
             <Activity size={18} color="#0369a1" />
@@ -361,10 +413,10 @@ export default function MonitoringSection({ user, onNavigateSection }) {
           <div style={{ fontSize: '24px', fontWeight: 900, color: '#0a192f', marginTop: '4px' }}>
             {summary?.today_audits ?? 0}
           </div>
-          <div style={{ fontSize: '11.5px', color: '#64748b' }}>إجمالي السجل: {summary?.total_audits ?? 0} حدث</div>
+          <div style={{ fontSize: '11.5px', color: '#64748b' }}>إجمالي السجل المحفوظ: {summary?.total_audits ?? 0} حدث</div>
         </div>
 
-        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: `1px solid ${(summary?.failed_audits || 0) > 0 ? '#fecaca' : '#e2e8f0'}` }}>
+        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: `1px solid ${(summary?.failed_audits || 0) > 0 ? '#fecaca' : '#e2e8f0'}`, boxShadow: '0 2px 6px rgba(15,23,42,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b', fontSize: '12.5px', fontWeight: 700 }}>
             <span>محاولات الدخول الفاشلة</span>
             <ShieldAlert size={18} color="#dc2626" />
@@ -372,18 +424,32 @@ export default function MonitoringSection({ user, onNavigateSection }) {
           <div style={{ fontSize: '24px', fontWeight: 900, color: (summary?.failed_audits || 0) > 0 ? '#dc2626' : '#15803d', marginTop: '4px' }}>
             {summary?.failed_audits ?? 0}
           </div>
-          <div style={{ fontSize: '11.5px', color: '#64748b' }}>تنبيهات فورية في السجل</div>
+          <div style={{ fontSize: '11.5px', color: '#64748b' }}>مرصودة في سجل الأمان</div>
         </div>
 
-        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(15,23,42,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b', fontSize: '12.5px', fontWeight: 700 }}>
-            <span>المستخدمون النشطون</span>
-            <Users size={18} color="#b45309" />
+            <span>جاهزية الآليات والوقود</span>
+            <Car size={18} color="#b45309" />
+          </div>
+          <div style={{ fontSize: '20px', fontWeight: 900, color: '#0a192f', marginTop: '4px' }}>
+            {health?.total_records?.vehicles_ready ?? 0} / {health?.total_records?.vehicles ?? 0} مركبة
+          </div>
+          <div style={{ fontSize: '11.5px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <Fuel size={12} color="#b45309" />
+            <span>رصيد الوقود الرئيسي: {Number(counters.fuelMainBalance || 0).toLocaleString('en-US')} لتر</span>
+          </div>
+        </div>
+
+        <div style={{ background: '#ffffff', padding: '15px 16px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(15,23,42,0.03)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b', fontSize: '12.5px', fontWeight: 700 }}>
+            <span>حسابات المنظومة النشطة</span>
+            <Users size={18} color="#15803d" />
           </div>
           <div style={{ fontSize: '24px', fontWeight: 900, color: '#0a192f', marginTop: '4px' }}>
             {summary?.active_users ?? 0} / {usersList.length}
           </div>
-          <div style={{ fontSize: '11.5px', color: '#64748b' }}>حسابات مصرح لها بالنظام</div>
+          <div style={{ fontSize: '11.5px', color: '#64748b' }}>حسابات مصرح لها بالوصول</div>
         </div>
       </div>
 
@@ -404,30 +470,31 @@ export default function MonitoringSection({ user, onNavigateSection }) {
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 800, color: '#0a192f' }}>
             <Server size={15} color="#1e3a8a" />
-            أرصدة قواعد البيانات الحية:
+            أرصدة الأقسام المركزية:
           </span>
-          <span>القوة العمومية: <strong>{health.total_records.force_members}</strong></span>
+          <span>القوة العمومية: <strong>{Number(health.total_records.force_members || 0).toLocaleString('en-US')}</strong></span>
           <span>• الآليات: <strong>{health.total_records.vehicles}</strong></span>
           <span>• الأسلحة: <strong>{health.total_records.weapons}</strong></span>
           <span>• الإجازات: <strong>{health.total_records.leaves}</strong></span>
           <span>• القرارات: <strong>{health.total_records.decisions}</strong></span>
           <span>• أوراق العيادة: <strong>{health.total_records.clinic_sheets}</strong></span>
           <span>• البريد: <strong>{health.total_records.mail_records}</strong></span>
+          <span>• بلاغات العمليات: <strong>{health.total_records.operations_logs}</strong></span>
         </div>
       )}
 
-      {/* Operational Alerts Grid */}
+      {/* Operational Alerts Grid with Actual Concrete Item Details */}
       <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '16px' }}>
-        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0a192f', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0a192f', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <AlertTriangle size={18} color="#d97706" />
           <span>التنبيهات التشغيلية والأمنية الحية ({alerts.length})</span>
         </div>
         {alerts.length === 0 ? (
           <div style={{ padding: '12px', borderRadius: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontWeight: 700, fontSize: '13px' }}>
-            لا توجد أي تنبيهات حرجة في المنظومة حالياً.
+            لا توجد أي تنبيهات حرجة في المنظومة حالياً — كافة الأقسام والوحدات مستقرة.
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '12px' }}>
             {alerts.map((al) => {
               const isCrit = al.severity === 'critical';
               const isWarn = al.severity === 'warning';
@@ -439,31 +506,45 @@ export default function MonitoringSection({ user, onNavigateSection }) {
                   key={al.id}
                   style={{
                     background: bg,
-                    border: `1px solid ${br}`,
+                    border: `1.5px solid ${br}`,
                     color: fg,
-                    borderRadius: '10px',
-                    padding: '12px',
+                    borderRadius: '12px',
+                    padding: '13px',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
-                    gap: '8px'
+                    gap: '9px'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-                    {isCrit ? <ShieldAlert size={18} /> : isWarn ? <AlertTriangle size={18} /> : <Info size={18} />}
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '13px' }}>{al.title}</div>
-                      <div style={{ fontSize: '12px', marginTop: '3px', opacity: 0.92 }}>{al.detail}</div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                        {isCrit ? <ShieldAlert size={18} /> : isWarn ? <AlertTriangle size={18} /> : <Info size={18} />}
+                        <span style={{ fontWeight: 800, fontSize: '13.5px' }}>{al.title}</span>
+                      </div>
+                      <span style={{ background: '#ffffff', color: fg, border: `1px solid ${br}`, borderRadius: '999px', padding: '1px 8px', fontSize: '11.5px', fontWeight: 900 }}>
+                        {al.count}
+                      </span>
                     </div>
+                    <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.95 }}>{al.detail}</div>
+
+                    {Array.isArray(al.items) && al.items.length > 0 && (
+                      <ul style={{ margin: '8px 0 0', paddingRight: '18px', fontSize: '11.5px', lineHeight: 1.65 }}>
+                        {al.items.map((itemText, idx) => (
+                          <li key={idx}>{itemText}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
+
                   {al.section && al.section !== 'monitoring' && onNavigateSection && (
                     <button
                       type="button"
                       onClick={() => onNavigateSection(al.section)}
                       style={{
                         alignSelf: 'flex-start',
-                        padding: '4px 10px',
-                        borderRadius: '6px',
+                        padding: '5px 11px',
+                        borderRadius: '7px',
                         border: `1px solid ${fg}`,
                         background: '#ffffff',
                         color: fg,
@@ -472,7 +553,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
                         cursor: 'pointer'
                       }}
                     >
-                      انتقال إلى القسم المختص
+                      الانتقال إلى القسم المختص
                     </button>
                   )}
                 </div>
@@ -486,7 +567,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
       <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '16px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
           {/* Sub-Tabs */}
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             <button
               type="button"
               onClick={() => setActiveTab('logs')}
@@ -537,9 +618,9 @@ export default function MonitoringSection({ user, onNavigateSection }) {
 
         {activeTab === 'logs' ? (
           <>
-            {/* Search and Category Filter */}
+            {/* Search, User Dropdown, and Category Filter */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '14px' }}>
-              <div style={{ position: 'relative', flex: '1 1 260px' }}>
+              <div style={{ position: 'relative', flex: '1 1 240px' }}>
                 <Search size={16} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
                 <input
                   type="text"
@@ -555,6 +636,26 @@ export default function MonitoringSection({ user, onNavigateSection }) {
                   }}
                 />
               </div>
+
+              <select
+                value={selectedUsername}
+                onChange={(e) => setSelectedUsername(e.target.value)}
+                aria-label="تصفية حسب المستخدم"
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '9px',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  background: '#ffffff',
+                  color: '#0f172a'
+                }}
+              >
+                <option value="all">كل المستخدمين ({distinctLogUsers.length})</option>
+                {distinctLogUsers.map((uname) => (
+                  <option key={uname} value={uname}>{uname}</option>
+                ))}
+              </select>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 {[
@@ -585,46 +686,58 @@ export default function MonitoringSection({ user, onNavigateSection }) {
             </div>
 
             {/* Audit Logs Table */}
-            <div style={{ overflowX: 'auto' }}>
-              <table className="moi-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <div className="moi-table-container" style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                 <thead>
                   <tr style={{ background: '#0a192f', color: '#ffffff' }}>
-                    <th style={{ padding: '10px', textAlign: 'right' }}>#</th>
-                    <th style={{ padding: '10px', textAlign: 'right' }}>التوقيت</th>
-                    <th style={{ padding: '10px', textAlign: 'right' }}>المستخدم</th>
-                    <th style={{ padding: '10px', textAlign: 'right' }}>الحدث / الإجراء</th>
-                    <th style={{ padding: '10px', textAlign: 'right' }}>التفاصيل</th>
-                    <th style={{ padding: '10px', textAlign: 'right' }}>IP</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>الحالة</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'right' }}>#</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'right' }}>التوقيت</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'right' }}>المستخدم</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'right' }}>الحدث / الإجراء</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'right' }}>التفاصيل</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'right' }}>IP</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'center' }}>الحالة</th>
+                    <th style={{ padding: '11px 10px', textAlign: 'center' }}>عرض</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                      <td colSpan={8} style={{ padding: '26px', textAlign: 'center', color: '#64748b' }}>
                         لا توجد سجلات مطابقة لمعايير البحث الحالية.
                       </td>
                     </tr>
                   ) : (
-                    filteredLogs.slice(0, 150).map((log) => (
+                    filteredLogs.slice(0, 150).map((log, idx) => (
                       <tr
                         key={log.id}
+                        onClick={() => setInspectedLog(log)}
                         style={{
                           borderBottom: '1px solid #e2e8f0',
-                          background: log.status === 'failed' ? '#fef2f2' : '#ffffff'
+                          background: log.status === 'failed' ? '#fef2f2' : idx % 2 === 1 ? '#f8fafc' : '#ffffff',
+                          cursor: 'pointer'
                         }}
                       >
                         <td style={{ padding: '9px 10px', fontWeight: 700, color: '#64748b' }}>{log.id}</td>
                         <td style={{ padding: '9px 10px', whiteSpace: 'nowrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <Clock size={12} color="#64748b" />
-                            {log.created_at}
+                            {formatArabicDateTime(log.created_at)}
                           </span>
                         </td>
-                        <td style={{ padding: '9px 10px', fontWeight: 800, color: '#0a192f' }}>{log.username || 'system'}</td>
+                        <td style={{ padding: '9px 10px', fontWeight: 800, color: '#0a192f' }}>
+                          <div>{log.username || 'system'}</div>
+                          {log.actor_full_name && (
+                            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{log.actor_full_name}</div>
+                          )}
+                        </td>
                         <td style={{ padding: '9px 10px', fontWeight: 700 }}>{log.action}</td>
-                        <td style={{ padding: '9px 10px', color: '#475569', maxWidth: '340px' }}>{log.details || '-'}</td>
-                        <td style={{ padding: '9px 10px', direction: 'ltr', textAlign: 'right', color: '#64748b' }}>{log.ip_address || '-'}</td>
+                        <td style={{ padding: '9px 10px', color: '#475569', maxWidth: '320px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {log.details || '-'}
+                        </td>
+                        <td style={{ padding: '9px 10px', direction: 'ltr', textAlign: 'right', color: '#64748b', fontFamily: 'monospace', fontSize: '12px' }}>
+                          {log.ip_address || '-'}
+                        </td>
                         <td style={{ padding: '9px 10px', textAlign: 'center' }}>
                           <span
                             style={{
@@ -639,6 +752,26 @@ export default function MonitoringSection({ user, onNavigateSection }) {
                             {log.status === 'failed' ? 'فشل / تنبيه' : 'ناجح'}
                           </span>
                         </td>
+                        <td style={{ padding: '9px 10px', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setInspectedLog(log);
+                            }}
+                            title="عرض تفاصيل الحدث كاملة"
+                            style={{
+                              border: '1px solid #cbd5e1',
+                              background: '#ffffff',
+                              borderRadius: '6px',
+                              padding: '4px 7px',
+                              cursor: 'pointer',
+                              color: '#1e3a8a'
+                            }}
+                          >
+                            <Eye size={14} />
+                          </button>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -648,28 +781,38 @@ export default function MonitoringSection({ user, onNavigateSection }) {
           </>
         ) : (
           /* Users Activity Table */
-          <div style={{ overflowX: 'auto' }}>
-            <table className="moi-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+          <div className="moi-table-container" style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
               <thead>
                 <tr style={{ background: '#0a192f', color: '#ffffff' }}>
-                  <th style={{ padding: '10px', textAlign: 'right' }}>المعرف</th>
-                  <th style={{ padding: '10px', textAlign: 'right' }}>الاسم الكامل</th>
-                  <th style={{ padding: '10px', textAlign: 'right' }}>اسم الدخول</th>
-                  <th style={{ padding: '10px', textAlign: 'right' }}>الرتبة / الصفة</th>
-                  <th style={{ padding: '10px', textAlign: 'right' }}>الإدارة</th>
-                  <th style={{ padding: '10px', textAlign: 'right' }}>آخر تسجيل دخول</th>
-                  <th style={{ padding: '10px', textAlign: 'center' }}>الحالة</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'right' }}>المعرف</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'right' }}>الاسم الكامل</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'right' }}>اسم الدخول</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'right' }}>الدور والصلاحية</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'right' }}>الرتبة / الإدارة</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'center' }}>عدد الحركات</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'right' }}>آخر تسجيل دخول</th>
+                  <th style={{ padding: '11px 10px', textAlign: 'center' }}>الحالة</th>
                 </tr>
               </thead>
               <tbody>
-                {usersList.map((u) => (
-                  <tr key={u.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                {usersList.map((u, idx) => (
+                  <tr key={u.id} style={{ borderBottom: '1px solid #e2e8f0', background: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
                     <td style={{ padding: '9px 10px', fontWeight: 700 }}>{u.id}</td>
                     <td style={{ padding: '9px 10px', fontWeight: 800, color: '#0a192f' }}>{u.full_name}</td>
                     <td style={{ padding: '9px 10px', fontFamily: 'monospace' }}>{u.username}</td>
-                    <td style={{ padding: '9px 10px' }}>{u.rank_title || u.role}</td>
-                    <td style={{ padding: '9px 10px', color: '#475569' }}>{u.department || '-'}</td>
-                    <td style={{ padding: '9px 10px', whiteSpace: 'nowrap' }}>{u.last_login || 'لم يسجل دخول بعد'}</td>
+                    <td style={{ padding: '9px 10px', fontWeight: 700, color: '#1e3a8a' }}>
+                      {ROLE_LABELS_AR[u.role] || u.role_label || u.role}
+                    </td>
+                    <td style={{ padding: '9px 10px', color: '#475569' }}>
+                      {u.rank_title || '-'} {u.department ? `• ${u.department}` : ''}
+                    </td>
+                    <td style={{ padding: '9px 10px', textAlign: 'center', fontWeight: 800 }}>
+                      {u.action_count ?? 0}
+                    </td>
+                    <td style={{ padding: '9px 10px', whiteSpace: 'nowrap' }}>
+                      {formatArabicDateTime(u.last_login)}
+                    </td>
                     <td style={{ padding: '9px 10px', textAlign: 'center' }}>
                       <span
                         style={{
@@ -691,6 +834,59 @@ export default function MonitoringSection({ user, onNavigateSection }) {
           </div>
         )}
       </div>
+
+      {/* Inspected Log Detail Modal */}
+      {inspectedLog && (
+        <div
+          className="moi-modal-overlay"
+          onClick={() => setInspectedLog(null)}
+          style={{ zIndex: 1300 }}
+        >
+          <div
+            dir="rtl"
+            className="moi-modal-box"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '560px', width: '94vw', padding: 0, overflow: 'hidden' }}
+          >
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0a192f 0%, #1e3a8a 100%)',
+                color: '#ffffff',
+                padding: '14px 18px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '2px solid #d4af37'
+              }}
+            >
+              <div style={{ fontWeight: 800, fontSize: '15px' }}>تفاصيل حدث المراقبة رقم #{inspectedLog.id}</div>
+              <button
+                type="button"
+                onClick={() => setInspectedLog(null)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: '18px', display: 'grid', gap: '10px', fontSize: '13.5px' }}>
+              <div><strong>الإجراء:</strong> {inspectedLog.action}</div>
+              <div><strong>المستخدم:</strong> {inspectedLog.actor_full_name ? `${inspectedLog.actor_full_name} (${inspectedLog.username})` : (inspectedLog.username || 'system')}</div>
+              <div><strong>التوقيت:</strong> {formatArabicDateTime(inspectedLog.created_at)}</div>
+              <div><strong>عنوان IP:</strong> <span dir="ltr" style={{ fontFamily: 'monospace' }}>{inspectedLog.ip_address || '-'}</span></div>
+              <div>
+                <strong>الحالة:</strong>{' '}
+                <span style={{ color: inspectedLog.status === 'failed' ? '#dc2626' : '#15803d', fontWeight: 800 }}>
+                  {inspectedLog.status === 'failed' ? 'محاولة فاشلة / تنبيه أمني' : 'عملية ناجحة'}
+                </span>
+              </div>
+              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', lineHeight: 1.6 }}>
+                <strong>التفاصيل الكاملة:</strong>
+                <div style={{ marginTop: '4px', color: '#334155', wordBreak: 'break-word' }}>{inspectedLog.details || 'لا توجد تفاصيل إضافية'}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

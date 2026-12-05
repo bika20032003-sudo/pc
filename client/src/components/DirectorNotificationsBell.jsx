@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { isSecurityDirector } from '../utils/directorAccess';
+import {
+  buildLocalMonitoringSnapshot,
+  formatArabicDateTime,
+  markLocalNotificationsRead
+} from '../utils/clientAudit';
 
 const POLL_INTERVAL_MS = 15000;
 
@@ -21,6 +26,7 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
+  const [isLiveServer, setIsLiveServer] = useState(true);
   const [payload, setPayload] = useState({
     unread_audit_count: 0,
     critical_alerts_count: 0,
@@ -34,15 +40,21 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
     if (!silent) setLoading(true);
     try {
       const res = await apiFetch('/api/monitoring/notifications');
-      if (!res.ok) return;
       const contentType = res.headers?.get('content-type') || '';
-      if (!contentType.includes('application/json')) return;
-      const json = await res.json();
-      if (json?.success && json?.data) {
-        setPayload(json.data);
+      if (res.ok && contentType.includes('application/json')) {
+        const json = await res.json();
+        if (json?.success && json?.data) {
+          setIsLiveServer(true);
+          setPayload(json.data);
+          if (!silent) setLoading(false);
+          return;
+        }
       }
+      setIsLiveServer(false);
+      setPayload(buildLocalMonitoringSnapshot());
     } catch (_) {
-      // Silent fail in static offline preview
+      setIsLiveServer(false);
+      setPayload(buildLocalMonitoringSnapshot());
     } finally {
       if (!silent) setLoading(false);
     }
@@ -80,9 +92,10 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
     if (markingRead) return;
     setMarkingRead(true);
     const res = await executeApiMutation('/api/monitoring/notifications/read', { method: 'POST' });
-    if (res.ok) {
-      await fetchNotifications(true);
+    if (!res.ok) {
+      markLocalNotificationsRead();
     }
+    await fetchNotifications(true);
     setMarkingRead(false);
   };
 
@@ -105,10 +118,11 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
   };
 
   return (
-    <div ref={dropdownRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+    <div ref={dropdownRef} className="director-bell-wrap" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
       {/* Direct Monitoring Button (Director Exclusive) */}
       <button
         type="button"
+        className="director-monitoring-pill"
         onClick={() => {
           setOpen(false);
           onOpenMonitoring?.();
@@ -118,7 +132,7 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
           display: 'inline-flex',
           alignItems: 'center',
           gap: '6px',
-          padding: '7px 13px',
+          padding: '7px 12px',
           background: 'linear-gradient(135deg, #b45309 0%, #92400e 100%)',
           color: '#fef3c7',
           border: '1.5px solid #d4af37',
@@ -126,11 +140,12 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
           fontSize: '13px',
           fontWeight: 800,
           cursor: 'pointer',
+          whiteSpace: 'nowrap',
           boxShadow: '0 2px 8px rgba(146, 64, 14, 0.22)'
         }}
       >
         <Activity size={15} />
-        <span>المراقبة</span>
+        <span className="director-monitoring-label">المراقبة</span>
       </button>
 
       {/* Notification Bell */}
@@ -144,17 +159,18 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          width: '40px',
-          height: '40px',
+          width: '39px',
+          height: '39px',
           borderRadius: '10px',
           background: open ? '#0a192f' : '#ffffff',
           color: open ? '#d4af37' : '#0a192f',
           border: `1.5px solid ${hasCritical ? '#dc2626' : '#cbd5e1'}`,
           cursor: 'pointer',
+          flexShrink: 0,
           boxShadow: '0 2px 6px rgba(10, 25, 47, 0.08)'
         }}
       >
-        <Bell size={19} />
+        <Bell size={18} />
         {totalBadge > 0 && (
           <span
             style={{
@@ -185,18 +201,19 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
       {open && (
         <div
           dir="rtl"
+          className="director-bell-dropdown"
           style={{
             position: 'absolute',
             top: 'calc(100% + 10px)',
             left: 0,
-            width: 'min(410px, 92vw)',
+            width: 'min(420px, calc(100vw - 24px))',
             maxHeight: '78vh',
             display: 'flex',
             flexDirection: 'column',
             background: '#ffffff',
             borderRadius: '14px',
             border: '1.5px solid #cbd5e1',
-            boxShadow: '0 20px 45px rgba(10, 25, 47, 0.25)',
+            boxShadow: '0 20px 45px rgba(10, 25, 47, 0.28)',
             zIndex: 1200,
             overflow: 'hidden'
           }}
@@ -218,7 +235,9 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
               <ShieldCheck size={18} color="#d4af37" />
               <div>
                 <div style={{ fontSize: '14px', fontWeight: 800 }}>إشعارات مدير الأمن</div>
-                <div style={{ fontSize: '11px', color: '#cbd5e1' }}>مراقبة حية حصرية لمدير الأمن</div>
+                <div style={{ fontSize: '11px', color: '#cbd5e1' }}>
+                  {isLiveServer ? 'متصل بخادم SQLite الحي' : 'المراقبة المحلية الفورية'}
+                </div>
               </div>
             </div>
 
@@ -365,10 +384,10 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
                         </span>
                       </div>
                       <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                        <span>المستخدم: <strong>{act.username || 'system'}</strong></span>
+                        <span>المستخدم: <strong>{act.actor_full_name || act.username || 'system'}</strong></span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <Clock size={11} />
-                          {act.created_at || ''}
+                          {formatArabicDateTime(act.created_at)}
                         </span>
                       </div>
                       {act.details && (
