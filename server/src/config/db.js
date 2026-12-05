@@ -480,6 +480,15 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_clinic_patients_force ON clinic_patients(force_member_id);
     `);
 
+    // 16. جدول تتبع حالة قراءة إشعارات مدير الأمن
+    await dbInstance.exec(`
+      CREATE TABLE IF NOT EXISTS monitoring_read_state (
+        user_id INTEGER PRIMARY KEY,
+        last_seen_audit_id INTEGER DEFAULT 0,
+        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+      );
+    `);
+
     // 8. التحقق من وجود مستخدم المسؤول الافتراضي
     const adminUser = await dbInstance.get('SELECT id FROM users WHERE username = ?', ['admin']);
     if (!adminUser) {

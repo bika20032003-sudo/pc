@@ -4,6 +4,7 @@ import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { JWT_SECRET } from '../config/jwt.js';
 import { sendServerError, writeAuditLog, parseAllowedSections } from '../utils/controllerUtils.js';
+import { isDirectorAccount } from '../middleware/authMiddleware.js';
 
 export async function login(req, res) {
   try {
@@ -39,6 +40,14 @@ export async function login(req, res) {
     }
 
     if (!user) {
+      await writeAuditLog(db, {
+        userId: null,
+        username: cleanId || 'unknown',
+        action: 'محاولة دخول فاشلة',
+        ipAddress: req.ip || '127.0.0.1',
+        status: 'failed',
+        details: `محاولة تسجيل دخول بحساب غير موجود أو موقوف (${cleanId})`
+      });
       return res.status(401).json({
         success: false,
         message: 'بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم أو كلمة المرور'
@@ -56,6 +65,14 @@ export async function login(req, res) {
     }
 
     if (!passwordMatches) {
+      await writeAuditLog(db, {
+        userId: user.id,
+        username: user.username,
+        action: 'محاولة دخول فاشلة',
+        ipAddress: req.ip || '127.0.0.1',
+        status: 'failed',
+        details: `كلمة مرور غير صحيحة للحساب (${user.username})`
+      });
       return res.status(401).json({
         success: false,
         message: 'كلمة المرور غير صحيحة'
@@ -100,6 +117,7 @@ export async function login(req, res) {
         department: user.department,
         role: user.role,
         allowed_sections: parseAllowedSections(user.allowed_sections, user.role, user.username),
+        is_director: isDirectorAccount(user),
         avatar: user.avatar || '',
         databaseEngine: 'SQLite WAL Mode'
       }
@@ -130,6 +148,7 @@ export async function getProfile(req, res) {
       success: true,
       user: {
         ...user,
+        is_director: isDirectorAccount(user),
         allowed_sections: parseAllowedSections(user.allowed_sections, user.role, user.username),
         databaseEngine: 'SQLite WAL Mode'
       }

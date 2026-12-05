@@ -4,7 +4,7 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { initDatabase } from './config/db.js';
+import { initDatabase, getDb } from './config/db.js';
 import { apiLimiter } from './middleware/rateLimitMiddleware.js';
 import authRoutes from './routes/authRoutes.js';
 import forceRoutes from './routes/forceRoutes.js';
@@ -20,8 +20,10 @@ import fuelRoutes from './routes/fuelRoutes.js';
 import operationsRoutes from './routes/operationsRoutes.js';
 import decisionsRoutes from './routes/decisionsRoutes.js';
 import clinicRoutes from './routes/clinicRoutes.js';
+import monitoringRoutes from './routes/monitoringRoutes.js';
 import { authenticateToken } from './middleware/authMiddleware.js';
 import { getDashboardLiveStats } from './controllers/dashboardController.js';
+import { writeAuditLog } from './utils/controllerUtils.js';
 
 const app = express();
 const PORT = process.env.PORT || 5050;
@@ -76,6 +78,49 @@ app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use('/api', apiLimiter);
 
+// Global mutation audit hook for modules without bespoke writeAuditLog calls
+const SELF_AUDITED_PREFIXES = ['/auth', '/decisions', '/clinic', '/fuel', '/mail', '/monitoring'];
+const DOMAIN_ARABIC_LABELS = {
+  '/force': 'شؤون القوة والمنتسبين',
+  '/users': 'المستخدمين والصلاحيات',
+  '/vehicles': 'المركبات والآليات',
+  '/attendance': 'التمام اليومي والحضور',
+  '/leaves': 'الإجازات والعطلات',
+  '/weapons': 'السلاح والذخيرة',
+  '/penalties': 'المخالفات والجزاءات',
+  '/departments': 'الأقسام والمراكز',
+  '/operations': 'البلاغات والعمليات'
+};
+
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const reqPath = req.path || '';
+  if (SELF_AUDITED_PREFIXES.some((prefix) => reqPath.startsWith(prefix))) return next();
+
+  const startedAt = Date.now();
+  res.on('finish', () => {
+    const matchedPrefix = Object.keys(DOMAIN_ARABIC_LABELS).find((p) => reqPath.startsWith(p));
+    const domainLabel = matchedPrefix ? DOMAIN_ARABIC_LABELS[matchedPrefix] : 'النظام الإداري';
+    const verbAr = req.method === 'DELETE' ? 'حذف' : req.method === 'PUT' || req.method === 'PATCH' ? 'تعديل' : 'إضافة / تحديث';
+    const ok = res.statusCode >= 200 && res.statusCode < 400;
+    const status = ok ? 'success' : 'failed';
+    const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '';
+    const { db } = getDb();
+    if (!db) return;
+
+    writeAuditLog(db, {
+      userId: req.user?.id || null,
+      username: req.user?.username || 'system',
+      action: `${verbAr} في ${domainLabel}`,
+      ipAddress,
+      status,
+      details: `${req.method} /api${reqPath} (HTTP ${res.statusCode} • ${Date.now() - startedAt}ms)`
+    });
+  });
+
+  next();
+});
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/force', forceRoutes);
@@ -91,6 +136,7 @@ app.use('/api/fuel', fuelRoutes);
 app.use('/api/operations', operationsRoutes);
 app.use('/api/decisions', decisionsRoutes);
 app.use('/api/clinic', clinicRoutes);
+app.use('/api/monitoring', monitoringRoutes);
 app.get('/api/dashboard/stats', authenticateToken, getDashboardLiveStats);
 
 // Health check route

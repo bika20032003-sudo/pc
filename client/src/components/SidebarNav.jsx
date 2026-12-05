@@ -54,7 +54,7 @@ export const SECTION_DIVISIONS = [
     title: 'إدارة النظام والصلاحيات',
     icon: UserCheck,
     color: '#b45309',
-    itemIds: ['user_management']
+    itemIds: ['monitoring', 'user_management']
   }
 ];
 

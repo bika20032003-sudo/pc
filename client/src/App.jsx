@@ -61,6 +61,8 @@ import {
 
 import SidebarNav from './components/SidebarNav';
 import GlobalToast from './components/GlobalToast';
+import DirectorNotificationsBell from './components/DirectorNotificationsBell';
+import { isSecurityDirector } from './utils/directorAccess';
 import { MOI_LOGO_BASE64 } from './utils/logoBase64';
 
 let fallbackForcePromise = null;
@@ -125,6 +127,7 @@ const ReferredMailSection = lazy(() => import('./components/ReferredMailSection'
 const TemplatesSection = lazy(() => import('./components/TemplatesSection'));
 const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal'));
 const EmployeeInquiryModal = lazy(() => import('./components/EmployeeInquiryModal'));
+const MonitoringSection = lazy(() => import('./components/MonitoringSection'));
 
 // Official Sections of Ubari Security Directorate (مديرية أمن أوباري)
 export const SECTIONS = [
@@ -142,10 +145,11 @@ export const SECTIONS = [
   { id: 'mail', name: 'البريد والمراسلات', icon: Mail },
   { id: 'referred', name: 'البريد المحال (تأشيرات)', icon: Share2 },
   { id: 'letters', name: 'النماذج والرسائل', icon: Send },
+  { id: 'monitoring', name: 'مراقبة المنظومة (مدير الأمن)', icon: ShieldCheck, directorOnly: true },
   { id: 'user_management', name: 'المستخدمين والصلاحيات', icon: UserCheck }
 ];
 
-const ADMIN_ALL_SECTIONS = SECTIONS.map((s) => s.id);
+const ADMIN_ALL_SECTIONS = SECTIONS.filter((s) => !s.directorOnly).map((s) => s.id);
 
 const DEFAULT_SYSTEM_USERS = [
   {
@@ -749,20 +753,23 @@ export default function App() {
 
   // Permitted Sections Filter based on user permissions
   const userAllowedSections = useMemo(() => {
-    if (!user) return SECTIONS;
+    const directorAccess = isSecurityDirector(user);
+    const available = SECTIONS.filter((sec) => !sec.directorOnly || directorAccess);
+    if (!user) return available;
     if (
+      directorAccess ||
       user.role === 'super_admin' ||
       user.username === 'admin' ||
       user.id === 1 ||
       (Array.isArray(user.allowed_sections) && user.allowed_sections.includes('all'))
     ) {
-      return SECTIONS;
+      return available;
     }
     const allowed = Array.isArray(user.allowed_sections) && user.allowed_sections.length > 0
       ? user.allowed_sections
       : ['dashboard', 'force'];
     const withDashboard = allowed.includes('dashboard') ? allowed : ['dashboard', ...allowed];
-    return SECTIONS.filter(sec => withDashboard.includes(sec.id));
+    return available.filter(sec => withDashboard.includes(sec.id));
   }, [user]);
 
   // Ensure activeSection is strictly allowed for the current user
@@ -2103,6 +2110,13 @@ export default function App() {
       return <TemplatesSection user={user} forceMembers={forceMembers} />;
     }
 
+    if (activeSection === 'monitoring') {
+      if (!isSecurityDirector(user)) {
+        return <MonitoringSection user={user} onNavigateSection={setActiveSection} />;
+      }
+      return <MonitoringSection user={user} onNavigateSection={setActiveSection} />;
+    }
+
     if (activeSection === 'user_management') {
       return (
         <div className="users-management-view">
@@ -2503,6 +2517,13 @@ export default function App() {
                 {currentTime} | {new Date().toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
               </span>
 
+              {/* Director-Only System Monitoring & Live Notifications */}
+              <DirectorNotificationsBell
+                user={user}
+                onOpenMonitoring={() => setActiveSection('monitoring')}
+                onNavigateSection={(secId) => setActiveSection(secId)}
+              />
+
               {/* Sovereign Quick Access: Employee Self-Service Inquiry Portal */}
               <button
                 type="button"
@@ -2866,6 +2887,7 @@ export default function App() {
                           let label = 'مدخل بيانات';
                           let sections = ['dashboard', 'force'];
                           if (val === 'super_admin') { label = 'مدير عام المنظومة (صلاحيات كاملة)'; sections = ['all']; }
+                          else if (val === 'director') { label = 'مدير الأمن (مراقبة وإشعارات المنظومة)'; sections = ['all']; }
                           else if (val === 'admin') { label = 'مدير نظام (صلاحيات شاملة)'; sections = ADMIN_ALL_SECTIONS; }
                           else if (val === 'force_manager') { label = 'مسؤول القوة العمومية والبيانات'; sections = ['dashboard', 'force', 'leaves', 'penalties']; }
                           else if (val === 'vehicles_manager') { label = 'مسؤول الآليات والمركبات'; sections = ['dashboard', 'vehicles', 'fuel']; }
@@ -2881,6 +2903,7 @@ export default function App() {
                         <option value="penalties_manager">مسؤول الانضباط والعقوبات</option>
                         <option value="data_entry">مدخل بيانات</option>
                         <option value="admin">مدير نظام (صلاحيات شاملة)</option>
+                        <option value="director">مدير الأمن (مراقبة وإشعارات المنظومة)</option>
                         <option value="super_admin">مدير عام (صلاحيات كاملة)</option>
                       </select>
                     </div>
@@ -2906,7 +2929,7 @@ export default function App() {
                         <button
                           type="button"
                           style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '5px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
-                          onClick={() => setNewUserFormData({ ...newUserFormData, allowed_sections: SECTIONS.map(s => s.id) })}
+                          onClick={() => setNewUserFormData({ ...newUserFormData, allowed_sections: ADMIN_ALL_SECTIONS })}
                         >
                           تحديد كافة الأقسام
                         </button>
@@ -2920,7 +2943,7 @@ export default function App() {
                       </div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px' }}>
-                      {SECTIONS.map(s => {
+                      {SECTIONS.filter(s => !s.directorOnly).map(s => {
                         const isChecked = newUserFormData.allowed_sections && (newUserFormData.allowed_sections.includes('all') || newUserFormData.allowed_sections.includes(s.id));
                         return (
                           <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', background: isChecked ? '#eff6ff' : '#ffffff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
@@ -2929,7 +2952,7 @@ export default function App() {
                               checked={!!isChecked}
                               onChange={(e) => {
                                 let cur = (newUserFormData.allowed_sections || []).includes('all')
-                                  ? SECTIONS.map(sec => sec.id)
+                                  ? [...ADMIN_ALL_SECTIONS]
                                   : [...(newUserFormData.allowed_sections || [])];
                                 if (e.target.checked) {
                                   if (!cur.includes(s.id)) cur.push(s.id);
@@ -3017,6 +3040,7 @@ export default function App() {
                           let label = 'مدخل بيانات';
                           let sections = ['dashboard', 'force'];
                           if (val === 'super_admin') { label = 'مدير عام المنظومة (صلاحيات كاملة)'; sections = ['all']; }
+                          else if (val === 'director') { label = 'مدير الأمن (مراقبة وإشعارات المنظومة)'; sections = ['all']; }
                           else if (val === 'admin') { label = 'مدير نظام (صلاحيات شاملة)'; sections = ADMIN_ALL_SECTIONS; }
                           else if (val === 'force_manager') { label = 'مسؤول القوة العمومية والبيانات'; sections = ['dashboard', 'force', 'leaves', 'penalties']; }
                           else if (val === 'vehicles_manager') { label = 'مسؤول الآليات والمركبات'; sections = ['dashboard', 'vehicles', 'fuel']; }
@@ -3032,6 +3056,7 @@ export default function App() {
                         <option value="penalties_manager">مسؤول الانضباط والعقوبات</option>
                         <option value="data_entry">مدخل بيانات</option>
                         <option value="admin">مدير نظام (صلاحيات شاملة)</option>
+                        <option value="director">مدير الأمن (مراقبة وإشعارات المنظومة)</option>
                         <option value="super_admin">مدير عام (صلاحيات كاملة)</option>
                       </select>
                     </div>
@@ -3067,7 +3092,7 @@ export default function App() {
                         <button
                           type="button"
                           style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '5px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
-                          onClick={() => setEditingUserData({ ...editingUserData, allowed_sections: SECTIONS.map(s => s.id) })}
+                          onClick={() => setEditingUserData({ ...editingUserData, allowed_sections: ADMIN_ALL_SECTIONS })}
                         >
                           تحديد كافة الأقسام
                         </button>
@@ -3081,7 +3106,7 @@ export default function App() {
                       </div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px' }}>
-                      {SECTIONS.map(s => {
+                      {SECTIONS.filter(s => !s.directorOnly).map(s => {
                         const isChecked = editingUserData.allowed_sections && (editingUserData.allowed_sections.includes('all') || editingUserData.allowed_sections.includes(s.id));
                         return (
                           <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', background: isChecked ? '#eff6ff' : '#ffffff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
@@ -3090,7 +3115,7 @@ export default function App() {
                               checked={!!isChecked}
                               onChange={(e) => {
                                 let cur = (editingUserData.allowed_sections || []).includes('all')
-                                  ? SECTIONS.map(sec => sec.id)
+                                  ? [...ADMIN_ALL_SECTIONS]
                                   : [...(editingUserData.allowed_sections || [])];
                                 if (e.target.checked) {
                                   if (!cur.includes(s.id)) cur.push(s.id);

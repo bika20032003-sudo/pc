@@ -1,7 +1,19 @@
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/jwt.js';
 import { getDb } from '../config/db.js';
+import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { parseAllowedSections } from '../utils/controllerUtils.js';
+
+/**
+ * التحقق الصارم مما إذا كان الحساب يعود لسيادة مدير الأمن / المدير الأعلى للمنظومة
+ */
+export function isDirectorAccount(user) {
+  if (!user || (user.status && user.status !== 'active')) return false;
+  if (Number(user.id) === 1 || String(user.username || '').toLowerCase() === 'admin') return true;
+  if (user.role === 'super_admin' || user.role === 'director') return true;
+  const rankNorm = normalizeArabicText(user.rank_title || '');
+  return rankNorm.includes('مدير امن') || rankNorm.includes('مدير الامن');
+}
 
 /**
  * وسيط التحقق الإلزامي من الجلسة وتوكن JWT
@@ -107,4 +119,37 @@ export function requireSectionAccess(...allowedSectionIds) {
       return next(error);
     }
   };
+}
+
+/**
+ * وسيط حصر إشعارات ومراقبة المنظومة على حساب مدير الأمن فقط (تحقق لحظي من SQLite)
+ */
+export async function requireDirectorOnly(req, res, next) {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ success: false, message: 'يتطلب هذا الإجراء تسجيل الدخول' });
+    }
+
+    const { db } = getDb();
+    const dbUser = await db.get(
+      'SELECT id, username, rank_title, role, status FROM users WHERE id = ?',
+      [req.user.id]
+    );
+
+    if (!dbUser || dbUser.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
+    }
+
+    if (!isDirectorAccount(dbUser)) {
+      return res.status(403).json({
+        success: false,
+        message: 'عذراً، لوحة مراقبة المنظومة والإشعارات مخصصة حصرياً لسيادة مدير الأمن فقط'
+      });
+    }
+
+    req.directorUser = dbUser;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
