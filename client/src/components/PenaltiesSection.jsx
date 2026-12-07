@@ -26,6 +26,11 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import {
+  findMatchingForceMember,
+  resolveLocalOfficerPhoto,
+  fetchRemoteOfficerPhoto
+} from '../utils/forcePhotoHelper';
 
 export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   // State for penalties ledger
@@ -62,14 +67,34 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   const [viewScope, setViewScope] = useState('all'); // Default: show all directorate penalties without a pinned person
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [indictmentModal, setIndictmentModal] = useState({ isOpen: false, member: null, penalty: null });
+  const [selectedMemberPhoto, setSelectedMemberPhoto] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedMember) {
+      setSelectedMemberPhoto('');
+      return () => { active = false; };
+    }
+    const local = resolveLocalOfficerPhoto({ member: selectedMember });
+    setSelectedMemberPhoto(local);
+    if (!local && selectedMember.id) {
+      fetchRemoteOfficerPhoto(selectedMember.id).then((remote) => {
+        if (active && remote) setSelectedMemberPhoto(remote);
+      });
+    }
+    return () => { active = false; };
+  }, [selectedMember]);
 
   // Open Indictment Sheet for specific penalty
   const handleOpenIndictment = (penalty) => {
-    const member = forceMembers.find(m => 
-      (penalty.NationalNumber && m.national_id === penalty.NationalNumber) ||
-      (penalty.MilitaryNumber && m.military_number === penalty.MilitaryNumber) ||
-      (penalty.FullName && normalizeArabicText(m.name) === normalizeArabicText(penalty.FullName))
-    ) || selectedMember || { name: penalty.FullName, military_number: penalty.MilitaryNumber, national_id: penalty.NationalNumber };
+    const member =
+      findMatchingForceMember({ member: selectedMember, penalty, forceMembers }) ||
+      {
+        name: penalty.FullName,
+        military_number: penalty.MilitaryNumber,
+        job_number: penalty.JobNumber,
+        national_id: penalty.NationalNumber
+      };
 
     setIndictmentModal({ isOpen: true, member, penalty });
   };
@@ -755,8 +780,8 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       {selectedMember && (
         <div style={{ background: '#ffffff', padding: '14px 20px', borderRadius: '12px', border: '1.5px solid #cbd5e1', borderTop: '4px solid #b91c1c', marginBottom: '16px', display: 'flex', gap: '16px', alignItems: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.03)', flexWrap: 'wrap' }}>
           <div style={{ width: '62px', height: '78px', borderRadius: '6px', border: '1.5px solid #b91c1c', overflow: 'hidden', background: '#fef2f2', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            {selectedMember.photo ? (
-              <img src={selectedMember.photo} alt={selectedMember.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {selectedMemberPhoto ? (
+              <img src={selectedMemberPhoto} alt={selectedMember.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <div style={{ fontSize: '24px' }}>👮</div>
             )}
@@ -1169,6 +1194,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
         <IndictmentSheetModal
           member={indictmentModal.member}
           penalty={indictmentModal.penalty}
+          forceMembers={forceMembers}
           onClose={() => setIndictmentModal({ isOpen: false, member: null, penalty: null })}
         />
       )}

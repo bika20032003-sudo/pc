@@ -2628,6 +2628,7 @@ export default function ForceSection({
         <IndictmentSheetModal
           member={indictmentTarget.member}
           penalty={indictmentTarget.penalty}
+          forceMembers={forceMembers}
           onClose={() => setIndictmentTarget(null)}
         />
       )}

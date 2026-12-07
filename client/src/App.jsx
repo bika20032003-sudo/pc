@@ -449,6 +449,21 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const handleForcePhotoUpdated = (e) => {
+      const { memberId, photo } = e?.detail || {};
+      if (!memberId) return;
+      setForceMembers((prev) =>
+        prev.map((m) => (String(m.id) === String(memberId) ? { ...m, photo, has_photo: photo ? 1 : 0 } : m))
+      );
+      setPreviewMember((prev) =>
+        prev && String(prev.id) === String(memberId) ? { ...prev, photo, has_photo: photo ? 1 : 0 } : prev
+      );
+    };
+    window.addEventListener('moi-force-photo-updated', handleForcePhotoUpdated);
+    return () => window.removeEventListener('moi-force-photo-updated', handleForcePhotoUpdated);
+  }, []);
+
   // Self-update handler for employees (inquiry portal)
   const handleSelfUpdateForceMember = async (memberId, updates, verifiedMemberObj = null) => {
     // 0. Locate target member (from state OR passed verifiedMemberObj when unauthenticated lazy mode)

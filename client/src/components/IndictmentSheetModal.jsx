@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import QRCode from 'qrcode';
 import {
   X,
@@ -10,23 +10,83 @@ import {
   Building2,
   Calendar,
   MapPin,
-  Scale
+  Scale,
+  Camera
 } from 'lucide-react';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { printIndictmentSheet } from '../utils/indictmentSheetTemplate';
+import {
+  findMatchingForceMember,
+  resolveLocalOfficerPhoto,
+  fetchRemoteOfficerPhoto,
+  saveOfficerPhotoEverywhere,
+  compressImageToDataUrl
+} from '../utils/forcePhotoHelper';
 
 export default function IndictmentSheetModal({
   member = {},
   penalty = null,
+  forceMembers = [],
   onClose
 }) {
   if (!member && !penalty) return null;
 
+  const matchedMember = useMemo(
+    () => findMatchingForceMember({ member, penalty, forceMembers }),
+    [member, penalty, forceMembers]
+  );
+
   // Resolved Identifiers
-  const accusedName = penalty?.FullName || member?.name || '---';
-  const militaryId = penalty?.MilitaryNumber || member?.military_number || penalty?.JobNumber || member?.financial_number || member?.job_number || member?.national_id || '---';
-  const officerRank = member?.rank || penalty?.EmployeeCategory || member?.type || 'غير محدد';
-  const officerPhoto = member?.photo || localStorage.getItem(`ubari_officer_photo_${member?.id}`) || '';
+  const accusedName = penalty?.FullName || matchedMember?.name || member?.name || '---';
+  const militaryId =
+    penalty?.MilitaryNumber ||
+    matchedMember?.military_number ||
+    penalty?.JobNumber ||
+    matchedMember?.financial_number ||
+    matchedMember?.job_number ||
+    member?.financial_number ||
+    member?.job_number ||
+    matchedMember?.national_id ||
+    member?.national_id ||
+    '---';
+  const officerRank = matchedMember?.rank || matchedMember?.job_title || member?.rank || penalty?.EmployeeCategory || matchedMember?.type || member?.type || 'غير محدد';
+  const resolvedMemberId = matchedMember?.id || member?.id || null;
+
+  const [officerPhoto, setOfficerPhoto] = useState(() =>
+    resolveLocalOfficerPhoto({ member, matchedMember, penalty })
+  );
+  const photoInputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    const local = resolveLocalOfficerPhoto({ member, matchedMember, penalty });
+    setOfficerPhoto(local);
+
+    if (!local && resolvedMemberId) {
+      fetchRemoteOfficerPhoto(resolvedMemberId).then((remote) => {
+        if (active && remote) {
+          setOfficerPhoto(remote);
+        }
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [member, matchedMember, penalty, resolvedMemberId]);
+
+  const handlePhotoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      if (dataUrl) {
+        setOfficerPhoto(dataUrl);
+        if (resolvedMemberId) {
+          await saveOfficerPhotoEverywhere({ memberId: resolvedMemberId, photoDataUrl: dataUrl });
+        }
+      }
+    } catch (_) { }
+  };
 
   // Form Fields State
   const [incidentDate, setIncidentDate] = useState(
@@ -64,7 +124,11 @@ export default function IndictmentSheetModal({
   // Dedicated Print Trigger
   const handlePrint = () => {
     printIndictmentSheet({
-      member,
+      member: {
+        ...(matchedMember || member || {}),
+        rank: officerRank,
+        photo: officerPhoto
+      },
       penalty: penalty || {
         FullName: accusedName,
         MilitaryNumber: militaryId,
@@ -391,9 +455,18 @@ export default function IndictmentSheetModal({
                     <table style={{ borderCollapse: 'collapse', border: 'none', marginRight: 'auto', marginLeft: 0, direction: 'ltr' }}>
                       <tbody>
                         <tr>
-                          {/* Photo Box (At outer left edge) */}
+                          {/* Photo Box (Auto-loaded from Force Profile + clickable to upload/sync) */}
                           <td style={{ verticalAlign: 'middle', paddingRight: '12px', border: 'none' }}>
+                            <input
+                              ref={photoInputRef}
+                              type="file"
+                              accept="image/*"
+                              style={{ display: 'none' }}
+                              onChange={handlePhotoFileChange}
+                            />
                             <div
+                              onClick={() => photoInputRef.current?.click()}
+                              title={officerPhoto ? 'تم جلب الصورة تلقائياً من الملف الشخصي — انقر لتغيير الصورة' : 'لا توجد صورة في الملف الشخصي — انقر لإدراج صورة وحفظها'}
                               style={{
                                 width: '76px',
                                 height: '96px',
@@ -401,15 +474,22 @@ export default function IndictmentSheetModal({
                                 borderRadius: '6px',
                                 background: '#fafafa',
                                 display: 'flex',
+                                flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                overflow: 'hidden'
+                                overflow: 'hidden',
+                                cursor: 'pointer',
+                                position: 'relative'
                               }}
                             >
                               {officerPhoto ? (
                                 <img src={officerPhoto} alt={accusedName} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                               ) : (
-                                <span style={{ color: '#94a3b8', fontSize: '13.5px', fontWeight: 800 }}>صورة</span>
+                                <>
+                                  <Camera size={18} color="#d97706" style={{ marginBottom: '4px' }} />
+                                  <span style={{ color: '#64748b', fontSize: '12px', fontWeight: 800 }}>صورة</span>
+                                  <span style={{ color: '#94a3b8', fontSize: '9.5px', fontWeight: 700, marginTop: '2px' }}>اضغط للإرفاق</span>
+                                </>
                               )}
                             </div>
                           </td>
