@@ -2552,6 +2552,27 @@ export default function App() {
             </div>
 
             <div className="topbar-left">
+              {/* Officer Profile Tab & Photo */}
+              <button
+                type="button"
+                className="topbar-profile-btn"
+                onClick={handleOpenProfileModal}
+                title="الملف الشخصي وإعدادات الحساب - انقر لتعديل بياناتك ورفع صورتك"
+              >
+                <div className="topbar-avatar-circle" style={{ width: '40px', height: '40px', fontSize: '17px' }}>
+                  {user.avatar ? (
+                    <img src={user.avatar} alt="صورة المستخدم" className="topbar-avatar-img" />
+                  ) : (
+                    <span>{user.full_name ? user.full_name.charAt(0) : 'م'}</span>
+                  )}
+                </div>
+                <div className="topbar-profile-info">
+                  <span className="topbar-profile-name" style={{ fontSize: '14px' }}>{user.full_name || 'سيادة اللواء / موسى سعد محمد البدين'}</span>
+                  <span className="topbar-profile-sub" style={{ fontSize: '11.5px', whiteSpace: 'nowrap' }}>الملف الشخصي والإعدادات</span>
+                </div>
+                <Settings size={16} style={{ color: '#64748b', flexShrink: 0 }} />
+              </button>
+
               {/* Crisp Single-Line Calendar & Live Clock */}
               <div className="topbar-calendar-pill" title="التاريخ والوقت الحالي">
                 <Calendar size={15} color="#1e3a8a" />
