@@ -2525,9 +2525,9 @@ export default function App() {
 
         {/* Main View Area */}
         <main className="dashboard-main">
-          {/* Enhanced Top Navigation Bar */}
+          {/* Clean Streamlined Top Navigation Bar */}
           <header className="dashboard-topbar">
-            <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div className="topbar-right">
               <button
                 className="mobile-menu-btn"
                 onClick={() => setIsMobileMenuOpen(true)}
@@ -2542,92 +2542,49 @@ export default function App() {
                 const IconComp = currentSec.icon;
                 return (
                   <div className="topbar-breadcrumb-box">
-                    <div className="topbar-breadcrumb-icon" style={{ width: '36px', height: '36px', borderRadius: '10px' }}>
-                      <IconComp size={20} />
+                    <div className="topbar-breadcrumb-icon">
+                      <IconComp size={19} />
                     </div>
-                    <span className="topbar-breadcrumb-title" style={{ fontSize: '16px', fontWeight: 800 }}>{currentSec.name}</span>
-                    <span className="topbar-breadcrumb-badge" style={{ fontSize: '13px', fontWeight: 700 }}>مديرية أمن أوباري</span>
+                    <span className="topbar-breadcrumb-title">{currentSec.name}</span>
                   </div>
                 );
               })()}
-
-              {/* Quick Command Palette Button */}
-              <button
-                type="button"
-                className="topbar-cmd-btn"
-                onClick={() => setIsCommandPaletteOpen(true)}
-                title="انقر أو اضغط Ctrl + K للبحث السريع والانتقال الفوري"
-                style={{ fontSize: '14px', padding: '9px 16px' }}
-              >
-                <Search size={16} />
-                <span>بحث سريع أو انتقال...</span>
-                <kbd style={{ fontSize: '12px' }}>Ctrl + K</kbd>
-              </button>
             </div>
 
-            <div className="topbar-left" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              {/* Officer Profile Quick Button */}
-              <button
-                type="button"
-                className="topbar-profile-btn"
-                onClick={handleOpenProfileModal}
-                title="الملف الشخصي وإعدادات الحساب - انقر لتعديل بياناتك ورفع صورتك"
-                style={{ padding: '6px 14px' }}
-              >
-                <div className="topbar-avatar-circle" style={{ width: '42px', height: '42px', fontSize: '18px' }}>
-                  {user.avatar ? (
-                    <img src={user.avatar} alt="صورة المستخدم" className="topbar-avatar-img" />
-                  ) : (
-                    <span>{user.full_name ? user.full_name.charAt(0) : 'م'}</span>
-                  )}
-                </div>
-                <div className="topbar-profile-info">
-                  <span className="topbar-profile-name" style={{ fontSize: '15px', fontWeight: 800 }}>{user.full_name || 'سيادة اللواء / موسى سعد محمد البدين'}</span>
-                  <span className="topbar-profile-sub" style={{ fontSize: '12.5px' }}>الملف الشخصي والإعدادات</span>
-                </div>
-                <Settings size={18} style={{ color: '#64748b', marginRight: '6px' }} />
-              </button>
+            <div className="topbar-left">
+              {/* Crisp Single-Line Calendar & Live Clock */}
+              <div className="topbar-calendar-pill" title="التاريخ والوقت الحالي">
+                <Calendar size={15} color="#1e3a8a" />
+                <span>
+                  {new Date().toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                </span>
+                <span className="topbar-calendar-sep">•</span>
+                <span className="topbar-calendar-time">{currentTime}</span>
+              </div>
 
-              <span className="topbar-date-text" style={{ fontSize: '14px', color: '#475569', fontWeight: 700 }}>
-                {currentTime} | {new Date().toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-              </span>
-
-              {/* Director-Only System Monitoring & Live Notifications */}
+              {/* Director-Only System Monitoring Notifications Bell */}
               <DirectorNotificationsBell
                 user={user}
                 onOpenMonitoring={() => setActiveSection('monitoring')}
                 onNavigateSection={(secId) => setActiveSection(secId)}
               />
 
-              {/* Sovereign Quick Access: Employee Self-Service Inquiry Portal */}
+              {/* Quick Access: Employee Self-Service Inquiry Portal */}
               <button
                 type="button"
+                className="topbar-inquiry-btn"
                 onClick={() => {
                   fetchForceFromServer(true);
                   setShowInquiryModal(true);
                 }}
                 title="بوابة استعلام وتحديث بيانات الموظفين والمنتسبين"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '7px 14px',
-                  background: 'linear-gradient(135deg, #1e3a8a 0%, #0a192f 100%)',
-                  color: '#d4af37',
-                  border: '1.5px solid #d4af37',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 8px rgba(10, 25, 47, 0.15)'
-                }}
               >
                 <Search size={15} />
                 <span>استعلام المنتسبين</span>
               </button>
 
-              <button onClick={handleLogout} className="logout-btn" title="تسجيل الخروج" style={{ fontSize: '14.5px', padding: '8px 16px' }}>
-                <LogOut size={18} />
+              <button onClick={handleLogout} className="logout-btn" title="تسجيل الخروج">
+                <LogOut size={17} />
                 <span>خروج</span>
               </button>
             </div>

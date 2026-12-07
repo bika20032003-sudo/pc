@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Bell,
-  Activity,
   ShieldAlert,
   AlertTriangle,
   Info,
@@ -118,49 +117,20 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
   };
 
   return (
-    <div ref={dropdownRef} className="director-bell-wrap" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-      {/* Direct Monitoring Button (Director Exclusive) */}
-      <button
-        type="button"
-        className="director-monitoring-pill"
-        onClick={() => {
-          setOpen(false);
-          onOpenMonitoring?.();
-        }}
-        title="مركز مراقبة المنظومة المباشر (خاص بمدير الأمن فقط)"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          padding: '7px 12px',
-          background: 'linear-gradient(135deg, #b45309 0%, #92400e 100%)',
-          color: '#fef3c7',
-          border: '1.5px solid #d4af37',
-          borderRadius: '8px',
-          fontSize: '13px',
-          fontWeight: 800,
-          cursor: 'pointer',
-          whiteSpace: 'nowrap',
-          boxShadow: '0 2px 8px rgba(146, 64, 14, 0.22)'
-        }}
-      >
-        <Activity size={15} />
-        <span className="director-monitoring-label">المراقبة</span>
-      </button>
-
+    <div ref={dropdownRef} className="director-bell-wrap" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       {/* Notification Bell */}
       <button
         type="button"
         onClick={handleToggle}
         aria-label="إشعارات مراقبة المنظومة لمدير الأمن"
-        title="إشعارات المراقبة والتنبيهات الأمنية (مدير الأمن فقط)"
+        title="إشعارات المراقبة ومركز المتابعة (مدير الأمن فقط)"
         style={{
           position: 'relative',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          width: '39px',
-          height: '39px',
+          width: '38px',
+          height: '38px',
           borderRadius: '10px',
           background: open ? '#0a192f' : '#ffffff',
           color: open ? '#d4af37' : '#0a192f',
