@@ -50,6 +50,7 @@ import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { getCurrentActorName } from '../utils/clientAudit';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
 import LetterBodyRenderer from './LetterBodyRenderer';
+import OfficialLetterHeader from './OfficialLetterHeader';
 
 // Sample pre-seeded employees matching reference image 4 + directorate officers
 const SAMPLE_EMPLOYEES = [
@@ -2058,75 +2059,19 @@ function OfficialTemplateA4Sheet({ doc, qrUrl, fallbackActor = 'غير محدد'
 
   return (
     <div className="official-a4-letter-sheet" id="official-template-to-print" style={{ width: '100%', maxWidth: '190mm', minHeight: '273mm', padding: '6mm 10mm', boxSizing: 'border-box', background: '#ffffff', color: '#000000', display: 'flex', flexDirection: 'column', direction: 'rtl', margin: '0 auto', fontFamily: "'Cairo', sans-serif" }}>
-      {/* الشريط الوطني الليبي المعتمد (4 ألوان) */}
-      <div style={{ height: '5px', width: '100%', display: 'flex', borderRadius: '2px', overflow: 'hidden', marginBottom: '14px', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
-        <div style={{ flex: 1, background: '#e11d48' }}></div>
-        <div style={{ flex: 2, background: '#000000' }}></div>
-        <div style={{ flex: 1, background: '#16a34a' }}></div>
-      </div>
-
-      {/* Top Header Block matching Directorate Standard */}
-      <header className="a4-letter-header" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: '14px', boxSizing: 'border-box' }}>
-        <div className="header-lang-right" style={{ flex: 1, textAlign: 'right' }}>
-          <h2 className="title-moi-ar" style={{ fontSize: '19px', fontWeight: 800, margin: 0, letterSpacing: 0, lineHeight: 1.3 }}>{cleanArHeader(doc.header_moi_ar, 'وزارة الداخلية')}</h2>
-          <h3 className="title-dir-ar" style={{ fontSize: '15.5px', fontWeight: 700, margin: '3px 0 0 0', letterSpacing: 0, lineHeight: 1.3 }}>{cleanArHeader(doc.header_dir_ar, 'مديرية أمن أوباري')}</h3>
-        </div>
-
-        {doc.show_header_emblem !== false && (
-          <div className="header-emblem-center" style={{ width: '88px', textAlign: 'center', flexShrink: 0, margin: '0 10px' }}>
-            <img src={MOI_LOGO_BASE64} alt="شعار مديرية أمن أوباري" className="emblem-img" style={{ width: '76px', height: '76px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
-          </div>
-        )}
-
-        <div className="header-lang-left" style={{ flex: 1, textAlign: 'left', direction: 'ltr', fontFamily: 'Arial, sans-serif' }}>
-          <h2 className="title-moi-en" style={{ fontSize: '14px', fontWeight: 800, margin: 0, lineHeight: 1.25 }}>{doc.header_moi_en || 'Ministry of Interior'}</h2>
-          <h3 className="title-dir-en" style={{ fontSize: '12px', fontWeight: 700, margin: '2px 0 0 0', lineHeight: 1.25 }}>{doc.header_dir_en || 'Ubari Security Directorate'}</h3>
-        </div>
-      </header>
-
-      {/* Metadata Table (Right) and QR Code (Left) */}
-      <div className="a4-metadata-qr-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: '14px', boxSizing: 'border-box' }}>
-        {/* Table on the right (1st child in RTL): الترتيب: الإشاري -> القيد -> التاريخ -> الكود */}
-        <div className="official-meta-table-box" style={{ border: '1px solid #94a3b8', borderRadius: '6px', background: '#f8fafc', overflow: 'hidden', minWidth: '320px', flex: '0 0 auto' }}>
-          <div className="meta-row" style={{ display: 'flex', flexDirection: 'row', borderBottom: '1px solid #cbd5e1' }}>
-            <div className="meta-cell ref-cell" style={{ flex: 1, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '5px 12px', fontSize: '13px', borderLeft: '1px solid #cbd5e1' }}>
-              <span className="meta-lbl">الإشاري:</span>
-              <span className="meta-val" dir="ltr" style={{ unicodeBidi: 'plaintext' }}>{doc.reference || '14/2026'}</span>
-            </div>
-            <div className="meta-cell record-cell" style={{ flex: 1, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '5px 12px', fontSize: '13px' }}>
-              <span className="meta-lbl">القيـــــد:</span>
-              <span className="meta-val" style={{ unicodeBidi: 'plaintext' }}>{doc.record_number || '14'}</span>
-            </div>
-          </div>
-          <div className="meta-row" style={{ display: 'flex', flexDirection: 'row' }}>
-            <div className="meta-cell date-cell" style={{ flex: 1, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '5px 12px', fontSize: '13px', borderLeft: '1px solid #cbd5e1' }}>
-              <span className="meta-lbl">الموافق:</span>
-              <span className="meta-val" dir="ltr" style={{ unicodeBidi: 'plaintext' }}>{doc.date}</span>
-            </div>
-            <div className="meta-cell code-cell" style={{ flex: 1, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '5px 12px', fontSize: '13px' }}>
-              <span className="meta-lbl" dir="ltr">Code No:</span>
-              <span className="meta-val" dir="ltr" style={{ unicodeBidi: 'plaintext' }}>{doc.code_no || '2026-T01'}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* QR Code on the left (2nd child in RTL) */}
-        {doc.show_qr !== false && (
-          <div className="qr-code-box" style={{ width: '90px', height: '90px', border: '1px solid #cbd5e1', borderRadius: '4px', background: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            {qrUrl ? (
-              <img src={qrUrl} alt="رمز التحقق الأمني QR" className="qr-img" style={{ width: '86px', height: '86px', display: 'block' }} />
-            ) : (
-              <div className="qr-placeholder" />
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Framed Subject Box */}
-      <div className="a4-subject-bordered-box" style={{ border: '1.5px solid #d4af37', borderRadius: '6px', padding: '7px 16px', background: '#fffdfa', marginBottom: '12px', display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '10px' }}>
-        <span className="subject-title-lbl" style={{ fontSize: '15px', fontWeight: 800, whiteSpace: 'nowrap' }}>بخصوص /</span>
-        <span className="subject-title-content" style={{ fontSize: '15px', fontWeight: 700, flex: 1 }}>{doc.subject}</span>
-      </div>
+      <OfficialLetterHeader
+        headerMoiAr={cleanArHeader(doc.header_moi_ar, 'وزارة الداخلية')}
+        headerMoiEn={doc.header_moi_en || 'Ministry of Interior'}
+        headerDirAr={cleanArHeader(doc.header_dir_ar, 'مديرية أمن أوباري')}
+        headerDirEn={doc.header_dir_en || 'Ubari security Directorate'}
+        subject={doc.subject}
+        reference={doc.reference || '14/2026'}
+        recordNumber={doc.record_number || '14'}
+        date={doc.date}
+        qrUrl={qrUrl}
+        showEmblem={doc.show_header_emblem !== false}
+        showQr={doc.show_qr !== false}
+      />
 
       {/* Recipient Headline */}
       <div className="a4-recipient-headline">
