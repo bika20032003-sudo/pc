@@ -137,8 +137,39 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
   // 1. Form Inputs State (Matching Photo 1, 2, 3, 4)
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [selectedEmployee, setSelectedEmployee] = useState(null);
+const getDisplaySubject = (item) => {
+  const subj = item?.subject && String(item.subject).trim();
+  if (subj) return subj;
+  const tplName = item?.template_name && String(item.template_name).trim();
+  if (tplName && tplName !== 'نموذج إداري رسمي') return tplName;
+  return 'بدون موضوع';
+};
+
+const mapMailRecordToTemplateDoc = (m) => ({
+  id: m.id,
+  code_no: m.code_no || '2026-T01',
+  record_number: m.record_number || '1',
+  reference: m.reference || `${m.record_number || 1}/2026`,
+  template_type_id: m.template_type || 'free_letter',
+  template_name: m.notes || m.subject || 'نموذج إداري رسمي',
+  employee_name: m.recipient || '',
+  employee_role: m.recipient_title || '',
+  employee_job_no: m.reply_to_reference || '-',
+  employee_dept: 'مديرية أمن أوباري',
+  date: m.date || new Date().toLocaleDateString('ar-LY'),
+  subject: m.subject || '',
+  recipient: m.recipient_title || m.recipient || '',
+  body_text: m.letter_body || '',
+  signer_name: m.signer_name || 'لواء / موسى سعد محمد البدين',
+  signer_title: m.signer_title || 'مدير مديرية أمن أوباري',
+  editor: m.editor_employee || 'عبدالصمد',
+  printer: m.print_employee || 'عبدالصمد',
+  created_at: m.created_at
+});
+
   const [selectedTemplateType, setSelectedTemplateType] = useState('free_letter'); // 'مراسلة حرة (مستند فارغ ومحرر نصوص)'
   const [referenceNumber, setReferenceNumber] = useState('14'); // Value shown in image 1 or 15/2026 in image 2
+  const [letterSubjectInput, setLetterSubjectInput] = useState('');
 
   // Autocomplete UI dropdown state (Photo 4)
   const [showEmployeeSuggestions, setShowEmployeeSuggestions] = useState(false);
@@ -189,6 +220,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
   });
 
   const [archiveSearch, setArchiveSearch] = useState('');
+  const [subjectFilterQuery, setSubjectFilterQuery] = useState('');
 
   // جلب النماذج والمكاتبات الرسمية المحفوظة في قاعدة بيانات SQLite
   useEffect(() => {
@@ -199,26 +231,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
         if (!res.ok) return;
         const data = await res.json();
         if (isMounted && data.success && Array.isArray(data.mail)) {
-          const mapped = data.mail.map(m => ({
-            id: m.id,
-            code_no: m.code_no,
-            record_number: m.record_number,
-            reference: m.reference,
-            template_type_id: m.template_type || 'free_letter',
-            template_name: m.notes || m.subject,
-            employee_name: m.recipient,
-            employee_role: m.recipient_title,
-            employee_job_no: m.reply_to_reference || '-',
-            date: m.date,
-            subject: m.subject,
-            recipient: m.recipient_title || m.recipient,
-            body_text: m.letter_body,
-            signer_name: m.signer_name || 'لواء / موسى سعد محمد البدين',
-            signer_title: m.signer_title || 'مدير مديرية أمن أوباري',
-            editor: m.editor_employee || 'عبدالصمد',
-            printer: m.print_employee || 'عبدالصمد',
-            created_at: m.created_at
-          }));
+          const mapped = data.mail.map(mapMailRecordToTemplateDoc);
           setSavedTemplates(mapped);
           localStorage.setItem('ubari_generated_templates', JSON.stringify(mapped));
         }
@@ -391,7 +404,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
   const [isArchiveRefreshing, setIsArchiveRefreshing] = useState(false);
 
   // بناء كائن المستند الرسمي للنموذج الإداري
-  const buildTemplateDocumentObject = (typeId, empName, empObj, refNum) => {
+  const buildTemplateDocumentObject = (typeId, empName, empObj, refNum, customSubject = '') => {
     const tplInfo = TEMPLATE_TYPES.find(t => t.id === typeId) || TEMPLATE_TYPES[0];
     const content = generateTemplateContent(typeId, empObj, refNum);
     const codeNo = getNextReportCode(savedTemplates);
@@ -402,6 +415,9 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
     const refFormatted = cleanRef
       ? (cleanRef.includes('/') ? cleanRef : `${cleanRef}/2026`)
       : `${recordNum}/2026`;
+    const resolvedSubject = customSubject && String(customSubject).trim()
+      ? String(customSubject).trim()
+      : content.subject;
 
     return {
       id: Date.now(),
@@ -426,7 +442,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
       show_qr: true,
 
       // Subject & Pre-text
-      subject: content.subject,
+      subject: resolvedSubject,
 
       // Recipient & Greetings (الرسالة القديمة المعتمدة)
       recipient: content.recipient,
@@ -480,7 +496,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
       return;
     }
 
-    let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber);
+    let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
 
     // حفظ حقيقي في خادم وقاعدة بيانات SQLite المركزية
     try {
@@ -544,7 +560,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
       return;
     }
 
-    let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber);
+    let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
 
     try {
       const res = await apiFetch('/api/mail', {
@@ -597,6 +613,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
     setEmployeeSearch('');
     setSelectedEmployee(null);
     setReferenceNumber('');
+    setLetterSubjectInput('');
     setSelectedTemplateType('job_conduct');
     setNotificationMsg('تم تفريغ حقول النموذج بنجاح');
     setTimeout(() => setNotificationMsg(''), 3000);
@@ -640,6 +657,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
             <tr style="background: #1e3a8a; color: #ffffff;">
               <th style="padding: 8px; border: 1px solid #1e3a8a; text-align: center;">الكود</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a;">نوع النموذج</th>
+              <th style="padding: 8px; border: 1px solid #1e3a8a;">موضوع الرسالة</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a;">اسم المعني / الموظف</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a; text-align: center;">الرقم الإشاري</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a; text-align: center;">التاريخ</th>
@@ -651,7 +669,8 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
               <tr style="background: ${idx % 2 === 0 ? '#f8fafc' : '#ffffff'};">
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700; color: #1e3a8a;">${item.code_no || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 800; color: #0a192f;">${item.template_name}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #1e3a8a;">${item.employee_name}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #0f172a;">${getDisplaySubject(item)}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #1e3a8a;">${item.employee_name || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.reference || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.date || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.editor || 'عبدالصمد'}</td>
@@ -670,10 +689,11 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
       alert('لا توجد نماذج في السجل لتصديرها');
       return;
     }
-    const headers = ['الكود', 'نوع النموذج', 'اسم المعني / الموظف', 'الرقم الإشاري', 'التاريخ', 'المحرر'];
+    const headers = ['الكود', 'نوع النموذج', 'موضوع الرسالة', 'اسم المعني / الموظف', 'الرقم الإشاري', 'التاريخ', 'المحرر'];
     const rows = filteredArchive.map(item => [
       `"${item.code_no || ''}"`,
       `"${item.template_name || ''}"`,
+      `"${getDisplaySubject(item).replace(/"/g, '""')}"`,
       `"${item.employee_name || ''}"`,
       `"${item.reference || ''}"`,
       `"${item.date || ''}"`,
@@ -699,25 +719,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
       if (data.success && Array.isArray(data.mail)) {
         const letters = data.mail.filter(m => m.type === 'official_letter' || m.template_type);
         if (letters.length > 0) {
-          const mapped = letters.map(m => ({
-            id: m.id,
-            code_no: m.code_no || '2026-T01',
-            record_number: m.record_number || '1',
-            reference: m.reference || `${m.record_number || 1}/2026`,
-            template_type_id: m.template_type || 'job_conduct',
-            template_name: m.notes || 'نموذج إداري رسمي',
-            employee_name: m.recipient || 'عضو شرطة',
-            employee_role: m.recipient_title || 'موظف',
-            employee_job_no: m.reply_to_reference || '---',
-            employee_dept: 'مديرية أمن أوباري',
-            date: m.date || new Date().toLocaleDateString('ar-LY'),
-            body_text: m.letter_body || '',
-            signer_name: m.signer_name || 'لواء / موسى سعد محمد البدين',
-            signer_title: m.signer_title || 'مدير مديرية أمن أوباري',
-            editor: m.editor_employee || 'عبدالصمد',
-            printer: m.print_employee || 'عبدالصمد',
-            created_at: m.created_at
-          }));
+          const mapped = letters.map(mapMailRecordToTemplateDoc);
           setSavedTemplates(mapped);
           localStorage.setItem('ubari_generated_templates', JSON.stringify(mapped));
         }
@@ -860,17 +862,31 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 
-  // Filtered archive list
+  // Filtered archive list (يدعم البحث العام والبحث المخصص حسب موضوع الرسالة)
   const filteredArchive = useMemo(() => {
-    if (!archiveSearch.trim()) return savedTemplates;
-    const term = normalizeArabicText(archiveSearch);
-    return savedTemplates.filter(doc =>
-      normalizeArabicText(doc.employee_name).includes(term) ||
-      normalizeArabicText(doc.template_name).includes(term) ||
-      (doc.reference && doc.reference.includes(term)) ||
-      (doc.code_no && doc.code_no.toLowerCase().includes(term.toLowerCase()))
-    );
-  }, [savedTemplates, archiveSearch]);
+    const generalTerm = normalizeArabicText(archiveSearch);
+    const subjectTerm = normalizeArabicText(subjectFilterQuery);
+
+    return savedTemplates.filter((doc) => {
+      const displaySubject = getDisplaySubject(doc);
+
+      if (subjectTerm) {
+        const normSubj = normalizeArabicText(displaySubject);
+        if (!normSubj.includes(subjectTerm)) return false;
+      }
+
+      if (!generalTerm) return true;
+      return (
+        normalizeArabicText(displaySubject).includes(generalTerm) ||
+        normalizeArabicText(doc.employee_name).includes(generalTerm) ||
+        normalizeArabicText(doc.template_name).includes(generalTerm) ||
+        normalizeArabicText(doc.recipient).includes(generalTerm) ||
+        normalizeArabicText(doc.body_text).includes(generalTerm) ||
+        (doc.reference && normalizeArabicText(doc.reference).includes(generalTerm)) ||
+        (doc.code_no && doc.code_no.toLowerCase().includes(archiveSearch.trim().toLowerCase()))
+      );
+    });
+  }, [savedTemplates, archiveSearch, subjectFilterQuery]);
 
   return (
     <div className="templates-section-wrapper">
@@ -959,6 +975,23 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
                 placeholder="الرقم الإشاري (مثال: 15/2026)"
                 value={referenceNumber}
                 onChange={(e) => setReferenceNumber(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Input 4: Subject of Letter */}
+          <div className="template-field-wrap">
+            <label className="template-field-label">
+              <FileText size={14} color="#1e3a8a" />
+              <span>موضوع الرسالة (اختياري):</span>
+            </label>
+            <div className="field-input-box">
+              <input
+                type="text"
+                className="template-text-input"
+                placeholder="مثال: بشأن تكليف دورية / متابعة إجراء..."
+                value={letterSubjectInput}
+                onChange={(e) => setLetterSubjectInput(e.target.value)}
               />
             </div>
           </div>
@@ -1072,7 +1105,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
             <input
               type="text"
               className="mail-search-input"
-              placeholder="ابحث بالاسم، نوع النموذج، الكود، أو الرقم الإشاري..."
+              placeholder="ابحث بموضوع الرسالة، الاسم، نوع النموذج، الكود، أو الرقم الإشاري..."
               value={archiveSearch}
               onChange={(e) => setArchiveSearch(e.target.value)}
             />
@@ -1088,7 +1121,29 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
             )}
           </div>
 
-          <div className="search-filters-group">
+          <div className="search-filters-group" style={{ flexWrap: 'wrap' }}>
+            <div className="search-input-wrapper" style={{ minWidth: '220px', flex: '0 1 260px' }}>
+              <FileText size={15} className="search-icon" />
+              <input
+                type="text"
+                className="mail-search-input"
+                placeholder="بحث حسب الموضوع..."
+                value={subjectFilterQuery}
+                onChange={(e) => setSubjectFilterQuery(e.target.value)}
+                aria-label="بحث حسب موضوع الرسالة"
+              />
+              {subjectFilterQuery && (
+                <button
+                  type="button"
+                  className="btn-clear-search"
+                  onClick={() => setSubjectFilterQuery('')}
+                  title="مسح بحث الموضوع"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
             <div className="search-results-counter">
               <span>السجلات: <strong>{filteredArchive.length}</strong></span>
             </div>
@@ -1101,6 +1156,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
               <tr>
                 <th>الكود</th>
                 <th>نوع النموذج</th>
+                <th>موضوع الرسالة</th>
                 <th>اسم المعني / الموظف</th>
                 <th>الرقم الإشاري</th>
                 <th>التاريخ</th>
@@ -1115,11 +1171,14 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
                     <td>
                       <span className="code-pill-blue">{item.code_no}</span>
                     </td>
-                    <td style={{ fontWeight: 800, color: '#0a192f' }}>
+                    <td style={{ fontWeight: 700, color: '#334155', fontSize: '12.5px' }}>
                       {item.template_name}
                     </td>
+                    <td style={{ fontWeight: 800, color: '#0a192f', minWidth: '210px', maxWidth: '300px', lineHeight: 1.5 }}>
+                      {getDisplaySubject(item)}
+                    </td>
                     <td style={{ fontWeight: 700, color: '#1e3a8a' }}>
-                      {item.employee_name}
+                      {item.employee_name || '—'}
                     </td>
                     <td>
                       <span className="ref-pill-slate">{item.reference || '—'}</span>
@@ -1153,7 +1212,7 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
                         <button
                           type="button"
                           className="btn-action-delete"
-                          onClick={() => handleDeleteTemplate(item.id, item.employee_name)}
+                          onClick={() => handleDeleteTemplate(item.id, item.employee_name || getDisplaySubject(item))}
                           title="حذف المستند من السجل"
                         >
                           <Trash2 size={13} />
@@ -1164,8 +1223,8 @@ export default function TemplatesSection({ user, forceMembers = [] }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
-                    لا توجد نماذج محفوظة حالياً، يمكنك إنشاء نموذج جديد من النموذج أعلاه.
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                    لا توجد نماذج أو مواضيع مطابقة لبحثك حالياً.
                   </td>
                 </tr>
               )}

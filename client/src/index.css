@@ -5183,10 +5183,10 @@ body {
   margin: 0;
 }
 
-/* The 3 Inputs Horizontal Row (Matching Photo 1 & 2) */
+/* Inputs Horizontal Row (Auto-fit 3 or 4 fields cleanly) */
 .templates-inputs-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
   align-items: center;
   margin-bottom: 20px;
