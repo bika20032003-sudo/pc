@@ -656,8 +656,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
           <thead>
             <tr style="background: #1e3a8a; color: #ffffff;">
               <th style="padding: 8px; border: 1px solid #1e3a8a; text-align: center;">الكود</th>
-              <th style="padding: 8px; border: 1px solid #1e3a8a;">نوع النموذج</th>
-              <th style="padding: 8px; border: 1px solid #1e3a8a;">موضوع الرسالة</th>
+              <th style="padding: 8px; border: 1px solid #1e3a8a;">نوع النموذج / عنوان الرسالة</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a;">اسم المعني / الموظف</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a; text-align: center;">الرقم الإشاري</th>
               <th style="padding: 8px; border: 1px solid #1e3a8a; text-align: center;">التاريخ</th>
@@ -665,17 +664,23 @@ const mapMailRecordToTemplateDoc = (m) => ({
             </tr>
           </thead>
           <tbody>
-            ${filteredArchive.map((item, idx) => `
+            ${filteredArchive.map((item, idx) => {
+              const subj = getDisplaySubject(item);
+              const showTpl = item.template_name && subj !== item.template_name;
+              return `
               <tr style="background: ${idx % 2 === 0 ? '#f8fafc' : '#ffffff'};">
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700; color: #1e3a8a;">${item.code_no || '—'}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 800; color: #0a192f;">${item.template_name}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #0f172a;">${getDisplaySubject(item)}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; color: #0a192f;">
+                  <div style="font-weight: 800;">${subj}</div>
+                  ${showTpl ? `<div style="font-size: 11px; color: #475569; margin-top: 2px;">${item.template_name}</div>` : ''}
+                </td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #1e3a8a;">${item.employee_name || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.reference || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.date || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.editor || 'عبدالصمد'}</td>
               </tr>
-            `).join('')}
+            `;
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -689,16 +694,21 @@ const mapMailRecordToTemplateDoc = (m) => ({
       alert('لا توجد نماذج في السجل لتصديرها');
       return;
     }
-    const headers = ['الكود', 'نوع النموذج', 'موضوع الرسالة', 'اسم المعني / الموظف', 'الرقم الإشاري', 'التاريخ', 'المحرر'];
-    const rows = filteredArchive.map(item => [
-      `"${item.code_no || ''}"`,
-      `"${item.template_name || ''}"`,
-      `"${getDisplaySubject(item).replace(/"/g, '""')}"`,
-      `"${item.employee_name || ''}"`,
-      `"${item.reference || ''}"`,
-      `"${item.date || ''}"`,
-      `"${item.editor || 'عبدالصمد'}"`
-    ]);
+    const headers = ['الكود', 'نوع النموذج / عنوان الرسالة', 'اسم المعني / الموظف', 'الرقم الإشاري', 'التاريخ', 'المحرر'];
+    const rows = filteredArchive.map(item => {
+      const subj = getDisplaySubject(item);
+      const combined = item.template_name && subj !== item.template_name
+        ? `${subj} (${item.template_name})`
+        : subj;
+      return [
+        `"${item.code_no || ''}"`,
+        `"${combined.replace(/"/g, '""')}"`,
+        `"${item.employee_name || ''}"`,
+        `"${item.reference || ''}"`,
+        `"${item.date || ''}"`,
+        `"${item.editor || 'عبدالصمد'}"`
+      ];
+    });
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1155,8 +1165,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
             <thead>
               <tr>
                 <th>الكود</th>
-                <th>نوع النموذج</th>
-                <th>موضوع الرسالة</th>
+                <th>نوع النموذج / عنوان الرسالة</th>
                 <th>اسم المعني / الموظف</th>
                 <th>الرقم الإشاري</th>
                 <th>التاريخ</th>
@@ -1166,65 +1175,73 @@ const mapMailRecordToTemplateDoc = (m) => ({
             </thead>
             <tbody>
               {filteredArchive.length > 0 ? (
-                filteredArchive.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <span className="code-pill-blue">{item.code_no}</span>
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#334155', fontSize: '12.5px' }}>
-                      {item.template_name}
-                    </td>
-                    <td style={{ fontWeight: 800, color: '#0a192f', minWidth: '210px', maxWidth: '300px', lineHeight: 1.5 }}>
-                      {getDisplaySubject(item)}
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#1e3a8a' }}>
-                      {item.employee_name || '—'}
-                    </td>
-                    <td>
-                      <span className="ref-pill-slate">{item.reference || '—'}</span>
-                    </td>
-                    <td>{item.date}</td>
-                    <td>{item.editor || 'عبدالصمد'}</td>
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div className="table-actions-group">
-                        <button
-                          type="button"
-                          className="btn-action-preview"
-                          onClick={() => {
-                            setActiveDocument(item);
-                            setEditorViewMode('split');
-                            setShowDocModal(true);
-                          }}
-                          title="معاينة وتحرير في الشاشة المزدوجة"
-                        >
-                          <Eye size={13} />
-                          <span>معاينة</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-action-print"
-                          onClick={() => handleDirectPrintFromArchive(item)}
-                          title="طباعة الوثيقة A4 فوراً"
-                        >
-                          <Printer size={13} />
-                          <span>طباعة</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-action-delete"
-                          onClick={() => handleDeleteTemplate(item.id, item.employee_name || getDisplaySubject(item))}
-                          title="حذف المستند من السجل"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                filteredArchive.map((item) => {
+                  const displaySubject = getDisplaySubject(item);
+                  const showTemplateSubLabel = item.template_name && displaySubject !== item.template_name;
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <span className="code-pill-blue">{item.code_no}</span>
+                      </td>
+                      <td style={{ minWidth: '230px', maxWidth: '340px', lineHeight: 1.5 }}>
+                        <div style={{ fontWeight: 800, color: '#0a192f', fontSize: '13px' }}>
+                          {displaySubject}
+                        </div>
+                        {showTemplateSubLabel && (
+                          <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: 700, marginTop: '3px' }}>
+                            {item.template_name}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ fontWeight: 700, color: '#1e3a8a' }}>
+                        {item.employee_name || '—'}
+                      </td>
+                      <td>
+                        <span className="ref-pill-slate">{item.reference || '—'}</span>
+                      </td>
+                      <td>{item.date}</td>
+                      <td>{item.editor || 'عبدالصمد'}</td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <div className="table-actions-group">
+                          <button
+                            type="button"
+                            className="btn-action-preview"
+                            onClick={() => {
+                              setActiveDocument(item);
+                              setEditorViewMode('split');
+                              setShowDocModal(true);
+                            }}
+                            title="معاينة وتحرير في الشاشة المزدوجة"
+                          >
+                            <Eye size={13} />
+                            <span>معاينة</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-action-print"
+                            onClick={() => handleDirectPrintFromArchive(item)}
+                            title="طباعة الوثيقة A4 فوراً"
+                          >
+                            <Printer size={13} />
+                            <span>طباعة</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-action-delete"
+                            onClick={() => handleDeleteTemplate(item.id, item.employee_name || displaySubject)}
+                            title="حذف المستند من السجل"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
-                    لا توجد نماذج أو مواضيع مطابقة لبحثك حالياً.
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                    لا توجد نماذج أو عناوين رسائل مطابقة لبحثك حالياً.
                   </td>
                 </tr>
               )}
