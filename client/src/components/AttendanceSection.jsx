@@ -25,6 +25,7 @@ import {
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
+import { apiFetch } from '../utils/apiClient';
 
 // Libyan Police Ranks Hierarchy for ordering
 const getMilitaryRankScore = (rawRank, type) => {
@@ -89,10 +90,13 @@ export default function AttendanceSection({ forceMembers = [], user = {} }) {
 
   // Sync attendance with backend on date change
   useEffect(() => {
-    fetch(`/api/attendance?date=${selectedDate}`)
-      .then(r => r.json())
+    apiFetch(`/api/attendance?date=${selectedDate}`)
+      .then(r => {
+        if (!r.ok || !(r.headers?.get('content-type') || '').includes('application/json')) return null;
+        return r.json();
+      })
       .then(json => {
-        if (json.success && json.records) {
+        if (json?.success && json?.records) {
           setAttendanceMap(prev => ({
             ...prev,
             [selectedDate]: {
@@ -266,9 +270,8 @@ export default function AttendanceSection({ forceMembers = [], user = {} }) {
     } catch {}
 
     // Sync to backend
-    fetch('/api/attendance', {
+    apiFetch('/api/attendance', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         date: selectedDate,
         member_id: memberKey,
@@ -408,9 +411,8 @@ export default function AttendanceSection({ forceMembers = [], user = {} }) {
         localStorage.setItem('ubari_attendance_map', JSON.stringify(updatedMap));
       } catch {}
 
-      fetch('/api/attendance/bulk', {
+      apiFetch('/api/attendance/bulk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           date: selectedDate,
           records: batchToSend

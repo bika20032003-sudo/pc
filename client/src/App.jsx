@@ -1626,12 +1626,8 @@ export default function App() {
     });
 
     try {
-      await fetch('/api/users/profile', {
+      await apiFetch('/api/users/profile', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
         body: JSON.stringify({
           ...profileFormData,
           userId: user.id
