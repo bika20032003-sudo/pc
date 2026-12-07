@@ -910,7 +910,14 @@ export default function ClinicSection({ forceMembers = [], user = {} }) {
                             {s.sheet_number}
                           </td>
                           <td style={{ ...regTdStyle, textAlign: 'center' }}>{s.sheet_date}</td>
-                          <td style={regTdStyle}>{s.unit_name || 'غير محدد'}</td>
+                          <td style={regTdStyle}>
+                            <div>{s.unit_name || 'غير محدد'}</div>
+                            {s.created_by && (
+                              <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px', fontWeight: 700 }}>
+                                بواسطة: {s.created_by}
+                              </div>
+                            )}
+                          </td>
                           <td style={{ ...regTdStyle, textAlign: 'center', fontWeight: 800 }}>
                             {named.length}
                           </td>

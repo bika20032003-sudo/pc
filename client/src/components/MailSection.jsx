@@ -47,6 +47,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { getCurrentActorName } from '../utils/clientAudit';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
 import LetterBodyRenderer from './LetterBodyRenderer';
@@ -177,6 +178,7 @@ const ENTITY_SUGGESTIONS = [
 ];
 
 export default function MailSection({ user, forceMembers = [] }) {
+  const actorName = getCurrentActorName(user);
   // Navigation Tabs: 'outgoing', 'incoming', 'all_logs', 'letter_designer'
   const [activeTab, setActiveTab] = useState('outgoing');
   const [isLoading, setIsLoading] = useState(false);
@@ -272,7 +274,7 @@ export default function MailSection({ user, forceMembers = [] }) {
     subject: '',
     letter_body: 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.',
     delivery_method: 'إلكتروني (منظومة/إيميل)',
-    sender_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
+    sender_employee: actorName,
     status: 'delivered', // تم التسليم (مغلق)
     attachment_name: ''
   });
@@ -286,7 +288,7 @@ export default function MailSection({ user, forceMembers = [] }) {
     time: new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }),
     subject: '',
     receive_method: 'مناولة باليد (مراسل)',
-    receiver_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
+    receiver_employee: actorName,
     status: 'in_progress', // تحت الإجراء
     attachment_name: ''
   });
@@ -337,7 +339,7 @@ export default function MailSection({ user, forceMembers = [] }) {
   // Generate QR code whenever preview letter changes
   useEffect(() => {
     if (previewLetter) {
-      const qrPayload = `وزارة الداخلية - مديرية أمن أوباري\nرمز القيد: ${previewLetter.record_number}\nالكود: ${previewLetter.code_no}\nالإشاري: ${previewLetter.reference}\nالموافق: ${previewLetter.date}\nالموضوع: ${previewLetter.subject}\nالمحرر: ${previewLetter.editor_employee || 'عبدالصمد'}\nتحقق: https://moi.gov.ly/verify?code=${previewLetter.code_no}`;
+      const qrPayload = `وزارة الداخلية - مديرية أمن أوباري\nرمز القيد: ${previewLetter.record_number}\nالكود: ${previewLetter.code_no}\nالإشاري: ${previewLetter.reference}\nالموافق: ${previewLetter.date}\nالموضوع: ${previewLetter.subject}\nالمحرر: ${previewLetter.editor_employee || actorName}\nتحقق: https://moi.gov.ly/verify?code=${previewLetter.code_no}`;
       QRCode.toDataURL(qrPayload, {
         width: 145,
         margin: 1,
@@ -346,7 +348,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         .then(url => setQrCodeDataUrl(url))
         .catch(err => console.error('QR code generation error:', err));
     }
-  }, [previewLetter]);
+  }, [previewLetter, actorName]);
 
   // Save Outgoing Mail Handler (Image 1) - Real SQLite API with offline cache
   const handleSaveOutgoing = async (e) => {
@@ -362,8 +364,8 @@ export default function MailSection({ user, forceMembers = [] }) {
       id: nextId,
       type: 'outgoing',
       recipient_title: outgoingForm.recipient.startsWith('إلى') ? outgoingForm.recipient : `إلى السيد / ${outgoingForm.recipient}`,
-      editor_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
-      print_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
+      editor_employee: outgoingForm.sender_employee || actorName,
+      print_employee: actorName,
       signer_name: 'لواء / موسى سعد محمد البدين',
       signer_title: 'مدير مديرية أمن أوباري',
       greeting_1: 'بعد التحيـــــة والســــلام ،،،',
@@ -419,7 +421,7 @@ export default function MailSection({ user, forceMembers = [] }) {
       subject: '',
       letter_body: 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.',
       delivery_method: 'إلكتروني (منظومة/إيميل)',
-      sender_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
+      sender_employee: actorName,
       status: 'delivered',
       attachment_name: ''
     });
@@ -475,7 +477,7 @@ export default function MailSection({ user, forceMembers = [] }) {
       time: new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }),
       subject: '',
       receive_method: 'مناولة باليد (مراسل)',
-      receiver_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
+      receiver_employee: actorName,
       status: 'in_progress',
       attachment_name: ''
     });
@@ -631,7 +633,7 @@ export default function MailSection({ user, forceMembers = [] }) {
           </tr>
           <tr style="background: #f8fafc;">
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">الموظف المستلم:</td>
-            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900;">${item.receiver_employee || user?.full_name || 'عبدالصمد'}</td>
+            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900;">${item.receiver_employee || actorName}</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">حالة المعاملة:</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900; color: ${item.status === 'replied' ? '#16a34a' : '#d97706'};">
               ${item.status === 'replied' ? 'تم الرد والإجراء' : 'تحت الإجراء والمتابعة'}
@@ -654,7 +656,7 @@ export default function MailSection({ user, forceMembers = [] }) {
           <tr>
             <td style="width: 33%; vertical-align: top;">
               <div style="font-weight: 800; font-size: 12.5px; color: #1e3a8a; margin-bottom: 40px;">مسؤول البريد والمحفوظات</div>
-              <div style="font-weight: 800; font-size: 12px; border-top: 1px dashed #94a3b8; padding-top: 5px;">${item.receiver_employee || 'عبدالصمد'}</div>
+              <div style="font-weight: 800; font-size: 12px; border-top: 1px dashed #94a3b8; padding-top: 5px;">${item.receiver_employee || actorName}</div>
             </td>
             <td style="width: 34%; vertical-align: middle;">
               <div style="width: 70px; height: 70px; border-radius: 50%; border: 2px dashed #1e3a8a; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 7.5px; font-weight: 900; color: #1e3a8a; margin: 0 auto; line-height: 1.25;">
@@ -761,8 +763,8 @@ export default function MailSection({ user, forceMembers = [] }) {
       id: Date.now(),
       type: 'outgoing',
       recipient_title: outgoingForm.recipient.startsWith('إلى') ? outgoingForm.recipient : `إلى السيد / ${outgoingForm.recipient}`,
-      editor_employee: outgoingForm.sender_employee || (user?.full_name?.includes('عبدالصمد') ? 'عبدالصمد' : user?.full_name) || 'عبدالصمد',
-      print_employee: outgoingForm.sender_employee || (user?.full_name?.includes('عبدالصمد') ? 'عبدالصمد' : user?.full_name) || 'عبدالصمد',
+      editor_employee: outgoingForm.sender_employee || actorName,
+      print_employee: actorName,
       signer_name: 'لواء / موسى سعد محمد البدين',
       signer_title: 'مدير مديرية أمن أوباري',
       greeting_1: 'بعد التحيـــــة والســــلام ،،،',
@@ -844,7 +846,7 @@ export default function MailSection({ user, forceMembers = [] }) {
       subject: '',
       letter_body: 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.',
       delivery_method: 'إلكتروني (منظومة/إيميل)',
-      sender_employee: (user && user.full_name) ? (user.full_name.includes('عبدالصمد') ? 'عبدالصمد' : user.full_name) : 'عبدالصمد',
+      sender_employee: actorName,
       status: 'delivered',
       attachment_name: ''
     });
@@ -895,7 +897,7 @@ export default function MailSection({ user, forceMembers = [] }) {
       `"${(item.subject || '').replace(/"/g, '""')}"`,
       `"${item.date || ''}"`,
       `"${item.delivery_method || ''}"`,
-      `"${item.sender_employee || item.editor_employee || 'عبدالصمد'}"`,
+      `"${item.sender_employee || item.editor_employee || actorName}"`,
       `"${item.status === 'delivered' ? 'تم التسليم (مغلق)' : 'قيد الإرسال'}"`
     ]);
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -961,7 +963,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         <div style="display: flex; justify-content: space-between; text-align: center; margin-top: 40px; padding: 0 50px;">
           <div>
             <div style="font-weight: 800; font-size: 13px;">مسؤول السجلات والمحفوظات</div>
-            <div style="margin-top: 35px; font-size: 13px; font-weight: 700;">عبدالصمد</div>
+            <div style="margin-top: 35px; font-size: 13px; font-weight: 700;">${actorName}</div>
           </div>
           <div>
             <div style="font-weight: 800; font-size: 13px;">مدير مديرية أمن أوباري</div>
@@ -986,7 +988,7 @@ export default function MailSection({ user, forceMembers = [] }) {
       `"${(item.subject || '').replace(/"/g, '""')}"`,
       `"${item.date || ''} ${item.time || ''}"`,
       `"${item.receive_method || ''}"`,
-      `"${item.receiver_employee || 'عبدالصمد'}"`,
+      `"${item.receiver_employee || actorName}"`,
       `"${item.status === 'replied' ? 'تم الرد' : 'تحت الإجراء'}"`
     ]);
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -1042,7 +1044,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                 <td style="padding: 7px; border: 1px solid #cbd5e1;">${item.subject || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.date || ''} ${item.time || ''}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.receive_method || '—'}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.receiver_employee || 'عبدالصمد'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.receiver_employee || actorName}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700;">${item.status === 'replied' ? 'تم الرد' : 'تحت الإجراء'}</td>
               </tr>
             `).join('')}
@@ -1052,7 +1054,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         <div style="display: flex; justify-content: space-between; text-align: center; margin-top: 40px; padding: 0 50px;">
           <div>
             <div style="font-weight: 800; font-size: 13px;">مستلم وقيد الوارد</div>
-            <div style="margin-top: 35px; font-size: 13px; font-weight: 700;">عبدالصمد</div>
+            <div style="margin-top: 35px; font-size: 13px; font-weight: 700;">${actorName}</div>
           </div>
           <div>
             <div style="font-weight: 800; font-size: 13px;">مدير مديرية أمن أوباري</div>
@@ -1593,7 +1595,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                   <input
                     type="text"
                     className="editor-text-input"
-                    value={previewLetter.editor_employee || 'عبدالصمد'}
+                    value={previewLetter.editor_employee || actorName}
                     onChange={(e) => setPreviewLetter(prev => ({ ...prev, editor_employee: e.target.value }))}
                   />
                 </div>
@@ -1602,7 +1604,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                   <input
                     type="text"
                     className="editor-text-input"
-                    value={previewLetter.print_employee || 'عبدالصمد'}
+                    value={previewLetter.print_employee || actorName}
                     onChange={(e) => setPreviewLetter(prev => ({ ...prev, print_employee: e.target.value }))}
                   />
                 </div>
@@ -2091,8 +2093,8 @@ export default function MailSection({ user, forceMembers = [] }) {
                       <td>
                         <span className="method-pill">{item.delivery_method}</span>
                       </td>
-                      <td title={item.sender_employee || 'عبدالصمد'}>
-                        <span className="editor-cell-text">{item.sender_employee || 'عبدالصمد'}</span>
+                      <td title={item.sender_employee || actorName}>
+                        <span className="editor-cell-text">{item.sender_employee || actorName}</span>
                       </td>
                       <td>
                         <span className={`status-pill ${item.status === 'delivered' ? 'active' : 'suspended'}`}>
@@ -2470,8 +2472,8 @@ export default function MailSection({ user, forceMembers = [] }) {
                       <td>
                         <span className="method-pill">{item.receive_method}</span>
                       </td>
-                      <td title={item.receiver_employee || 'عبدالصمد'}>
-                        <span className="editor-cell-text">{item.receiver_employee || 'عبدالصمد'}</span>
+                      <td title={item.receiver_employee || actorName}>
+                        <span className="editor-cell-text">{item.receiver_employee || actorName}</span>
                       </td>
                       <td>
                         <span className={`status-pill ${item.status === 'replied' ? 'active' : 'suspended'}`}>
@@ -2816,7 +2818,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                 borderRadius: '12px'
               }}
             >
-              <OfficialLetterSheet letter={previewLetter} qrUrl={qrCodeDataUrl} />
+              <OfficialLetterSheet letter={previewLetter} qrUrl={qrCodeDataUrl} fallbackActor={actorName} />
             </div>
           </div>
         </div>
@@ -2919,7 +2921,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                     borderRadius: '12px'
                   }}
                 >
-                  <OfficialLetterSheet letter={previewLetter} qrUrl={qrCodeDataUrl} />
+                  <OfficialLetterSheet letter={previewLetter} qrUrl={qrCodeDataUrl} fallbackActor={actorName} />
                 </div>
               )}
             </div>
@@ -2987,7 +2989,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الموظف المستلم: </span>
-                    <strong>{previewIncomingItem.receiver_employee || 'عبدالصمد'}</strong>
+                    <strong>{previewIncomingItem.receiver_employee || actorName}</strong>
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الحالة: </span>
@@ -3075,7 +3077,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                 </div>
                 <div className="header-side-left">
                   <p>تاريخ الاستخراج: {new Date().toLocaleDateString('ar-LY')}</p>
-                  <p>القائم بالطباعة: {user?.full_name || 'عبدالصمد'}</p>
+                  <p>القائم بالطباعة: {actorName}</p>
                   <p>الحالة: سجل رسمي معتمد</p>
                 </div>
               </div>
@@ -3150,7 +3152,7 @@ export default function MailSection({ user, forceMembers = [] }) {
               <div className="register-footer-signatures">
                 <div className="sig-block">
                   <p>المحرر والموثق</p>
-                  <span>{user?.full_name || 'عبدالصمد موسى محمد الشيخ'}</span>
+                  <span>{actorName}</span>
                 </div>
                 <div className="sig-block">
                   <p>رئيس قسم المحفوظات والبريد</p>
@@ -3172,7 +3174,7 @@ export default function MailSection({ user, forceMembers = [] }) {
 // =========================================================================
 // SUB-COMPONENT: OFFICIAL LETTER SHEET (Exact Replica of Image 3 with Typography)
 // =========================================================================
-function OfficialLetterSheet({ letter, qrUrl }) {
+function OfficialLetterSheet({ letter, qrUrl, fallbackActor = 'غير محدد' }) {
   if (!letter) return null;
 
   const ccItems = Array.isArray(letter.cc_list) && letter.cc_list.length > 0
@@ -3346,11 +3348,11 @@ function OfficialLetterSheet({ letter, qrUrl }) {
         <div className="footer-solid-divider" style={{ height: '1px', background: '#cbd5e1', marginBottom: '5px' }} />
         <div className="footer-details-row" style={{ display: 'flex', flexDirection: 'row', justifyContent: 'space-between', color: '#64748b' }}>
           <div className="footer-cell editor-cell">
-            <span>المحرر: {letter.editor_employee || 'عبدالصمد'}</span>
+            <span>المحرر: {letter.editor_employee || fallbackActor}</span>
           </div>
           <div className="footer-cell print-cell">
             <span style={{ marginLeft: '4px' }}>🖨️</span>
-            <span>الطباعة: {letter.print_employee || 'عبدالصمد'}</span>
+            <span>الطباعة: {letter.print_employee || fallbackActor}</span>
           </div>
           <div className="footer-cell phone-cell">
             <span>Phone: <span dir="ltr">{resolveOfficialPhone(letter.phone)}</span></span>

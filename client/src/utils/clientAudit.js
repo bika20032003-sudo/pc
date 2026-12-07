@@ -2,6 +2,13 @@ const LOCAL_AUDIT_KEY = 'moi_local_audit_logs';
 const LOCAL_READ_ID_KEY = 'moi_director_read_id';
 const MAX_LOCAL_LOGS = 300;
 
+export function getCurrentActorName(user) {
+  if (!user) return 'غير محدد';
+  if (user.full_name && String(user.full_name).trim()) return String(user.full_name).trim();
+  if (user.username && String(user.username).trim()) return String(user.username).trim();
+  return 'غير محدد';
+}
+
 export const ROLE_LABELS_AR = {
   super_admin: 'مدير عام المنظومة',
   director: 'مدير الأمن (مراقبة وإشعارات)',

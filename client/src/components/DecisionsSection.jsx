@@ -622,7 +622,10 @@ export default function DecisionsSection({ user = {} }) {
           <p><strong>مـادة (2):</strong> تُكلَّف (${escapeHtml(d.entity)}) باتخاذ الإجراءات العاجلة واللازمة لوضع هذا القرار موضع التنفيذ الفوري اعتباراً من تاريخ صدوره.</p>
           <p><strong>مـادة (3):</strong> يُعمل بهذا القرار من تاريخ صدوره، ويُلغى كل ما يخالفه من أحكام سابقة، وعلى كافة الجهات المختصة تنفيذه كل فيما يخصه.</p>
         </div>
-        <div style="display: flex; justify-content: flex-end; margin-top: 32px;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 32px;">
+          <div style="font-size: 12px; color: #475569; font-weight: 700;">
+            ${d.created_by ? `أعده / المحرر: ${escapeHtml(d.created_by)}` : ''}
+          </div>
           <div style="text-align: center; min-width: 210px;">
             <div style="font-size: 14px; font-weight: 900; color: #0a192f;">مديــــر أمــــن أوبـــاري</div>
             <div style="font-size: 12px; color: #64748b; margin-top: 6px;">التوقيع والختم المعتمد</div>
@@ -1244,7 +1247,12 @@ export default function DecisionsSection({ user = {} }) {
                       )}
                     </td>
                     <td style={{ padding: '12px 14px', fontWeight: 700, color: '#1e293b' }}>
-                      {d.entity}
+                      <div>{d.entity}</div>
+                      {d.created_by && (
+                        <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px', fontWeight: 700 }}>
+                          بواسطة: {d.created_by}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                       <select

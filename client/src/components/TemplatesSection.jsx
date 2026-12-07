@@ -47,6 +47,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { getCurrentActorName } from '../utils/clientAudit';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
 import LetterBodyRenderer from './LetterBodyRenderer';
 
@@ -134,6 +135,7 @@ const normalizeArabicText = (text) => {
 };
 
 export default function TemplatesSection({ user, forceMembers = [] }) {
+  const actorName = getCurrentActorName(user);
   // 1. Form Inputs State (Matching Photo 1, 2, 3, 4)
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [selectedEmployee, setSelectedEmployee] = useState(null);
@@ -162,8 +164,8 @@ const mapMailRecordToTemplateDoc = (m) => ({
   body_text: m.letter_body || '',
   signer_name: m.signer_name || 'لواء / موسى سعد محمد البدين',
   signer_title: m.signer_title || 'مدير مديرية أمن أوباري',
-  editor: m.editor_employee || 'عبدالصمد',
-  printer: m.print_employee || 'عبدالصمد',
+  editor: (m.editor_employee && String(m.editor_employee).trim()) || 'غير محدد',
+  printer: (m.print_employee && String(m.print_employee).trim()) || 'غير محدد',
   created_at: m.created_at
 });
 
@@ -212,8 +214,8 @@ const mapMailRecordToTemplateDoc = (m) => ({
         body_text: 'نحيل إليكم هذا الكتاب للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة العامة المنظمة لمديرية أمن أوباري.',
         signer_name: 'لواء / موسى سعد محمد',
         signer_title: 'مدير مديرية أمن أوباري',
-        editor: 'عبدالصمد',
-        printer: 'عبدالصمد',
+        editor: actorName,
+        printer: actorName,
         created_at: new Date().toISOString()
       }
     ];
@@ -481,8 +483,8 @@ const mapMailRecordToTemplateDoc = (m) => ({
       ],
 
       // Footer
-      editor: (user && user.full_name && user.full_name.includes('عبدالصمد')) ? 'عبدالصمد' : (user?.full_name || 'عبدالصمد'),
-      printer: (user && user.full_name && user.full_name.includes('عبدالصمد')) ? 'عبدالصمد' : (user?.full_name || 'عبدالصمد'),
+      editor: actorName,
+      printer: actorName,
       phone: OFFICIAL_CONTACT_DEFAULTS.phone,
       email: OFFICIAL_CONTACT_DEFAULTS.email,
       created_at: new Date().toISOString()
@@ -677,7 +679,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
                 <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #1e3a8a;">${item.employee_name || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.reference || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.date || '—'}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.editor || 'عبدالصمد'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.editor || actorName}</td>
               </tr>
             `;
             }).join('')}
@@ -706,7 +708,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
         `"${item.employee_name || ''}"`,
         `"${item.reference || ''}"`,
         `"${item.date || ''}"`,
-        `"${item.editor || 'عبدالصمد'}"`
+        `"${item.editor || actorName}"`
       ];
     });
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -1222,7 +1224,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
                         <span className="ref-pill-slate">{item.reference || '—'}</span>
                       </td>
                       <td>{item.date}</td>
-                      <td>{item.editor || 'عبدالصمد'}</td>
+                      <td>{item.editor || actorName}</td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <div className="table-actions-group">
                           <button
@@ -1985,7 +1987,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
                           <input
                             type="text"
                             className="editor-text-input"
-                            value={activeDocument.editor || 'عبدالصمد'}
+                            value={activeDocument.editor || actorName}
                             onChange={(e) => setActiveDocument({ ...activeDocument, editor: e.target.value })}
                           />
                         </div>
@@ -1995,7 +1997,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
                           <input
                             type="text"
                             className="editor-text-input"
-                            value={activeDocument.printer || 'عبدالصمد'}
+                            value={activeDocument.printer || actorName}
                             onChange={(e) => setActiveDocument({ ...activeDocument, printer: e.target.value })}
                           />
                         </div>
@@ -2030,7 +2032,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
               {/* PANEL 2: LIVE A4 PRINTABLE DOCUMENT SHEET */}
               {/* PANEL 2: LIVE A4 PRINTABLE DOCUMENT SHEET (Always in DOM for print) */}
               <div className={`letter-modal-preview-pane ${editorViewMode === 'preview' ? 'full-preview' : ''} ${editorViewMode === 'editor' ? 'hide-on-screen-only' : ''}`}>
-                <OfficialTemplateA4Sheet doc={activeDocument} qrUrl={qrCodeDataUrl} />
+                <OfficialTemplateA4Sheet doc={activeDocument} qrUrl={qrCodeDataUrl} fallbackActor={actorName} />
               </div>
             </div>
           </div>
@@ -2043,7 +2045,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
 // =========================================================================
 // SUB-COMPONENT: OFFICIAL A4 TEMPLATE DOCUMENT SHEET (Print-ready)
 // =========================================================================
-function OfficialTemplateA4Sheet({ doc, qrUrl }) {
+function OfficialTemplateA4Sheet({ doc, qrUrl, fallbackActor = 'غير محدد' }) {
   if (!doc) return null;
 
   const cleanArHeader = (text, fallback) =>
@@ -2218,11 +2220,11 @@ function OfficialTemplateA4Sheet({ doc, qrUrl }) {
         <div className="footer-solid-divider" style={{ height: '1px', background: '#cbd5e1', marginBottom: '5px' }} />
         <div className="footer-details-row" style={{ display: 'flex', flexDirection: 'row', justifyContent: 'space-between', color: '#64748b' }}>
           <div className="footer-cell editor-cell">
-            <span>المحرر: {doc.editor || 'عبدالصمد'}</span>
+            <span>المحرر: {doc.editor || fallbackActor}</span>
           </div>
           <div className="footer-cell print-cell">
             <span style={{ marginLeft: '4px' }}>🖨️</span>
-            <span>الطباعة: {doc.printer || 'عبدالصمد'}</span>
+            <span>الطباعة: {doc.printer || fallbackActor}</span>
           </div>
           <div className="footer-cell phone-cell">
             <span>Phone: <span dir="ltr">{resolveOfficialPhone(doc.phone)}</span></span>
