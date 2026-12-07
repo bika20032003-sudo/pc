@@ -872,28 +872,50 @@ const mapMailRecordToTemplateDoc = (m) => ({
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 
-  // Filtered archive list (يدعم البحث العام والبحث المخصص حسب موضوع الرسالة)
+  // Filtered archive list (يدعم البحث الحقيقي بالعنوان/الموضوع والكود والاسم والرقم الإشاري)
   const filteredArchive = useMemo(() => {
-    const generalTerm = normalizeArabicText(archiveSearch);
-    const subjectTerm = normalizeArabicText(subjectFilterQuery);
+    const toAsciiDigits = (v) =>
+      String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+
+    const normalizeCode = (v) =>
+      toAsciiDigits(v).trim().toLowerCase().replace(/[\s_-]+/g, '');
+
+    const rawGeneral = toAsciiDigits(archiveSearch).trim();
+    const generalTerm = normalizeArabicText(rawGeneral);
+    const generalCodeTerm = normalizeCode(rawGeneral);
+    const subjectTerm = normalizeArabicText(toAsciiDigits(subjectFilterQuery));
 
     return savedTemplates.filter((doc) => {
       const displaySubject = getDisplaySubject(doc);
 
       if (subjectTerm) {
-        const normSubj = normalizeArabicText(displaySubject);
-        if (!normSubj.includes(subjectTerm)) return false;
+        const matchesSubj =
+          normalizeArabicText(toAsciiDigits(displaySubject)).includes(subjectTerm) ||
+          normalizeArabicText(toAsciiDigits(doc.template_name)).includes(subjectTerm);
+        if (!matchesSubj) return false;
       }
 
-      if (!generalTerm) return true;
+      if (!generalTerm && !generalCodeTerm) return true;
+
+      const rawCode = toAsciiDigits(doc.code_no).trim().toLowerCase();
+      const normCode = normalizeCode(doc.code_no);
+      const codeParts = rawCode.split('-').filter(Boolean);
+      const reversedCode = codeParts.length > 1 ? codeParts.slice().reverse().join('') : normCode;
+
+      const matchesCode =
+        Boolean(generalCodeTerm) &&
+        (rawCode.includes(rawGeneral.toLowerCase()) ||
+          normCode.includes(generalCodeTerm) ||
+          reversedCode.includes(generalCodeTerm));
+
       return (
-        normalizeArabicText(displaySubject).includes(generalTerm) ||
-        normalizeArabicText(doc.employee_name).includes(generalTerm) ||
-        normalizeArabicText(doc.template_name).includes(generalTerm) ||
-        normalizeArabicText(doc.recipient).includes(generalTerm) ||
-        normalizeArabicText(doc.body_text).includes(generalTerm) ||
-        (doc.reference && normalizeArabicText(doc.reference).includes(generalTerm)) ||
-        (doc.code_no && doc.code_no.toLowerCase().includes(archiveSearch.trim().toLowerCase()))
+        matchesCode ||
+        normalizeArabicText(toAsciiDigits(displaySubject)).includes(generalTerm) ||
+        normalizeArabicText(toAsciiDigits(doc.employee_name)).includes(generalTerm) ||
+        normalizeArabicText(toAsciiDigits(doc.template_name)).includes(generalTerm) ||
+        normalizeArabicText(toAsciiDigits(doc.recipient)).includes(generalTerm) ||
+        normalizeArabicText(toAsciiDigits(doc.body_text)).includes(generalTerm) ||
+        (doc.reference && normalizeArabicText(toAsciiDigits(doc.reference)).includes(generalTerm))
       );
     });
   }, [savedTemplates, archiveSearch, subjectFilterQuery]);
