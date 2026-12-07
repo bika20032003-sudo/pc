@@ -18,7 +18,7 @@ const FORCE_JSON_PATHS = [
 const FORCE_LITE_COLUMNS = `
   id, type, name, name_normalized, job_number, national_id, birth_date, birth_place,
   mother_name, marital_status, wife_name, children_count, tribe_city, residence,
-  phone, languages, education_level, family_book, family_paper, family_record,
+  phone, email, languages, education_level, family_book, family_paper, family_record,
   passport_number, suit_number, shoe_size, headwear_size, shirt_size, blood_type,
   diseases, height, weight, department, job_title, job_status, start_date,
   appointment_decision, appointment_date, last_promotion_decision, last_promotion_date,
@@ -225,12 +225,12 @@ export async function createForceMember(req, res) {
       INSERT INTO force_members (
         id, type, name, name_normalized, job_number, national_id, birth_date, birth_place,
         mother_name, marital_status, wife_name, children_count, tribe_city, residence,
-        phone, languages, education_level, family_book, family_paper, family_record,
+        phone, email, languages, education_level, family_book, family_paper, family_record,
         passport_number, suit_number, shoe_size, headwear_size, shirt_size, blood_type,
         diseases, height, weight, department, job_title, job_status, start_date,
         appointment_decision, appointment_date, last_promotion_decision, last_promotion_date,
         financial_number, basic_salary, bank_name, bank_branch, account_number, notes, photo
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       newId,
       m.type || 'شرطي',
@@ -247,6 +247,7 @@ export async function createForceMember(req, res) {
       m.tribe_city || '',
       m.residence || '',
       m.phone || '',
+      m.email || '',
       m.languages || 'العربية',
       m.education_level || '',
       m.family_book || '',
@@ -321,6 +322,7 @@ export async function updateForceMember(req, res) {
         tribe_city = COALESCE(?, tribe_city),
         residence = COALESCE(?, residence),
         phone = COALESCE(?, phone),
+        email = COALESCE(?, email),
         languages = COALESCE(?, languages),
         education_level = COALESCE(?, education_level),
         family_book = COALESCE(?, family_book),
@@ -367,6 +369,7 @@ export async function updateForceMember(req, res) {
       m.tribe_city,
       m.residence,
       m.phone,
+      m.email,
       m.languages,
       m.education_level,
       m.family_book,
@@ -399,7 +402,7 @@ export async function updateForceMember(req, res) {
       m.bank_branch,
       m.account_number ? String(m.account_number) : undefined,
       m.notes,
-      m.photo,
+      m.photo === '' && !m.clear_photo && Object.keys(m).length > 2 ? undefined : m.photo,
       id
     ]);
 
@@ -465,12 +468,12 @@ export async function replaceForceList(req, res) {
       INSERT INTO force_members (
         id, type, name, name_normalized, job_number, national_id, birth_date, birth_place,
         mother_name, marital_status, wife_name, children_count, tribe_city, residence,
-        phone, languages, education_level, family_book, family_paper, family_record,
+        phone, email, languages, education_level, family_book, family_paper, family_record,
         passport_number, suit_number, shoe_size, headwear_size, shirt_size, blood_type,
         diseases, height, weight, department, job_title, job_status, start_date,
         appointment_decision, appointment_date, last_promotion_decision, last_promotion_date,
         financial_number, basic_salary, bank_name, bank_branch, account_number, notes, photo
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (let idx = 0; idx < members.length; idx++) {
@@ -491,6 +494,7 @@ export async function replaceForceList(req, res) {
         m.tribe_city || '',
         m.residence || '',
         m.phone || '',
+        m.email || '',
         m.languages || 'العربية',
         m.education_level || '',
         m.family_book || '',
@@ -702,6 +706,7 @@ export async function selfUpdateForceMember(req, res) {
     // الحقول السيادية (الاسم، الرتبة، الرقم الوطني، الرقم المالي، الإدارة) غير قابلة للتعديل الذاتي
     const safeUpdates = {
       phone: updates.phone !== undefined ? String(updates.phone).trim() : existing.phone,
+      email: updates.email !== undefined ? String(updates.email).trim() : (existing.email || ''),
       notes: updates.emergency_contact !== undefined ? String(updates.emergency_contact).trim() : (updates.notes !== undefined ? String(updates.notes).trim() : existing.notes),
       residence: updates.residence !== undefined ? String(updates.residence).trim() : existing.residence,
       tribe_city: updates.tribe_city !== undefined ? String(updates.tribe_city).trim() : existing.tribe_city,
@@ -741,6 +746,7 @@ export async function selfUpdateForceMember(req, res) {
     await db.run(`
       UPDATE force_members SET
         phone = ?,
+        email = ?,
         notes = ?,
         residence = ?,
         tribe_city = ?,
@@ -780,6 +786,7 @@ export async function selfUpdateForceMember(req, res) {
       WHERE id = ?
     `, [
       safeUpdates.phone,
+      safeUpdates.email,
       safeUpdates.notes,
       safeUpdates.residence,
       safeUpdates.tribe_city,

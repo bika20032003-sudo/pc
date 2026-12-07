@@ -1922,6 +1922,9 @@ export default function OfficerCardModal({
                     <div><span style={{ color: '#64748b' }}>القبيلة / المدينة: </span><span style={{ color: '#1e293b' }}>{member.tribe_city || 'أوباري'}</span></div>
                     <div><span style={{ color: '#64748b' }}>عنوان السكن: </span><span style={{ color: '#1e293b' }}>{member.residence || 'أوباري المدينة'}</span></div>
                     <div><span style={{ color: '#64748b' }}>رقم الهاتف: </span><strong style={{ color: '#0284c7', direction: 'ltr', display: 'inline-block' }}>{member.phone || '---'}</strong></div>
+                    {member.email && (
+                      <div><span style={{ color: '#64748b' }}>البريد الإلكتروني: </span><span style={{ color: '#1e293b', direction: 'ltr', display: 'inline-block' }}>{member.email}</span></div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -42,6 +42,7 @@ const EMPTY_FORCE_FORM = {
   tribe_city: 'أوباري',
   residence: 'أوباري المدينة',
   phone: '',
+  email: '',
   languages: 'العربية',
   education_level: 'دورة شرطة / ثانوية',
   // المستندات والعهد
@@ -160,12 +161,32 @@ export default function ForceSection({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Open Form to Edit Existing Personnel
-  const handleOpenEdit = (member) => {
+  // Open Form to Edit Existing Personnel (hydrates remote photo/email when loaded in lite mode)
+  const handleOpenEdit = async (member) => {
     setEditingMemberId(member.id);
-    setForceFormData({ ...member });
+    setForceFormData({ ...EMPTY_FORCE_FORM, ...member });
     setShowForceForm(true);
     window.scrollTo({ top: 180, behavior: 'smooth' });
+
+    if (member.id && (member.has_photo || !member.photo)) {
+      try {
+        const res = await apiFetch(`/api/force/${member.id}`);
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        if (json?.success && json.data) {
+          setForceFormData((prev) =>
+            prev && Number(prev.id) === Number(member.id)
+              ? { ...prev, ...json.data, photo: json.data.photo || prev.photo || '' }
+              : prev
+          );
+          if (json.data.photo && setForceMembers) {
+            setForceMembers((prevList) =>
+              prevList.map((m) => (Number(m.id) === Number(member.id) ? { ...m, photo: json.data.photo, has_photo: 1 } : m))
+            );
+          }
+        }
+      } catch (_) {}
+    }
   };
 
   // Handle Manual Server Sync
@@ -220,8 +241,12 @@ export default function ForceSection({
       family_record: String(forceFormData.family_record ?? '').trim(),
       national_id: String(forceFormData.national_id ?? '').trim(),
       job_number: String(forceFormData.job_number ?? '').trim(),
-      financial_number: String(forceFormData.financial_number || forceFormData.job_number || '').trim()
+      financial_number: String(forceFormData.financial_number || forceFormData.job_number || '').trim(),
+      email: String(forceFormData.email || '').trim()
     };
+    if (!normalizedPayload.photo) {
+      delete normalizedPayload.photo;
+    }
 
     const persistLocal = (nextList) => {
       if (setForceMembers) setForceMembers(nextList);
@@ -379,6 +404,8 @@ export default function ForceSection({
           penalizedMembersMap.has(String(m.financial_number || m.job_number || '').trim()) ||
           penalizedMembersMap.has(normalizeArabicText(m.name || ''));
         if (!isPenalized) return false;
+      } else if (statusFilter === 'محدث ذاتياً') {
+        if (!m.self_updated) return false;
       } else {
         const rawSt = (m.job_status || m.status || 'على رأس العمل').trim();
         const matchesStatus =
@@ -403,6 +430,7 @@ export default function ForceSection({
         (m.wife_name && m.wife_name.toLowerCase().includes(term)) ||
         (m.residence && m.residence.toLowerCase().includes(term)) ||
         (m.tribe_city && m.tribe_city.toLowerCase().includes(term)) ||
+        (m.email && m.email.toLowerCase().includes(term)) ||
         (m.bank_name && m.bank_name.toLowerCase().includes(term)) ||
         (m.account_number && String(m.account_number).includes(term)) ||
         (m.appointment_decision && m.appointment_decision.toLowerCase().includes(term)) ||
@@ -437,12 +465,14 @@ export default function ForceSection({
 
   // Live Status Stats across all members
   const statusStats = useMemo(() => {
-    let onDuty = 0, onLeave = 0, onSuspended = 0, penalizedCount = 0;
+    let onDuty = 0, onLeave = 0, onSuspended = 0, penalizedCount = 0, selfUpdatedCount = 0;
     forceMembers.forEach(m => {
       const st = (m.job_status || m.status || 'على رأس العمل').trim();
       if (st.includes('إجازة')) onLeave++;
       else if (st.includes('موقوف') || st.includes('إيقاف') || st.includes('معلق')) onSuspended++;
       else onDuty++;
+
+      if (m.self_updated) selfUpdatedCount++;
 
       const isPenalized =
         penalizedMembersMap.has(String(m.national_id || '').trim()) ||
@@ -451,7 +481,7 @@ export default function ForceSection({
         penalizedMembersMap.has(normalizeArabicText(m.name || ''));
       if (isPenalized) penalizedCount++;
     });
-    return { onDuty, onLeave, onSuspended, penalizedCount };
+    return { onDuty, onLeave, onSuspended, penalizedCount, selfUpdatedCount };
   }, [forceMembers, penalizedMembersMap]);
 
   // Pagination calculation
@@ -1503,6 +1533,16 @@ export default function ForceSection({
                     onChange={(e) => setForceFormData({ ...forceFormData, account_number: e.target.value })}
                   />
                 </div>
+
+                <div className="input-field-group">
+                  <label>البريد الإلكتروني</label>
+                  <input
+                    type="email"
+                    placeholder="name@moi.gov.ly"
+                    value={forceFormData.email || ''}
+                    onChange={(e) => setForceFormData({ ...forceFormData, email: e.target.value })}
+                  />
+                </div>
               </div>
             </div>
 
@@ -1675,6 +1715,7 @@ export default function ForceSection({
                 <option value="إجازة">🟡 إجازات رسمية ({statusStats.onLeave})</option>
                 <option value="موقوف">🔴 موقوف مؤقتاً ({statusStats.onSuspended})</option>
                 <option value="معاقبين">⚖️ مطلوبين للتحقيق / معاقبين تأديبياً ({statusStats.penalizedCount})</option>
+                <option value="محدث ذاتياً">✓ مستوفي البيانات عبر الاستعلام ({statusStats.selfUpdatedCount})</option>
               </select>
             </div>
 

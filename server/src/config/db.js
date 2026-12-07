@@ -118,6 +118,7 @@ export async function initDatabase() {
         tribe_city TEXT,
         residence TEXT,
         phone TEXT,
+        email TEXT,
         languages TEXT,
         education_level TEXT,
         family_book TEXT,
@@ -346,6 +347,9 @@ export async function initDatabase() {
     }
     if (forceCols && !forceCols.some(c => c.name === 'self_updated_at')) {
       await dbInstance.exec('ALTER TABLE force_members ADD COLUMN self_updated_at TEXT;');
+    }
+    if (forceCols && !forceCols.some(c => c.name === 'email')) {
+      await dbInstance.exec("ALTER TABLE force_members ADD COLUMN email TEXT DEFAULT '';");
     }
 
     // 11. جدول الأقسام والمراكز المعتمدة
