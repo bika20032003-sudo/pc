@@ -96,7 +96,6 @@ export function buildInquirySurveyFormHtml({ mode = 'filled', member = {}, formD
   const isBlank = mode === 'blank';
   const merged = isBlank ? {} : { ...member, ...formData };
 
-  const photoSrc = !isBlank ? (merged.photo || '') : '';
   const marital = !isBlank ? String(merged.marital_status || '').trim() : '';
   const typeVal = !isBlank ? String(merged.type || '').trim() : '';
   const diseasesVal = !isBlank ? String(merged.diseases || '').trim() : '';
@@ -163,28 +162,9 @@ export function buildInquirySurveyFormHtml({ mode = 'filled', member = {}, formD
             </div>
           </td>
           <td style="width: 24%; text-align: left; vertical-align: middle;">
-            <div style="display: inline-flex; align-items: center; gap: 7px; justify-content: flex-end;">
-              <div style="text-align: left; line-height: 1.25;">
-                <div style="font-size: 10.5px; font-weight: 800; color: #0f172a;">مديرية أمن أوباري</div>
-                <div style="font-size: 8.5px; font-weight: 700; color: #64748b;">شؤون القوة والأفراد</div>
-              </div>
-              <div style="
-                width: 44px;
-                height: 52px;
-                border: 1px solid #94a3b8;
-                border-radius: 5px;
-                background: #f8fafc;
-                overflow: hidden;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 7.5px;
-                font-weight: 700;
-                color: #64748b;
-                text-align: center;
-              ">
-                ${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="صورة" style="width: 100%; height: 100%; object-fit: cover;" />` : 'صورة<br/>شخصية'}
-              </div>
+            <div style="text-align: left; line-height: 1.3;">
+              <div style="font-size: 11px; font-weight: 800; color: #0f172a;">مديرية أمن أوباري</div>
+              <div style="font-size: 9px; font-weight: 700; color: #64748b;">شؤون القوة والأفراد</div>
             </div>
           </td>
         </tr>
@@ -331,25 +311,7 @@ export function buildInquirySurveyFormHtml({ mode = 'filled', member = {}, formD
         </table>
       </div>
 
-      <!-- Footer Signatures & Official Stamp Row -->
-      <table style="width: 100%; border-collapse: collapse; margin-top: 8px; border-top: 1px dashed #cbd5e1; padding-top: 6px;">
-        <tr>
-          <td style="width: 34%; text-align: center; padding-top: 6px;">
-            <div style="font-size: 9.5px; font-weight: 800; color: #1e293b;">توقيع المنتسب المعني</div>
-            <div style="font-size: 9px; color: #64748b; margin-top: 14px;">............................................</div>
-          </td>
-          <td style="width: 33%; text-align: center; padding-top: 6px;">
-            <div style="font-size: 9.5px; font-weight: 800; color: #1e293b;">اعتماد شؤون القوة والأفراد</div>
-            <div style="font-size: 9px; color: #64748b; margin-top: 14px;">............................................</div>
-          </td>
-          <td style="width: 33%; text-align: center; padding-top: 6px;">
-            <div style="font-size: 9.5px; font-weight: 800; color: #1e293b;">ختم مديرية أمن أوباري</div>
-            <div style="font-size: 9px; color: #64748b; margin-top: 14px;">( ................................ )</div>
-          </td>
-        </tr>
-      </table>
-
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 5px; font-size: 8.5px; color: #64748b; font-weight: 700;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding-top: 5px; border-top: 1px solid #e2e8f0; font-size: 8.5px; color: #64748b; font-weight: 700;">
         <span>إصدار 2026 - نموذج معتمد | مديرية أمن أوباري</span>
         <span>تاريخ الطباعة: ${escapeHtml(todayFormatted)}</span>
       </div>
