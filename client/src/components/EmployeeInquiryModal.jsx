@@ -33,9 +33,11 @@ import {
   Briefcase,
   Camera,
   Trash2,
-  Eye
+  Eye,
+  Printer
 } from 'lucide-react';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
+import { printInquirySurveyForm } from '../utils/inquiryFormPrintTemplate';
 
 // Helper: Normalize Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to standard English ASCII digits (0123456789)
 function sanitizeDigits(val) {
@@ -125,6 +127,9 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
 
   // Filter to show empty fields only
   const [showEmptyOnly, setShowEmptyOnly] = useState(false);
+
+  // Optional print mode: 'filled' (with data) | 'blank' (empty paper form)
+  const [printMode, setPrintMode] = useState('filled');
 
   // Submission Status
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -953,6 +958,31 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
                   <Search size={18} />
                   <span>التحقق من رقم القيد وعرض الملف</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => printInquirySurveyForm({ mode: 'blank' })}
+                  style={{
+                    width: '100%',
+                    marginTop: '10px',
+                    padding: '10px 14px',
+                    background: '#f8fafc',
+                    color: '#1e3a8a',
+                    border: '1.5px dashed #94a3b8',
+                    borderRadius: '10px',
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px'
+                  }}
+                  title="طباعة استمارة حصر البيانات فارغة للتعبئة اليدوية"
+                >
+                  <Printer size={16} />
+                  <span>طباعة استمارة حصر بيانات فارغة (نموذج ورقي)</span>
+                </button>
               </form>
 
               {/* Official Advisory & Employee Appreciation Banner */}
@@ -1278,7 +1308,71 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        background: '#ffffff',
+                        border: '1px solid #1e3a8a',
+                        borderRadius: '7px',
+                        overflow: 'hidden'
+                      }}
+                      title="اختر نوع طباعة الاستمارة: معبأة بالبيانات أو فارغة"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPrintMode('filled')}
+                        style={{
+                          padding: '5px 9px',
+                          border: 'none',
+                          background: printMode === 'filled' ? '#1e3a8a' : '#ffffff',
+                          color: printMode === 'filled' ? '#ffffff' : '#475569',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        مع البيانات
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrintMode('blank')}
+                        style={{
+                          padding: '5px 9px',
+                          border: 'none',
+                          borderRight: '1px solid #cbd5e1',
+                          background: printMode === 'blank' ? '#1e3a8a' : '#ffffff',
+                          color: printMode === 'blank' ? '#ffffff' : '#475569',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        فارغة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => printInquirySurveyForm({ mode: printMode, member: verifiedMember, formData })}
+                        style={{
+                          padding: '5px 11px',
+                          border: 'none',
+                          borderRight: '1px solid #1e3a8a',
+                          background: '#eff6ff',
+                          color: '#1e3a8a',
+                          fontSize: '11.5px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}
+                      >
+                        <Printer size={13} />
+                        <span>طباعة الاستمارة</span>
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => setShowEmptyOnly(!showEmptyOnly)}
@@ -2729,7 +2823,29 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
                     <span>يتم تحديث وتوثيق البيانات فورياً ومزامنتها بالقاعدة المركزية</span>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '10px' }}>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => printInquirySurveyForm({ mode: printMode, member: verifiedMember, formData })}
+                      style={{
+                        padding: '10px 16px',
+                        background: '#eff6ff',
+                        border: '1.5px solid #1e3a8a',
+                        borderRadius: '8px',
+                        fontSize: '13px',
+                        fontWeight: 800,
+                        color: '#1e3a8a',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                      title="طباعة استمارة الحصر وفق الخيار المحدد (مع البيانات أو فارغة)"
+                    >
+                      <Printer size={16} />
+                      <span>{printMode === 'blank' ? 'طباعة استمارة فارغة' : 'طباعة الاستمارة بالبيانات'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={onClose}
