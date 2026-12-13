@@ -30,6 +30,18 @@ export function getAuthHeaders(extraHeaders = {}) {
 }
 
 export async function apiFetch(url, options = {}) {
+  if (
+    isStaticPagesHost() &&
+    typeof url === 'string' &&
+    /^(?:\/?api\/|\.?\/api\/)/i.test(url.trim()) &&
+    !/\.json(?:\?|$)/i.test(url)
+  ) {
+    return new Response('', {
+      status: 404,
+      headers: { 'Content-Type': 'text/html' }
+    });
+  }
+
   const token = getAuthToken();
   const headers = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),

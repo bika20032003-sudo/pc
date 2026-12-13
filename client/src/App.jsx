@@ -64,7 +64,17 @@ import GlobalToast from './components/GlobalToast';
 import DirectorNotificationsBell from './components/DirectorNotificationsBell';
 import { isSecurityDirector } from './utils/directorAccess';
 import { recordLocalAuditEvent } from './utils/clientAudit';
-import { MOI_LOGO_BASE64 } from './utils/logoBase64';
+
+const handleLogoImgError = (e) => {
+  const img = e.currentTarget;
+  if (!img || img.dataset.fallbackApplied) return;
+  img.dataset.fallbackApplied = '1';
+  import('./utils/logoBase64.js')
+    .then((m) => {
+      if (m?.MOI_LOGO_BASE64) img.src = m.MOI_LOGO_BASE64;
+    })
+    .catch(() => {});
+};
 
 let fallbackForcePromise = null;
 async function loadFallbackForceData() {
@@ -3794,7 +3804,7 @@ export default function App() {
               title="شعار وزارة الداخلية"
               style={{ cursor: 'pointer', userSelect: 'none', transition: 'transform 0.15s ease' }}
             >
-              <img src="./moi-logo.png" onError={(e) => { e.currentTarget.src = MOI_LOGO_BASE64; }} alt="شعار وزارة الداخلية" />
+              <img src="./moi-logo.png" onError={handleLogoImgError} alt="شعار وزارة الداخلية" />
             </div>
             <div className="visual-title-wrap">
               <h2>وزارة الداخلية</h2>
@@ -3873,7 +3883,7 @@ export default function App() {
               >
                 <img
                   src="./moi-logo.png"
-                  onError={(e) => { e.currentTarget.src = MOI_LOGO_BASE64; }}
+                  onError={handleLogoImgError}
                   alt="شعار وزارة الداخلية"
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
