@@ -30,33 +30,42 @@ export async function getAllUsers(req, res) {
 export async function createUser(req, res) {
   try {
     const { username, email, password, full_name, badge_number, rank_title, department, role, status, allowed_sections } = req.body;
+    const cleanUsername = String(username || '').trim();
+    const cleanPassword = String(password || '').trim();
+    const cleanFullName = String(full_name || '').trim();
+    const cleanEmail = email && String(email).trim() ? String(email).trim() : null;
 
-    if (!username || !password || !full_name) {
+    if (!cleanUsername || !cleanPassword || !cleanFullName) {
       return res.status(400).json({ success: false, message: 'اسم المستخدم وكلمة المرور والاسم الكامل حقول إلزامية' });
     }
 
     const { db } = getDb();
 
-    // Check duplicate
-    const existing = await db.get('SELECT id FROM users WHERE username = ? OR (email IS NOT NULL AND email = ?)', [username, email || '']);
+    // Check duplicate (ignoring null/empty emails)
+    const existing = cleanEmail
+      ? await db.get(
+          'SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER(?) OR (email IS NOT NULL AND TRIM(email) != "" AND LOWER(TRIM(email)) = LOWER(?))',
+          [cleanUsername, cleanEmail]
+        )
+      : await db.get('SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER(?)', [cleanUsername]);
     if (existing) {
       return res.status(400).json({ success: false, message: 'اسم المستخدم أو البريد الإلكتروني مسجل مسبقاً' });
     }
 
-    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const passwordHash = await bcrypt.hash(cleanPassword, BCRYPT_ROUNDS);
     const sectionsJson = JSON.stringify(Array.isArray(allowed_sections) ? allowed_sections : (role === 'super_admin' ? ['all'] : ['dashboard', 'force']));
 
     const result = await db.run(`
       INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
-      username.trim(),
-      email ? email.trim() : null,
+      cleanUsername,
+      cleanEmail,
       passwordHash,
-      full_name.trim(),
-      badge_number ? badge_number.trim() : 'MOI-001',
-      rank_title ? rank_title.trim() : 'موظف تشغيل',
-      department ? department.trim() : 'مديرية أمن أوباري',
+      cleanFullName,
+      badge_number ? String(badge_number).trim() : 'MOI-001',
+      rank_title ? String(rank_title).trim() : 'موظف تشغيل',
+      department ? String(department).trim() : 'مديرية أمن أوباري',
       role || 'officer',
       sectionsJson,
       status || 'active'
@@ -72,7 +81,7 @@ export async function createUser(req, res) {
       message: 'تم إضافة المستخدم بنجاح',
       user: {
         ...newUser,
-        allowed_sections: Array.isArray(allowed_sections) ? allowed_sections : ['dashboard', 'force']
+        allowed_sections: parseAllowedSections(newUser.allowed_sections, newUser.role, newUser.username)
       }
     });
   } catch (error) {
@@ -93,9 +102,11 @@ export async function updateUser(req, res) {
     }
 
     let passwordHash = user.password_hash;
-    if (password && password.trim().length > 0) {
-      passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const cleanNewPass = password !== undefined ? String(password).trim() : '';
+    if (cleanNewPass.length > 0) {
+      passwordHash = await bcrypt.hash(cleanNewPass, BCRYPT_ROUNDS);
     }
+    const nextEmail = email !== undefined ? (String(email).trim() || null) : user.email;
 
     const sectionsJson = allowed_sections !== undefined
       ? JSON.stringify(Array.isArray(allowed_sections) ? allowed_sections : (role === 'super_admin' ? ['all'] : ['dashboard', 'force']))
@@ -122,7 +133,7 @@ export async function updateUser(req, res) {
       role !== undefined ? role : user.role,
       sectionsJson,
       status !== undefined ? status : user.status,
-      email !== undefined ? email : user.email,
+      nextEmail,
       passwordHash,
       userId
     ]);

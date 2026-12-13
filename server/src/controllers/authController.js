@@ -56,9 +56,14 @@ export async function login(req, res) {
 
     // Verify password strictly with bcrypt
     let passwordMatches = false;
+    const rawPass = String(password || '');
+    const trimmedPass = rawPass.trim();
     if (user.password_hash) {
       try {
-        passwordMatches = await bcrypt.compare(password, user.password_hash);
+        passwordMatches = await bcrypt.compare(trimmedPass, user.password_hash);
+        if (!passwordMatches && rawPass !== trimmedPass) {
+          passwordMatches = await bcrypt.compare(rawPass, user.password_hash);
+        }
       } catch (e) {
         console.error('Password hash comparison error:', e);
       }

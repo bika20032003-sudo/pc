@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { normalizeArabicText } from './utils/arabicUtils.js';
-import { apiFetch, getAuthToken, sha256Hex } from './utils/apiClient.js';
+import { apiFetch, executeApiMutation, getAuthToken, sha256Hex } from './utils/apiClient.js';
 import {
   LayoutDashboard,
   Radio,
@@ -846,8 +846,21 @@ export default function App() {
       .then(json => {
         const usersList = json && (json.users || json.data);
         if (json?.success && Array.isArray(usersList) && usersList.length > 0) {
-          setSystemUsers(usersList);
-          localStorage.setItem('ubari_system_users', JSON.stringify(usersList));
+          setSystemUsers(prev => {
+            const digestByKey = new Map();
+            [...DEFAULT_SYSTEM_USERS, ...(Array.isArray(prev) ? prev : [])].forEach(u => {
+              if (u?.password_sha256) {
+                if (u.id !== undefined) digestByKey.set(`id:${u.id}`, u.password_sha256);
+                if (u.username) digestByKey.set(`u:${normalizeArabicText(u.username)}`, u.password_sha256);
+              }
+            });
+            const merged = usersList.map(u => {
+              const cachedDigest = digestByKey.get(`id:${u.id}`) || digestByKey.get(`u:${normalizeArabicText(u.username || '')}`);
+              return cachedDigest ? { ...u, password_sha256: cachedDigest } : u;
+            });
+            try { localStorage.setItem('ubari_system_users', JSON.stringify(merged)); } catch (_) { }
+            return merged;
+          });
         }
       })
       .catch(() => { });
@@ -1008,22 +1021,42 @@ export default function App() {
       }
     } catch (e) { }
 
-    // Find user by username, email, badge_number, or full_name (with Arabic normalization)
-    const foundUser = localUsers.find(u => {
+    // Prioritize exact username/email/badge/name matches before fuzzy name substring matches
+    const exactMatches = [];
+    const partialMatches = [];
+    for (const u of localUsers) {
       const uUser = normalizeArabicText(u.username || '');
       const uEmail = normalizeArabicText(u.email || '');
       const uBadge = normalizeArabicText(u.badge_number || '');
       const uName = normalizeArabicText(u.full_name || u.name || '');
 
-      return (
-        uUser === normId ||
-        uEmail === normId ||
-        uBadge === normId ||
-        uName === normId ||
-        uName.includes(normId) ||
-        normId.includes(uName)
-      );
-    });
+      if (uUser === normId || uEmail === normId || uBadge === normId || uName === normId) {
+        exactMatches.push(u);
+      } else if (uName && normId && (uName.includes(normId) || normId.includes(uName))) {
+        partialMatches.push(u);
+      }
+    }
+    const candidateUsers = exactMatches.length > 0 ? exactMatches : partialMatches;
+
+    let foundUser = null;
+    let passMatches = false;
+    for (const candidate of candidateUsers) {
+      if (candidate.status === 'suspended') {
+        foundUser = candidate;
+        break;
+      }
+      let expectedHash = candidate.password_sha256 ||
+        ((candidate.username === 'admin' || candidate.id === 1) ? DEFAULT_SYSTEM_USERS[0].password_sha256 : '');
+      if (!expectedHash && candidate.password) {
+        expectedHash = await sha256Hex(String(candidate.password).trim());
+      }
+      if (passDigest && expectedHash && passDigest === expectedHash) {
+        foundUser = candidate;
+        passMatches = true;
+        break;
+      }
+      if (!foundUser) foundUser = candidate;
+    }
 
     if (foundUser) {
       if (foundUser.status === 'suspended') {
@@ -1031,14 +1064,6 @@ export default function App() {
         setIsLoading(false);
         return;
       }
-
-      // Verify SHA-256 digest (migrating any legacy offline localStorage entry seamlessly)
-      let expectedHash = foundUser.password_sha256 ||
-        ((foundUser.username === 'admin' || foundUser.id === 1) ? DEFAULT_SYSTEM_USERS[0].password_sha256 : '');
-      if (!expectedHash && foundUser.password) {
-        expectedHash = await sha256Hex(foundUser.password);
-      }
-      const passMatches = Boolean(passDigest && expectedHash && passDigest === expectedHash);
 
       if (passMatches) {
         let userAvatar = foundUser.avatar || '';
@@ -1065,7 +1090,7 @@ export default function App() {
           : ((Array.isArray(foundUser.allowed_sections) && foundUser.allowed_sections.length > 0)
             ? foundUser.allowed_sections
             : ['dashboard', 'force']);
-        const userSections = rawSections.includes('dashboard') ? rawSections : ['dashboard', ...rawSections];
+        const userSections = rawSections.includes('all') ? ADMIN_ALL_SECTIONS : rawSections;
 
         const authenticatedUser = {
           ...foundUser,
@@ -1083,7 +1108,7 @@ export default function App() {
         };
 
         setUser(authenticatedUser);
-        setActiveSection('dashboard');
+        setActiveSection(userSections[0] || 'force');
         const tokenVal = `local-token-${authenticatedUser.id}-${Date.now()}`;
         setToken(tokenVal);
         sessionStorage.setItem('moi_session_active', 'true');
@@ -1714,7 +1739,7 @@ export default function App() {
       rank_title: rank,
       username: prev.username && prev.username !== 'test@example.com' && prev.username !== 'username...' ? prev.username : suggestedUsername,
       phone: member.phone || prev.phone || '',
-      email: member.financial_number ? `user.${member.financial_number}@ubari.moi.gov.ly` : (prev.email || 'user@ubari.moi.gov.ly'),
+      email: (cleanNum || member.id) ? `user.${cleanNum || member.id}@ubari.moi.gov.ly` : (prev.email || ''),
       department: member.department || 'مديرية أمن أوباري',
       role: prev.role || role,
       role_label: prev.role_label || roleLabel,
@@ -1727,43 +1752,87 @@ export default function App() {
   // Save new user
   const handleSaveNewUser = async (e) => {
     if (e) e.preventDefault();
-    if (!newUserFormData.full_name || !newUserFormData.username) {
-      alert('يرجى إدخال الاسم الكامل واسم الدخول');
+    const cleanFullName = String(newUserFormData.full_name || '').trim();
+    const cleanUsername = String(newUserFormData.username || '').trim();
+    const cleanPassword = String(newUserFormData.password || '').trim();
+    const cleanEmail = String(newUserFormData.email || '').trim();
+
+    if (!cleanFullName || !cleanUsername || !cleanPassword) {
+      alert('يرجى إدخال الاسم الكامل واسم الدخول وكلمة المرور');
       return;
     }
 
-    const { password: rawNewPassword, ...userWithoutPlaintext } = newUserFormData;
-    const passwordDigest = rawNewPassword ? await sha256Hex(rawNewPassword) : '';
+    const { password: _rawPass, ...userWithoutPlaintext } = newUserFormData;
+    const passwordDigest = await sha256Hex(cleanPassword);
 
-    const localUserEntry = {
-      ...userWithoutPlaintext,
-      id: Date.now(),
-      ...(passwordDigest ? { password_sha256: passwordDigest } : {}),
-      last_login: 'لم يسجل دخول بعد',
-      created_at: new Date().toISOString()
+    const requestPayload = {
+      ...newUserFormData,
+      full_name: cleanFullName,
+      username: cleanUsername,
+      password: cleanPassword,
+      email: cleanEmail
     };
 
-    const nextUsers = [localUserEntry, ...systemUsers];
-    setSystemUsers(nextUsers);
-    localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
+    const mut = await executeApiMutation('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(requestPayload)
+    });
 
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر إنشاء المستخدم على الخادم المركزي');
+      return;
+    }
+
+    let finalEntry;
+    if (!mut.offline && mut.ok && mut.json?.user) {
+      finalEntry = {
+        ...userWithoutPlaintext,
+        ...mut.json.user,
+        password_sha256: passwordDigest,
+        last_login: mut.json.user.last_login || 'لم يسجل دخول بعد'
+      };
+    } else {
+      const normNewUser = normalizeArabicText(cleanUsername);
+      const duplicateLocal = systemUsers.some(u => normalizeArabicText(u.username || '') === normNewUser);
+      if (duplicateLocal) {
+        alert('اسم المستخدم مسجل مسبقاً في هذا المتصفح، يرجى اختيار اسم دخول آخر');
+        return;
+      }
+      finalEntry = {
+        ...userWithoutPlaintext,
+        full_name: cleanFullName,
+        username: cleanUsername,
+        email: cleanEmail,
+        id: Date.now(),
+        password_sha256: passwordDigest,
+        last_login: 'لم يسجل دخول بعد',
+        created_at: new Date().toISOString()
+      };
+    }
+
+    const nextUsers = [finalEntry, ...systemUsers.filter(u => u.id !== finalEntry.id)];
+    setSystemUsers(nextUsers);
     try {
-      await apiFetch('/api/users', {
-        method: 'POST',
-        body: JSON.stringify({ ...newUserFormData, id: localUserEntry.id })
-      });
-    } catch (err) { }
+      localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
+    } catch (_) { }
 
     setShowAddUserModal(false);
+    setNewUserFormData(EMPTY_USER_FORM);
+    setSelectedForcePersonnel(null);
+    setShowNameSuggestions(false);
     recordLocalAuditEvent({
       username: user?.username || 'admin',
       actorFullName: user?.full_name || '',
       action: 'إضافة مستخدم وصلاحيات',
       status: 'success',
-      details: `إنشاء حساب (${localUserEntry.full_name} / ${localUserEntry.username})`
+      details: `إنشاء حساب (${finalEntry.full_name} / ${finalEntry.username})${mut.offline ? ' (محلي فقط)' : ''}`
     });
-    setNotificationMsg(`تمت إضافة وتفعيل حساب (${localUserEntry.full_name}) بنجاح`);
-    setTimeout(() => setNotificationMsg(''), 4500);
+    setNotificationMsg(
+      mut.offline
+        ? `⚠️ تم حفظ حساب (${finalEntry.full_name}) محلياً على هذا المتصفح فقط (بدون خادم متصل لن يعمل على الأجهزة الأخرى)`
+        : `✅ تمت إضافة وتفعيل حساب (${finalEntry.full_name}) في قاعدة البيانات المركزية بنجاح`
+    );
+    setTimeout(() => setNotificationMsg(''), 5500);
   };
 
   // Save edited user
@@ -1772,22 +1841,33 @@ export default function App() {
     if (!editingUserData) return;
 
     const { password: rawEditedPassword, ...cleanEditUser } = editingUserData;
-    const editedDigest = rawEditedPassword ? await sha256Hex(rawEditedPassword) : '';
+    const trimmedEditPassword = rawEditedPassword ? String(rawEditedPassword).trim() : '';
+    const editedDigest = trimmedEditPassword ? await sha256Hex(trimmedEditPassword) : '';
+
+    const mut = await executeApiMutation(`/api/users/${editingUserData.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...cleanEditUser,
+        ...(trimmedEditPassword ? { password: trimmedEditPassword } : {})
+      })
+    });
+
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر حفظ تعديل المستخدم على الخادم المركزي');
+      return;
+    }
+
     const localUpdatedUser = {
       ...cleanEditUser,
+      ...(mut.json?.user || {}),
       ...(editedDigest ? { password_sha256: editedDigest } : {})
     };
 
     const nextUsers = systemUsers.map(u => u.id === localUpdatedUser.id ? localUpdatedUser : u);
     setSystemUsers(nextUsers);
-    localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
-
     try {
-      await apiFetch(`/api/users/${editingUserData.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(editingUserData)
-      });
-    } catch (err) { }
+      localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
+    } catch (_) { }
 
     setShowEditUserModal(false);
     recordLocalAuditEvent({
@@ -1798,7 +1878,11 @@ export default function App() {
       details: `تحديث بيانات وصلاحيات (${editingUserData.full_name})`
     });
     setEditingUserData(null);
-    setNotificationMsg(`تم تحديث بيانات وصلاحيات (${editingUserData.full_name}) بنجاح`);
+    setNotificationMsg(
+      mut.offline
+        ? `⚠️ تم تحديث بيانات (${editingUserData.full_name}) محلياً على هذا المتصفح فقط`
+        : `✅ تم تحديث بيانات وصلاحيات (${editingUserData.full_name}) بنجاح`
+    );
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 
@@ -2270,6 +2354,29 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* Honest warning when running in static browser-only mode (GitHub Pages without live SQLite server) */}
+          {!String(token || '').startsWith('eyJ') && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1.5px solid #f59e0b',
+              borderRadius: '12px',
+              padding: '12px 16px',
+              marginBottom: '16px',
+              color: '#92400e',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              lineHeight: 1.7
+            }}>
+              <AlertCircle size={18} style={{ color: '#d97706', flexShrink: 0 }} />
+              <span>
+                تنبيه وضع GitHub Pages الثابت: هذا الرابط يعمل دون خادم قاعدة بيانات متصل، لذا فإن أي مستخدم جديد أو مدخل بيانات يتم إنشاؤه هنا يُحفظ في متصفح هذا الجهاز فقط ولا يظهر في الأجهزة الأخرى. لتسجيل دخول المستخدمين الجدد من أي جهاز، يجب تشغيل وفتح المنظومة عبر عنوان الخادم المركزي (مثل <code dir="ltr">http://عنوان-الخادم:5050</code>).
+              </span>
+            </div>
+          )}
 
           {/* User Stats Grid */}
           <div className="stats-summary-grid">
