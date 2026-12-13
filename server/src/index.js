@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { initDatabase, getDb } from './config/db.js';
 import { apiLimiter } from './middleware/rateLimitMiddleware.js';
@@ -76,6 +77,35 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+
+// Lightweight Gzip compression for JSON responses >= 1KB (dramatically accelerates large lists over LAN/WAN)
+app.use((req, res, next) => {
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (!acceptEnc.includes('gzip')) return next();
+
+  const origJson = res.json.bind(res);
+  res.json = (payload) => {
+    try {
+      const jsonStr = JSON.stringify(payload);
+      if (Buffer.byteLength(jsonStr, 'utf8') < 1024) {
+        return origJson(payload);
+      }
+      zlib.gzip(jsonStr, { level: 6 }, (err, compressed) => {
+        if (err || res.headersSent) return origJson(payload);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Length', compressed.length);
+        res.end(compressed);
+      });
+      return res;
+    } catch (_) {
+      return origJson(payload);
+    }
+  };
+  next();
+});
+
 app.use('/api', apiLimiter);
 
 // Global mutation audit hook for modules without bespoke writeAuditLog calls
@@ -165,9 +195,64 @@ const possibleStaticDirs = [
 let staticDir = possibleStaticDirs.find((d) => fs.existsSync(d) && fs.existsSync(path.join(d, 'index.html')));
 
 if (staticDir) {
-  app.use(express.static(staticDir));
+  const gzipAssetCache = new Map();
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (!acceptEnc.includes('gzip') || !/\.(js|css|json|svg)$/i.test(req.path)) return next();
+
+    const relPath = decodeURIComponent(req.path).replace(/^\/+/, '');
+    const absPath = path.resolve(staticDir, relPath);
+    if (!absPath.startsWith(path.resolve(staticDir)) || !fs.existsSync(absPath)) return next();
+
+    const cached = gzipAssetCache.get(absPath);
+    const ext = path.extname(absPath).toLowerCase();
+    const mime =
+      ext === '.js' ? 'application/javascript; charset=utf-8'
+        : ext === '.css' ? 'text/css; charset=utf-8'
+          : ext === '.svg' ? 'image/svg+xml'
+            : 'application/json; charset=utf-8';
+    const cacheHeader = req.path.includes('/assets/')
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=300';
+
+    if (cached) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Cache-Control', cacheHeader);
+      res.setHeader('Content-Length', cached.length);
+      return res.end(cached);
+    }
+
+    fs.readFile(absPath, (err, raw) => {
+      if (err || !raw || raw.length < 1024) return next();
+      zlib.gzip(raw, { level: 6 }, (zErr, gz) => {
+        if (zErr || res.headersSent) return next();
+        if (gzipAssetCache.size < 80) gzipAssetCache.set(absPath, gz);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Cache-Control', cacheHeader);
+        res.setHeader('Content-Length', gz.length);
+        res.end(gz);
+      });
+    });
+  });
+
+  app.use(express.static(staticDir, {
+    maxAge: '7d',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    }
+  }));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(staticDir, 'index.html'));
   });
 }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { normalizeArabicText } from './utils/arabicUtils.js';
-import { apiFetch, executeApiMutation, getAuthToken, sha256Hex } from './utils/apiClient.js';
+import { apiFetch, executeApiMutation, getAuthToken, isStaticPagesHost, sha256Hex } from './utils/apiClient.js';
 import {
   LayoutDashboard,
   Radio,
@@ -202,6 +202,33 @@ const SLIDES = [
   }
 ];
 
+const LiveTopbarClock = React.memo(function LiveTopbarClock() {
+  const [nowStr, setNowStr] = useState(() => ({
+    date: new Date().toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
+    time: new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' })
+  }));
+
+  useEffect(() => {
+    const tick = () => {
+      const d = new Date();
+      const nextTime = d.toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' });
+      const nextDate = d.toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      setNowStr((prev) => (prev.time === nextTime && prev.date === nextDate ? prev : { date: nextDate, time: nextTime }));
+    };
+    const id = setInterval(tick, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div className="topbar-calendar-pill" title="التاريخ والوقت الحالي">
+      <Calendar size={15} color="#1e3a8a" />
+      <span>{nowStr.date}</span>
+      <span className="topbar-calendar-sep">•</span>
+      <span className="topbar-calendar-time">{nowStr.time}</span>
+    </div>
+  );
+});
+
 export default function App() {
   const [user, setUser] = useState(() => {
     // Strictly show the official Login Screen upon opening the system
@@ -323,13 +350,9 @@ export default function App() {
   // Carousel Slide State
   const [activeSlide, setActiveSlide] = useState(0);
 
-  // Live Clock State
-  const [currentTime, setCurrentTime] = useState(
-    new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' })
-  );
-
   // Global Notification Banner State
   const [notificationMsg, setNotificationMsg] = useState('');
+  const lastForceSyncRef = useRef(0);
 
   // General Force: Start lightweight from cache or sync from live SQLite API; static bundle loads lazily offline
   const [forceMembers, setForceMembers] = useState(() => {
@@ -360,8 +383,14 @@ export default function App() {
 
   // Live Central Force Synchronization Handler across authenticated devices
   const fetchForceFromServer = useCallback(async (silent = true) => {
+    if (isStaticPagesHost()) return false;
     const activeToken = getAuthToken();
     if (!activeToken) return false;
+    const nowMs = Date.now();
+    if (silent && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 15000) {
+      return true;
+    }
+    lastForceSyncRef.current = nowMs;
 
     try {
       // Support lightweight SQLite endpoint (?lite=1 omits bulky base64 photos) and fallback PHP endpoints
@@ -424,16 +453,18 @@ export default function App() {
             return mergedItem;
           });
 
-          try {
-            const lightForStorage = merged.map((m) => {
-              if (m.photo && m.photo.startsWith('data:')) {
-                const { photo, ...rest } = m;
-                return rest;
-              }
-              return m;
-            });
-            localStorage.setItem('ubari_force_members', JSON.stringify(lightForStorage));
-          } catch (e) { }
+          setTimeout(() => {
+            try {
+              const lightForStorage = merged.map((m) => {
+                if (m.photo && m.photo.startsWith('data:')) {
+                  const { photo, ...rest } = m;
+                  return rest;
+                }
+                return m;
+              });
+              localStorage.setItem('ubari_force_members', JSON.stringify(lightForStorage));
+            } catch (e) { }
+          }, 0);
           return merged;
         });
 
@@ -603,22 +634,24 @@ export default function App() {
       ];
 
       let res = null;
-      for (const ep of apiEndpoints) {
-        try {
-          const r = await fetch(ep, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          const isJson = (r.headers?.get('content-type') || '').includes('application/json');
-          if (r.status === 404 || r.status === 405 || !isJson) continue;
-          if (!r.ok) {
-            const errJson = await r.json().catch(() => null);
-            return { success: false, message: errJson?.message || 'فشل التحقق أو رفض الخادم التعديل' };
-          }
-          res = r;
-          break;
-        } catch (e) { }
+      if (!isStaticPagesHost()) {
+        for (const ep of apiEndpoints) {
+          try {
+            const r = await fetch(ep, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            const isJson = (r.headers?.get('content-type') || '').includes('application/json');
+            if (r.status === 404 || r.status === 405 || !isJson) continue;
+            if (!r.ok) {
+              const errJson = await r.json().catch(() => null);
+              return { success: false, message: errJson?.message || 'فشل التحقق أو رفض الخادم التعديل' };
+            }
+            res = r;
+            break;
+          } catch (e) { }
+        }
       }
 
       if (res) {
@@ -888,21 +921,14 @@ export default function App() {
     };
   }, [fetchForceFromServer, user, token]);
 
-  // Auto Advance Carousel
+  // Auto Advance Carousel ONLY on Login screen (never re-render root App when logged in)
   useEffect(() => {
+    if (user) return;
     const interval = setInterval(() => {
       setActiveSlide((prev) => (prev === 0 ? 1 : 0));
     }, 6000);
     return () => clearInterval(interval);
-  }, []);
-
-  // Update Clock
-  useEffect(() => {
-    const clock = setInterval(() => {
-      setCurrentTime(new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }));
-    }, 1000);
-    return () => clearInterval(clock);
-  }, []);
+  }, [user]);
 
   // Handle Login
   const handleLogin = async (e) => {
@@ -921,10 +947,11 @@ export default function App() {
 
     const normId = normalizeArabicText(cleanId);
 
-    // 1. First attempt login through backend API
+    // 1. First attempt login through backend API (skip network round-trip on static github.io)
     let backendResponded = false;
-    try {
-      const response = await fetch('/api/auth/login', {
+    if (!isStaticPagesHost()) {
+      try {
+        const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: cleanId, password: cleanPass })
@@ -999,8 +1026,9 @@ export default function App() {
         setIsLoading(false);
         return;
       }
-    } catch (apiErr) {
-      console.warn('API authentication network attempt notice:', apiErr);
+      } catch (apiErr) {
+        console.warn('API authentication network attempt notice:', apiErr);
+      }
     }
 
     if (backendResponded) {
@@ -2691,15 +2719,8 @@ export default function App() {
                 <Settings size={16} style={{ color: '#64748b', flexShrink: 0 }} />
               </button>
 
-              {/* Crisp Single-Line Calendar & Live Clock */}
-              <div className="topbar-calendar-pill" title="التاريخ والوقت الحالي">
-                <Calendar size={15} color="#1e3a8a" />
-                <span>
-                  {new Date().toLocaleDateString('ar-LY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                </span>
-                <span className="topbar-calendar-sep">•</span>
-                <span className="topbar-calendar-time">{currentTime}</span>
-              </div>
+              {/* Isolated Live Topbar Clock (no root App re-renders) */}
+              <LiveTopbarClock />
 
               {/* Director-Only System Monitoring Notifications Bell */}
               <DirectorNotificationsBell

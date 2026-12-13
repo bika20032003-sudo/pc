@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { printInquirySurveyForm } from '../utils/inquiryFormPrintTemplate';
+import { isStaticPagesHost } from '../utils/apiClient';
 
 // Helper: Normalize Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to standard English ASCII digits (0123456789)
 function sanitizeDigits(val) {
@@ -301,31 +302,33 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
       return;
     }
 
-    // 1. محاولة التحقق الفوري من الخادم المركزي (Node / cPanel) لجلب أحدث نسخة معتمدة دون كشف بقية السجلات
-    for (const ep of ['api/force/self-inquiry', '/api/force/self-inquiry', 'api/get-force.php', '/api/get-force.php']) {
-      try {
-        const res = await fetch(ep, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: cleanId, record_number: cleanRecord })
-        });
-        const isJson = (res.headers?.get('content-type') || '').includes('application/json');
-        if (res.status === 404 || res.status === 405 || !isJson) continue;
-        const json = await res.json().catch(() => null);
-        if (res.ok && json && json.success && json.data) {
-          const verifiedObj = { ...json.data, family_record: json.data.family_record || cleanRecord };
-          if (onMemberVerified) {
-            onMemberVerified(verifiedObj, { boundRecord: Boolean(json.boundRecord) });
+    // 1. محاولة التحقق الفوري من الخادم المركزي (تخطي تلقائي على استضافة GitHub Pages الثابتة لتسريع الاستعلام)
+    if (!isStaticPagesHost()) {
+      for (const ep of ['api/force/self-inquiry', '/api/force/self-inquiry', 'api/get-force.php', '/api/get-force.php']) {
+        try {
+          const res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: cleanId, record_number: cleanRecord })
+          });
+          const isJson = (res.headers?.get('content-type') || '').includes('application/json');
+          if (res.status === 404 || res.status === 405 || !isJson) continue;
+          const json = await res.json().catch(() => null);
+          if (res.ok && json && json.success && json.data) {
+            const verifiedObj = { ...json.data, family_record: json.data.family_record || cleanRecord };
+            if (onMemberVerified) {
+              onMemberVerified(verifiedObj, { boundRecord: Boolean(json.boundRecord) });
+            }
+            loadMemberIntoForm(verifiedObj);
+            return;
           }
-          loadMemberIntoForm(verifiedObj);
-          return;
-        }
-        if (res.status === 403 || res.status === 400 || res.status === 429) {
-          setSearchError(json?.message || 'رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري.');
-          setVerifiedMember(null);
-          return;
-        }
-      } catch (_) {}
+          if (res.status === 403 || res.status === 400 || res.status === 429) {
+            setSearchError(json?.message || 'رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري.');
+            setVerifiedMember(null);
+            return;
+          }
+        } catch (_) {}
+      }
     }
 
     // 2. التحقق المحلي الاحتياطي في وضع العرض الثابت (دمج الذاكرة + الكاش + السجل المركزي الكامل 2211 لضمان شمول جميع المنتسبين)

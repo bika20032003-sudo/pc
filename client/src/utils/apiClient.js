@@ -3,6 +3,14 @@
  * Ensures all requests carry the active JWT Bearer token (moi_token) cleanly.
  */
 
+export function isStaticPagesHost() {
+  try {
+    return typeof window !== 'undefined' && /\.github\.io$/i.test(window.location?.hostname || '');
+  } catch (_) {
+    return false;
+  }
+}
+
 export function getAuthToken() {
   try {
     if (!sessionStorage.getItem('moi_session_active')) return '';

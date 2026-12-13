@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useDeferredValue } from 'react';
 import {
   Users,
   Shield,
@@ -73,6 +73,17 @@ const EMPTY_FORCE_FORM = {
   bank_branch: 'فرع أوباري',
   account_number: ''
 };
+
+const AR_COLLATOR = new Intl.Collator('ar-LY', { sensitivity: 'base' });
+
+function sortForceList(list, rankScoreMap) {
+  return [...list].sort((a, b) => {
+    const scoreA = rankScoreMap ? (rankScoreMap.get(a) ?? getMilitaryRankScore(a.rank || a.job_title, a.type)) : getMilitaryRankScore(a.rank || a.job_title, a.type);
+    const scoreB = rankScoreMap ? (rankScoreMap.get(b) ?? getMilitaryRankScore(b.rank || b.job_title, b.type)) : getMilitaryRankScore(b.rank || b.job_title, b.type);
+    if (scoreA !== scoreB) return scoreA - scoreB;
+    return AR_COLLATOR.compare(a.name ? String(a.name).trim() : '', b.name ? String(b.name).trim() : '');
+  });
+}
 
 // Score hierarchy for Libyan Police / Security Ranks (1 = highest: لواء, down to شرطي = 17, civilians = 1000)
 const getMilitaryRankScore = (rawRank, type) => {
@@ -380,9 +391,85 @@ export default function ForceSection({
     return map;
   }, []);
 
+  // Precompute rank scores, search blobs, and type totals in a single pass when forceMembers updates
+  const { rankScoreMap, searchBlobMap, policeTotal, civilTotal, uniqueDepartments, statusStats } = useMemo(() => {
+    const rMap = new WeakMap();
+    const sMap = new WeakMap();
+    const deptSet = new Set();
+    let police = 0;
+    let civil = 0;
+    let onDuty = 0;
+    let onLeave = 0;
+    let onSuspended = 0;
+    let penalizedCount = 0;
+    let selfUpdatedCount = 0;
+
+    for (let i = 0; i < forceMembers.length; i++) {
+      const m = forceMembers[i];
+      if (!m) continue;
+
+      if (m.type === 'شرطي') police++;
+      else if (m.type === 'مدني') civil++;
+
+      if (m.department && m.department.trim()) deptSet.add(m.department.trim());
+
+      const st = (m.job_status || m.status || 'على رأس العمل').trim();
+      if (st.includes('إجازة')) onLeave++;
+      else if (st.includes('موقوف') || st.includes('إيقاف') || st.includes('معلق')) onSuspended++;
+      else onDuty++;
+
+      if (m.self_updated) selfUpdatedCount++;
+
+      const isPenalized =
+        penalizedMembersMap.has(String(m.national_id || '').trim()) ||
+        penalizedMembersMap.has(String(m.military_number || '').trim()) ||
+        penalizedMembersMap.has(String(m.financial_number || m.job_number || '').trim()) ||
+        penalizedMembersMap.has(normalizeArabicText(m.name || ''));
+      if (isPenalized) penalizedCount++;
+
+      rMap.set(m, getMilitaryRankScore(m.rank || m.job_title, m.type));
+      sMap.set(
+        m,
+        [
+          m.name,
+          m.financial_number,
+          m.job_number,
+          m.national_id,
+          m.family_record,
+          m.phone,
+          m.mother_name,
+          m.wife_name,
+          m.residence,
+          m.tribe_city,
+          m.email,
+          m.bank_name,
+          m.account_number,
+          m.appointment_decision,
+          m.job_title,
+          m.department,
+          m.job_status
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      );
+    }
+
+    return {
+      rankScoreMap: rMap,
+      searchBlobMap: sMap,
+      policeTotal: police,
+      civilTotal: civil,
+      uniqueDepartments: Array.from(deptSet).sort(),
+      statusStats: { onDuty, onLeave, onSuspended, penalizedCount, selfUpdatedCount }
+    };
+  }, [forceMembers, penalizedMembersMap]);
+
+  const deferredSearchTerm = useDeferredValue(forceSearchTerm);
+
   // Filtered & Sorted Members
   const filteredMembers = useMemo(() => {
-    const term = forceSearchTerm.trim().toLowerCase();
+    const term = deferredSearchTerm.trim().toLowerCase();
     const list = forceMembers.filter((m) => {
       const matchesType = typeFilter === 'الكل' || m.type === typeFilter;
       if (!matchesType) return false;
@@ -419,70 +506,11 @@ export default function ForceSection({
       }
 
       if (!term) return true;
-      return (
-        (m.name && m.name.toLowerCase().includes(term)) ||
-        (m.financial_number && String(m.financial_number).includes(term)) ||
-        (m.job_number && String(m.job_number).toLowerCase().includes(term)) ||
-        (m.national_id && String(m.national_id).includes(term)) ||
-        (m.family_record && String(m.family_record).includes(term)) ||
-        (m.phone && String(m.phone).includes(term)) ||
-        (m.mother_name && m.mother_name.toLowerCase().includes(term)) ||
-        (m.wife_name && m.wife_name.toLowerCase().includes(term)) ||
-        (m.residence && m.residence.toLowerCase().includes(term)) ||
-        (m.tribe_city && m.tribe_city.toLowerCase().includes(term)) ||
-        (m.email && m.email.toLowerCase().includes(term)) ||
-        (m.bank_name && m.bank_name.toLowerCase().includes(term)) ||
-        (m.account_number && String(m.account_number).includes(term)) ||
-        (m.appointment_decision && m.appointment_decision.toLowerCase().includes(term)) ||
-        (m.job_title && m.job_title.toLowerCase().includes(term)) ||
-        (m.department && m.department.toLowerCase().includes(term)) ||
-        (m.job_status && m.job_status.toLowerCase().includes(term))
-      );
+      return (searchBlobMap.get(m) || '').includes(term);
     });
 
-    return list.sort((a, b) => {
-      const scoreA = getMilitaryRankScore(a.rank || a.job_title, a.type);
-      const scoreB = getMilitaryRankScore(b.rank || b.job_title, b.type);
-
-      if (scoreA !== scoreB) {
-        return scoreA - scoreB;
-      }
-
-      const nameA = a.name ? String(a.name).trim() : '';
-      const nameB = b.name ? String(b.name).trim() : '';
-      return nameA.localeCompare(nameB, 'ar-LY', { sensitivity: 'base' });
-    });
-  }, [forceMembers, forceSearchTerm, typeFilter, statusFilter, rankFilter, penalizedMembersMap]);
-
-  // Unique Departments List
-  const uniqueDepartments = useMemo(() => {
-    const set = new Set();
-    forceMembers.forEach(m => {
-      if (m.department && m.department.trim()) set.add(m.department.trim());
-    });
-    return Array.from(set).sort();
-  }, [forceMembers]);
-
-  // Live Status Stats across all members
-  const statusStats = useMemo(() => {
-    let onDuty = 0, onLeave = 0, onSuspended = 0, penalizedCount = 0, selfUpdatedCount = 0;
-    forceMembers.forEach(m => {
-      const st = (m.job_status || m.status || 'على رأس العمل').trim();
-      if (st.includes('إجازة')) onLeave++;
-      else if (st.includes('موقوف') || st.includes('إيقاف') || st.includes('معلق')) onSuspended++;
-      else onDuty++;
-
-      if (m.self_updated) selfUpdatedCount++;
-
-      const isPenalized =
-        penalizedMembersMap.has(String(m.national_id || '').trim()) ||
-        penalizedMembersMap.has(String(m.military_number || '').trim()) ||
-        penalizedMembersMap.has(String(m.financial_number || m.job_number || '').trim()) ||
-        penalizedMembersMap.has(normalizeArabicText(m.name || ''));
-      if (isPenalized) penalizedCount++;
-    });
-    return { onDuty, onLeave, onSuspended, penalizedCount, selfUpdatedCount };
-  }, [forceMembers, penalizedMembersMap]);
+    return sortForceList(list, rankScoreMap);
+  }, [forceMembers, deferredSearchTerm, typeFilter, statusFilter, rankFilter, penalizedMembersMap, rankScoreMap, searchBlobMap]);
 
   // Pagination calculation
   const totalPages = Math.ceil(filteredMembers.length / rowsPerPage) || 1;
@@ -491,25 +519,11 @@ export default function ForceSection({
     return filteredMembers.slice(start, start + rowsPerPage);
   }, [filteredMembers, currentPage, rowsPerPage]);
 
-  const policeTotal = forceMembers.filter(m => m.type === 'شرطي').length;
-  const civilTotal = forceMembers.filter(m => m.type === 'مدني').length;
-
-  // Fully sorted list of all force members (by military rank score, then alphabetically)
+  // Lazily sorted full list (only computed when Roster Print modal is opened)
   const sortedAllMembers = useMemo(() => {
-    const list = [...forceMembers];
-    return list.sort((a, b) => {
-      const scoreA = getMilitaryRankScore(a.rank || a.job_title, a.type);
-      const scoreB = getMilitaryRankScore(b.rank || b.job_title, b.type);
-
-      if (scoreA !== scoreB) {
-        return scoreA - scoreB;
-      }
-
-      const nameA = a.name ? String(a.name).trim() : '';
-      const nameB = b.name ? String(b.name).trim() : '';
-      return nameA.localeCompare(nameB, 'ar-LY', { sensitivity: 'base' });
-    });
-  }, [forceMembers]);
+    if (!showRosterModal) return [];
+    return sortForceList(forceMembers, rankScoreMap);
+  }, [forceMembers, showRosterModal, rankScoreMap]);
 
   // Dynamic Roster Selection List based on Category, Specific Rank, Status, and Scope
   const rosterSelectedList = useMemo(() => {
