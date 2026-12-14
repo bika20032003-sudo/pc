@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { printInquirySurveyForm } from '../utils/inquiryFormPrintTemplate';
-import { isStaticPagesHost } from '../utils/apiClient';
+import { isUnlinkedStaticHost, resolveApiUrl } from '../utils/apiClient';
 
 // Helper: Normalize Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to standard English ASCII digits (0123456789)
 function sanitizeDigits(val) {
@@ -302,11 +302,11 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
       return;
     }
 
-    // 1. محاولة التحقق الفوري من الخادم المركزي (تخطي تلقائي على استضافة GitHub Pages الثابتة لتسريع الاستعلام)
-    if (!isStaticPagesHost()) {
+    // 1. محاولة التحقق الفوري من الخادم المركزي (تخطي تلقائي عند غياب خادم مربوط على GitHub Pages)
+    if (!isUnlinkedStaticHost()) {
       for (const ep of ['api/force/self-inquiry', '/api/force/self-inquiry', 'api/get-force.php', '/api/get-force.php']) {
         try {
-          const res = await fetch(ep, {
+          const res = await fetch(resolveApiUrl(ep), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ identifier: cleanId, record_number: cleanRecord })

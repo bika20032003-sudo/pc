@@ -268,20 +268,22 @@ export default function ForceSection({
     };
 
     if (editingMemberId) {
-      let savedRecord = { ...normalizedPayload, id: editingMemberId };
-      let syncWarning = '';
-      try {
-        const res = await apiFetch(`/api/force/${editingMemberId}`, {
-          method: 'PUT',
-          body: JSON.stringify(normalizedPayload)
-        });
-        const json = await res.json().catch(() => null);
-        if (res.ok && json?.success && json.data) {
-          savedRecord = json.data;
-        } else if (!res.ok && res.status !== 404) {
-          syncWarning = json?.message || `تعذر الحفظ في قاعدة البيانات (رمز ${res.status})`;
+      const mut = await executeApiMutation(`/api/force/${editingMemberId}`, {
+        method: 'PUT',
+        body: JSON.stringify(normalizedPayload)
+      });
+
+      if (!mut.offline && !mut.ok) {
+        if (setNotificationMsg) {
+          setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ التعديل في قاعدة البيانات'}`);
+          setTimeout(() => setNotificationMsg(''), 5000);
         }
-      } catch (_) {}
+        return;
+      }
+
+      const savedRecord = (!mut.offline && mut.ok && mut.json?.data)
+        ? mut.json.data
+        : { ...normalizedPayload, id: editingMemberId };
 
       const updated = forceMembers.map((m) =>
         m.id === editingMemberId ? { ...m, ...savedRecord, id: savedRecord.id || editingMemberId } : m
@@ -290,35 +292,37 @@ export default function ForceSection({
 
       if (setNotificationMsg) {
         setNotificationMsg(
-          syncWarning
-            ? `⚠️ تم التعديل محلياً لكن ${syncWarning}`
-            : `✅ تم حفظ وتحديث بيانات (${savedRecord.name}) في قاعدة البيانات بنجاح`
+          mut.offline
+            ? `⚠️ تم تعديل (${savedRecord.name}) محلياً (غير متصل بخادم المزامنة)`
+            : `✅ تم حفظ وتحديث بيانات (${savedRecord.name}) في قاعدة البيانات المركزية بنجاح`
         );
       }
     } else {
-      let createdRecord = { ...normalizedPayload, id: Date.now() };
-      let syncWarning = '';
-      try {
-        const res = await apiFetch('/api/force', {
-          method: 'POST',
-          body: JSON.stringify(normalizedPayload)
-        });
-        const json = await res.json().catch(() => null);
-        if (res.ok && json?.success && json.data) {
-          createdRecord = json.data;
-        } else if (!res.ok && res.status !== 404) {
-          syncWarning = json?.message || `تعذر الحفظ في قاعدة البيانات (رمز ${res.status})`;
+      const mut = await executeApiMutation('/api/force', {
+        method: 'POST',
+        body: JSON.stringify(normalizedPayload)
+      });
+
+      if (!mut.offline && !mut.ok) {
+        if (setNotificationMsg) {
+          setNotificationMsg(`⚠️ ${mut.message || 'تعذر إضافة القيد إلى قاعدة البيانات'}`);
+          setTimeout(() => setNotificationMsg(''), 5000);
         }
-      } catch (_) {}
+        return;
+      }
+
+      const createdRecord = (!mut.offline && mut.ok && mut.json?.data)
+        ? mut.json.data
+        : { ...normalizedPayload, id: Date.now() };
 
       const updated = [createdRecord, ...forceMembers];
       persistLocal(updated);
 
       if (setNotificationMsg) {
         setNotificationMsg(
-          syncWarning
-            ? `⚠️ تم الحفظ محلياً لكن ${syncWarning}`
-            : `✅ تم حفظ وتوثيق بيانات (${createdRecord.name}) في قاعدة البيانات بنجاح`
+          mut.offline
+            ? `⚠️ تم حفظ قيد (${createdRecord.name}) محلياً (غير متصل بخادم المزامنة)`
+            : `✅ تم حفظ وتوثيق بيانات (${createdRecord.name}) في قاعدة البيانات المركزية بنجاح`
         );
       }
     }

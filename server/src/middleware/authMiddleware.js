@@ -60,22 +60,42 @@ export function optionalAuth(req, res, next) {
 }
 
 /**
- * وسيط التحقق من الصلاحيات الإدارية والقيادية
+ * وسيط التحقق من الصلاحيات الإدارية والقيادية (تحقق لحظي من قاعدة البيانات لشمول الحسابات كاملة الصلاحيات)
  */
-export function requireAdmin(req, res, next) {
-  if (!req.user) {
-    return res.status(401).json({ success: false, message: 'يتطلب هذا الإجراء تسجيل الدخول' });
-  }
+export async function requireAdmin(req, res, next) {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ success: false, message: 'يتطلب هذا الإجراء تسجيل الدخول' });
+    }
 
-  const role = req.user.role;
-  if (role === 'super_admin' || role === 'admin') {
-    return next();
-  }
+    const { db } = getDb();
+    const dbUser = await db.get(
+      'SELECT id, username, rank_title, role, allowed_sections, status FROM users WHERE id = ?',
+      [req.user.id]
+    );
 
-  return res.status(403).json({
-    success: false,
-    message: 'عذراً، هذا الإجراء مخصص للقيادة والمسؤولين فقط ولا تملك الصلاحية الكافية'
-  });
+    if (!dbUser || dbUser.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
+    }
+
+    const userSections = parseAllowedSections(dbUser.allowed_sections, dbUser.role, dbUser.username);
+    const hasFullPermissions =
+      dbUser.role === 'super_admin' ||
+      dbUser.role === 'admin' ||
+      dbUser.role === 'director' ||
+      (Array.isArray(userSections) && (userSections.includes('all') || userSections.includes('user_management')));
+
+    if (hasFullPermissions) {
+      return next();
+    }
+
+    return res.status(403).json({
+      success: false,
+      message: 'عذراً، هذا الإجراء مخصص للقيادة والمسؤولين ذوي الصلاحيات الكاملة فقط'
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 /**
@@ -98,7 +118,7 @@ export function requireSectionAccess(...allowedSectionIds) {
         return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
       }
 
-      if (dbUser.role === 'super_admin' || dbUser.role === 'admin') {
+      if (dbUser.role === 'super_admin' || dbUser.role === 'admin' || dbUser.role === 'director') {
         return next();
       }
 

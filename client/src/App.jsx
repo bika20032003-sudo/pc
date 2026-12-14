@@ -1,6 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { normalizeArabicText } from './utils/arabicUtils.js';
-import { apiFetch, executeApiMutation, getAuthToken, isStaticPagesHost, sha256Hex } from './utils/apiClient.js';
+import {
+  apiFetch,
+  executeApiMutation,
+  getAuthToken,
+  getServerBaseUrl,
+  isStaticPagesHost,
+  isUnlinkedStaticHost,
+  promptConfigureServerUrl,
+  resolveApiUrl,
+  sha256Hex
+} from './utils/apiClient.js';
 import {
   LayoutDashboard,
   Radio,
@@ -393,11 +403,11 @@ export default function App() {
 
   // Live Central Force Synchronization Handler across authenticated devices
   const fetchForceFromServer = useCallback(async (silent = true) => {
-    if (isStaticPagesHost()) return false;
+    if (isUnlinkedStaticHost()) return false;
     const activeToken = getAuthToken();
     if (!activeToken) return false;
     const nowMs = Date.now();
-    if (silent && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 15000) {
+    if (silent && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 2500) {
       return true;
     }
     lastForceSyncRef.current = nowMs;
@@ -644,10 +654,10 @@ export default function App() {
       ];
 
       let res = null;
-      if (!isStaticPagesHost()) {
+      if (!isUnlinkedStaticHost()) {
         for (const ep of apiEndpoints) {
           try {
-            const r = await fetch(ep, {
+            const r = await fetch(resolveApiUrl(ep), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload)
@@ -924,10 +934,19 @@ export default function App() {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchForceFromServer(true);
       }
-    }, 90000);
+    }, 20000);
+    const handleTabResumeSync = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchForceFromServer(true);
+      }
+    };
+    window.addEventListener('focus', handleTabResumeSync);
+    document.addEventListener('visibilitychange', handleTabResumeSync);
     return () => {
       cancelled = true;
       clearInterval(syncInterval);
+      window.removeEventListener('focus', handleTabResumeSync);
+      document.removeEventListener('visibilitychange', handleTabResumeSync);
     };
   }, [fetchForceFromServer, user, token]);
 
@@ -957,11 +976,11 @@ export default function App() {
 
     const normId = normalizeArabicText(cleanId);
 
-    // 1. First attempt login through backend API (skip network round-trip on static github.io)
+    // 1. First attempt login through backend API (skip network round-trip only if unlinked static github.io)
     let backendResponded = false;
-    if (!isStaticPagesHost()) {
+    if (!isUnlinkedStaticHost()) {
       try {
-        const response = await fetch('/api/auth/login', {
+        const response = await fetch(resolveApiUrl('/api/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identifier: cleanId, password: cleanPass })
@@ -1924,7 +1943,7 @@ export default function App() {
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 
-  const handleToggleUserStatus = (id) => {
+  const handleToggleUserStatus = async (id) => {
     const userToToggle = systemUsers.find(u => u.id === id);
     if (!userToToggle) return;
     if (id === 1) {
@@ -1932,14 +1951,18 @@ export default function App() {
       return;
     }
     const newStatus = userToToggle.status === 'active' ? 'suspended' : 'active';
-    const nextUsers = systemUsers.map(u => u.id === id ? { ...u, status: newStatus } : u);
-    setSystemUsers(nextUsers);
-    localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
-
-    apiFetch(`/api/users/${id}`, {
+    const mut = await executeApiMutation(`/api/users/${id}`, {
       method: 'PUT',
       body: JSON.stringify({ status: newStatus })
-    }).catch(() => { });
+    });
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر تغيير حالة الحساب على الخادم');
+      return;
+    }
+
+    const nextUsers = systemUsers.map(u => u.id === id ? { ...u, status: newStatus } : u);
+    setSystemUsers(nextUsers);
+    try { localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers)); } catch (_) { }
 
     setNotificationMsg(`تم ${newStatus === 'active' ? 'تنشيط' : 'تعليق'} حساب (${userToToggle.full_name}) بنجاح`);
     setTimeout(() => setNotificationMsg(''), 4000);
@@ -1969,17 +1992,19 @@ export default function App() {
     setShowDeleteUserModal(true);
   };
 
-  // Confirm and Execute User Deletion
+  // Confirm and Execute User Deletion (Real Deletion in SQLite & State)
   const handleConfirmDeleteUser = async () => {
     if (!userToDelete) return;
     const { id, full_name } = userToDelete;
+    const mut = await executeApiMutation(`/api/users/${id}`, { method: 'DELETE' });
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر حذف المستخدم من قاعدة البيانات المركزية');
+      return;
+    }
+
     const nextUsers = systemUsers.filter(u => u.id !== id);
     setSystemUsers(nextUsers);
-    localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
-
-    try {
-      await apiFetch(`/api/users/${id}`, { method: 'DELETE' });
-    } catch (err) { }
+    try { localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers)); } catch (_) { }
 
     setShowDeleteUserModal(false);
     recordLocalAuditEvent({
@@ -1990,7 +2015,11 @@ export default function App() {
       details: `حذف الحساب (${full_name})`
     });
     setUserToDelete(null);
-    setNotificationMsg(`تم حذف حساب (${full_name}) بنجاح وإلغاء كافة صلاحياته الأمنية`);
+    setNotificationMsg(
+      mut.offline
+        ? `⚠️ تم حذف حساب (${full_name}) محلياً على هذا المتصفح فقط`
+        : `✅ تم حذف حساب (${full_name}) نهائياً من قاعدة البيانات وإلغاء صلاحياته`
+    );
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 
@@ -2393,7 +2422,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Honest warning when running in static browser-only mode (GitHub Pages without live SQLite server) */}
+          {/* Honest warning & remote server link trigger when running in unlinked browser-only mode */}
           {!String(token || '').startsWith('eyJ') && (
             <div style={{
               background: '#fffbeb',
@@ -2406,13 +2435,36 @@ export default function App() {
               fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
               gap: '10px',
               lineHeight: 1.7
             }}>
-              <AlertCircle size={18} style={{ color: '#d97706', flexShrink: 0 }} />
-              <span>
-                تنبيه وضع GitHub Pages الثابت: هذا الرابط يعمل دون خادم قاعدة بيانات متصل، لذا فإن أي مستخدم جديد أو مدخل بيانات يتم إنشاؤه هنا يُحفظ في متصفح هذا الجهاز فقط ولا يظهر في الأجهزة الأخرى. لتسجيل دخول المستخدمين الجدد من أي جهاز، يجب تشغيل وفتح المنظومة عبر عنوان الخادم المركزي (مثل <code dir="ltr">http://عنوان-الخادم:5050</code>).
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1 }}>
+                <AlertCircle size={18} style={{ color: '#d97706', flexShrink: 0 }} />
+                <span>
+                  {getServerBaseUrl()
+                    ? `تم تسجيل الدخول بوضع محلي رغم وجود رابط خادم (${getServerBaseUrl()}). أعد تسجيل الدخول لتفعيل المزامنة المركزية.`
+                    : 'وضع العرض الثابت بدون خادم: أي إضافة أو حذف هنا يُحفظ في متصفح هذا الجهاز فقط. للمزامنة الكاملة عبر جميع الأجهزة من GitHub Pages، اربط رابط الخادم المركزي HTTPS (مثل Tailscale Funnel أو Cloudflare Tunnel) أو افتح المنظومة عبر عنوان الخادم المحلي.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={promptConfigureServerUrl}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #d97706',
+                  background: '#ffffff',
+                  color: '#92400e',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {getServerBaseUrl() ? 'تعديل رابط الخادم' : 'ربط الخادم المركزي للمزامنة'}
+              </button>
             </div>
           )}
 
@@ -4027,8 +4079,32 @@ export default function App() {
               </form>
             )}
 
-            {/* Links and Directorate Social */}
-            <div className="auth-footer">
+            {/* Links, Sync Server Link, and Directorate Social */}
+            <div className="auth-footer" style={{ gap: '10px', flexWrap: 'wrap' }}>
+              {(isStaticPagesHost() || getServerBaseUrl()) && (
+                <button
+                  type="button"
+                  onClick={promptConfigureServerUrl}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '20px',
+                    border: getServerBaseUrl() ? '1px solid #16a34a' : '1px solid #cbd5e1',
+                    background: getServerBaseUrl() ? '#f0fdf4' : '#f8fafc',
+                    color: getServerBaseUrl() ? '#166534' : '#334155',
+                    fontSize: '11.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                  title="ربط المتصفح بالخادم المركزي للمزامنة الحية عبر الأجهزة"
+                >
+                  <Database size={14} />
+                  <span>{getServerBaseUrl() ? 'متصل بالخادم المركزي ✓' : 'ربط خادم المزامنة الكاملة'}</span>
+                </button>
+              )}
+
               <a
                 href="https://www.facebook.com/share/1CYt5jTzG7/?mibextid=wwXIfr"
                 target="_blank"

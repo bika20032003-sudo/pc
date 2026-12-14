@@ -47,10 +47,13 @@ app.use(cors({
     // Allow non-browser requests (curl, server-to-server, Electron, mobile)
     if (!origin) return callback(null, true);
 
-    // Check against explicit allowed list or local patterns
+    // Check against explicit allowed list, LAN IPs, or secure tunnel domains
+    const isPrivateLan = /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(origin);
     const isAllowed =
       allowedOrigins.includes(origin) ||
+      isPrivateLan ||
       origin.endsWith('.ts.net') ||
+      origin.endsWith('.trycloudflare.com') ||
       origin.includes('localhost') ||
       origin.includes('127.0.0.1');
 

@@ -3,12 +3,112 @@
  * Ensures all requests carry the active JWT Bearer token (moi_token) cleanly.
  */
 
+const SERVER_URL_STORAGE_KEY = 'ubari_api_base_url';
+
+function normalizeServerUrl(raw) {
+  const s = String(raw || '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  if (!/^https?:\/\/[^/\s]+/i.test(s)) return '';
+  return s;
+}
+
+export function getServerBaseUrl() {
+  try {
+    if (typeof window !== 'undefined' && window.location?.search) {
+      const params = new URLSearchParams(window.location.search);
+      const paramServer = params.get('server');
+      if (paramServer !== null) {
+        const lower = paramServer.trim().toLowerCase();
+        if (lower === 'clear' || lower === 'none' || lower === 'off') {
+          localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+          return '';
+        }
+        const cleaned = normalizeServerUrl(paramServer);
+        if (cleaned) {
+          localStorage.setItem(SERVER_URL_STORAGE_KEY, cleaned);
+          return cleaned;
+        }
+      }
+    }
+    const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(SERVER_URL_STORAGE_KEY) : '';
+    if (stored) {
+      const cleaned = normalizeServerUrl(stored);
+      if (cleaned) return cleaned;
+    }
+    const envBase = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_BASE_URL : '';
+    return normalizeServerUrl(envBase);
+  } catch (_) {
+    return '';
+  }
+}
+
+export function setServerBaseUrl(rawUrl) {
+  try {
+    const cleaned = normalizeServerUrl(rawUrl);
+    if (cleaned) {
+      localStorage.setItem(SERVER_URL_STORAGE_KEY, cleaned);
+    } else {
+      localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+    }
+    return cleaned;
+  } catch (_) {
+    return '';
+  }
+}
+
+export async function promptConfigureServerUrl() {
+  if (typeof window === 'undefined') return;
+  const cur = getServerBaseUrl();
+  const next = window.prompt(
+    'أدخل رابط الخادم المركزي للمزامنة الكاملة (مثال HTTPS عند الفتح من GitHub Pages، أو اتركه فارغاً للإلغاء):',
+    cur || 'https://'
+  );
+  if (next === null) return;
+  const saved = setServerBaseUrl(next);
+  if (!saved) {
+    window.alert('تم إلغاء ربط الخادم الخارجي والعودة للوضع المحلي.');
+    window.location.reload();
+    return;
+  }
+  try {
+    const r = await fetch(`${saved}/api/health`);
+    const j = await r.json().catch(() => null);
+    if (r.ok && j?.status === 'ok') {
+      const shareUrl = `${window.location.origin}${window.location.pathname}?server=${encodeURIComponent(saved)}`;
+      window.alert(`✅ تم الربط بنجاح بالخادم المركزي (${saved}).\n\nيمكنك فتح نفس المنظومة من أي جهاز آخر عبر الرابط التالي للمزامنة الفورية:\n${shareUrl}`);
+      window.location.reload();
+    } else {
+      window.alert('⚠️ تم حفظ الرابط لكن الخادم لم يستجب على /api/health');
+    }
+  } catch (_) {
+    window.alert('⚠️ تعذر الاتصال بالخادم (تحقق من أن الرابط يبدأ بـ https:// ويعمل).');
+  }
+}
+
 export function isStaticPagesHost() {
   try {
     return typeof window !== 'undefined' && /\.github\.io$/i.test(window.location?.hostname || '');
   } catch (_) {
     return false;
   }
+}
+
+export function isUnlinkedStaticHost() {
+  return isStaticPagesHost() && !getServerBaseUrl();
+}
+
+export function resolveApiUrl(url) {
+  if (typeof url !== 'string') return url;
+  const trimmed = url.trim();
+  const base = getServerBaseUrl();
+  if (!base) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^\.?\/?api\/data\/.+\.json(?:\?|$)/i.test(trimmed)) return trimmed;
+  if (/^(?:\/?api\/|\.?\/api\/)/i.test(trimmed)) {
+    const cleanPath = trimmed.replace(/^\.?\//, '');
+    return `${base}/${cleanPath}`;
+  }
+  return trimmed;
 }
 
 export function getAuthToken() {
@@ -31,7 +131,7 @@ export function getAuthHeaders(extraHeaders = {}) {
 
 export async function apiFetch(url, options = {}) {
   if (
-    isStaticPagesHost() &&
+    isUnlinkedStaticHost() &&
     typeof url === 'string' &&
     /^(?:\/?api\/|\.?\/api\/)/i.test(url.trim()) &&
     !/\.json(?:\?|$)/i.test(url)
@@ -42,6 +142,7 @@ export async function apiFetch(url, options = {}) {
     });
   }
 
+  const targetUrl = resolveApiUrl(url);
   const token = getAuthToken();
   const headers = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -49,7 +150,7 @@ export async function apiFetch(url, options = {}) {
     ...(options.headers || {})
   };
 
-  return fetch(url, {
+  return fetch(targetUrl, {
     ...options,
     headers
   });
