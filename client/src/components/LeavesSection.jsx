@@ -10,6 +10,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import QRCode from 'qrcode';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 // دالة احتساب الحالات الزمنية والتنبيهات بدقة عالية
 function calculateLeaveStatus(leave, baseDate = new Date()) {
@@ -570,6 +571,36 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
         }).catch(() => {});
       }
       setLeaves(prev => prev.filter(l => (l.LeaveID || l.id) !== id));
+    }
+  };
+
+  const leaveSelection = useBulkSelection();
+
+  const handleBulkDeleteLeaves = async () => {
+    const ids = leaveSelection.selectedIds;
+    if (!ids.length) return;
+    if (!window.confirm(`هل أنت متأكد من حذف عدد (${ids.length}) قيداً من سجل الإجازات المركزي نهائياً؟`)) return;
+    leaveSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/leaves/${id}`
+    });
+    leaveSelection.setIsBulkDeleting(false);
+    if (offlineMode) {
+      for (const delId of deletedIds) {
+        await apiFetch('api/leaves-update.php', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'delete', leave_id: delId })
+        }).catch(() => {});
+      }
+    }
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      setLeaves((prev) => prev.filter((l) => !deletedSet.has(l.LeaveID || l.id)));
+      leaveSelection.clearSelection();
+    }
+    if (failed.length > 0) {
+      alert(`تم حذف ${deletedIds.length} وتعذر حذف ${failed.length}: ${failed[0].message}`);
     }
   };
 
@@ -1506,11 +1537,30 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
         </div>
       </div>
 
+      <BulkSelectionBar
+        selectedCount={leaveSelection.selectedCount}
+        visibleCount={filteredLeaves.length}
+        allVisibleSelected={leaveSelection.areAllVisibleSelected(filteredLeaves.map((l) => l.LeaveID || l.id))}
+        onToggleSelectAll={() => leaveSelection.toggleAllVisible(filteredLeaves.map((l) => l.LeaveID || l.id))}
+        onClearSelection={leaveSelection.clearSelection}
+        onDeleteSelected={handleBulkDeleteLeaves}
+        isDeleting={leaveSelection.isBulkDeleting}
+        entityLabel="إجازة"
+      />
+
       {/* Main Leaves Table */}
       <div style={{ background: '#ffffff', borderRadius: '14px', border: '1.5px solid #cbd5e1', overflow: 'hidden', boxShadow: '0 4px 15px rgba(0,0,0,0.04)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '12.5px' }}>
           <thead>
             <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+              <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                <input
+                  type="checkbox"
+                  checked={leaveSelection.areAllVisibleSelected(filteredLeaves.map((l) => l.LeaveID || l.id))}
+                  onChange={() => leaveSelection.toggleAllVisible(filteredLeaves.map((l) => l.LeaveID || l.id))}
+                  style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                />
+              </th>
               <th style={{ padding: '12px 14px' }}>اسم المنتسب والرتبة</th>
               <th style={{ padding: '12px 14px' }}>الرقم الوطني / المالي</th>
               <th style={{ padding: '12px 14px' }}>الإدارة / جهة العمل</th>
@@ -1525,7 +1575,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           <tbody>
             {filteredLeaves.length === 0 ? (
               <tr>
-                <td colSpan={9} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+                <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
                   <Plane size={36} style={{ color: '#cbd5e1', margin: '0 auto 8px', display: 'block' }} />
                   <div>لا توجد إجازات مطابقة لمعايير البحث والتصفية المحددة</div>
                 </td>
@@ -1537,15 +1587,27 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
                 const isToday = leave.diffDays === 0;
                 const isOverdue = leave.diffDays < 0 && !leave.isResumed;
 
+                const leaveRowId = leave.LeaveID || leave.id;
+                const leaveSelected = leaveSelection.isSelected(leaveRowId);
+
                 return (
                   <tr
-                    key={leave.LeaveID}
+                    key={leaveRowId}
                     style={{
                       borderBottom: '1px solid #e2e8f0',
-                      background: isOverdue ? '#fff5f5' : (is2Days || is1Day || isToday ? '#fffbeb' : '#ffffff'),
+                      background: leaveSelected ? '#fef2f2' : (isOverdue ? '#fff5f5' : (is2Days || is1Day || isToday ? '#fffbeb' : '#ffffff')),
                       transition: 'background 0.15s'
                     }}
                   >
+                    <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={leaveSelected}
+                        onChange={() => leaveSelection.toggleItem(leaveRowId)}
+                        aria-label={`تحديد إجازة ${leave.FullName}`}
+                        style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                      />
+                    </td>
                     <td style={{ padding: '12px 14px' }}>
                       <div style={{ fontWeight: 900, color: '#0f172a' }}>{leave.FullName}</div>
                       <div style={{ fontSize: '11px', color: '#64748b' }}>{leave.Rank || 'عضو هيئة شرطة'}</div>

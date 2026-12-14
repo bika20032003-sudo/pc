@@ -26,6 +26,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import initialWeaponsData from '../data/weapons_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 const API_BASE_URL = '/api/weapons';
 
@@ -408,6 +409,31 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
     const updated = weapons.filter(item => (item.id || item.WeaponID) !== id);
     saveWeaponsState(updated);
     showToast(mut.offline ? `تم مسح السلاح رقم (${num}) محلياً 🗑️` : `تم مسح السلاح رقم (${num}) من قاعدة البيانات بنجاح 🗑️`);
+  };
+
+  const weaponSelection = useBulkSelection();
+
+  const handleBulkDeleteWeapons = async () => {
+    const ids = weaponSelection.selectedIds;
+    if (!ids.length) return;
+    if (!window.confirm(`تحذير رسمي:\nهل أنت متأكد من مسح وإسقاط عدد (${ids.length}) قطعة سلاح من سجلات العهدة نهائياً؟`)) return;
+    weaponSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `${API_BASE_URL}/${id}`
+    });
+    weaponSelection.setIsBulkDeleting(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      const updated = weapons.filter((item) => !deletedSet.has(item.id || item.WeaponID));
+      saveWeaponsState(updated);
+      weaponSelection.clearSelection();
+    }
+    if (failed.length > 0) {
+      showToast(`تم مسح ${deletedIds.length} وتعذر مسح ${failed.length}: ${failed[0].message}`, 'error');
+    } else {
+      showToast(offlineMode ? `تم مسح (${deletedIds.length}) أسلحة محلياً 🗑️` : `تم مسح (${deletedIds.length}) أسلحة من قاعدة البيانات بنجاح 🗑️`);
+    }
   };
 
   // Export to Excel / CSV with Arabic UTF-8 BOM
@@ -1527,6 +1553,19 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
         </div>
       </div>
 
+      <div style={{ padding: '0 2px' }}>
+        <BulkSelectionBar
+          selectedCount={weaponSelection.selectedCount}
+          visibleCount={paginatedWeapons.length}
+          allVisibleSelected={weaponSelection.areAllVisibleSelected(paginatedWeapons.map((w) => w.id || w.WeaponID))}
+          onToggleSelectAll={() => weaponSelection.toggleAllVisible(paginatedWeapons.map((w) => w.id || w.WeaponID))}
+          onClearSelection={weaponSelection.clearSelection}
+          onDeleteSelected={handleBulkDeleteWeapons}
+          isDeleting={weaponSelection.isBulkDeleting}
+          entityLabel="قطعة سلاح"
+        />
+      </div>
+
       {/* Main Weapons Table Card */}
       <div style={{
         background: '#ffffff',
@@ -1539,6 +1578,14 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'right' }}>
             <thead>
               <tr style={{ background: '#0a192f', color: '#ffffff' }}>
+                <th style={{ padding: '12px 8px', borderBottom: '2px solid #d4af37', width: '38px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                  <input
+                    type="checkbox"
+                    checked={weaponSelection.areAllVisibleSelected(paginatedWeapons.map((w) => w.id || w.WeaponID))}
+                    onChange={() => weaponSelection.toggleAllVisible(paginatedWeapons.map((w) => w.id || w.WeaponID))}
+                    style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                  />
+                </th>
                 <th style={{ padding: '12px 8px', borderBottom: '2px solid #d4af37', width: '38px', textAlign: 'center' }}>ت</th>
                 <th style={{ padding: '12px 12px', borderBottom: '2px solid #d4af37', width: '160px' }}>نوع السلاح</th>
                 <th style={{ padding: '12px 10px', borderBottom: '2px solid #d4af37', textAlign: 'center', width: '130px' }}>رقم السلاح (التسلسلي)</th>
@@ -1554,7 +1601,7 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
             <tbody>
               {paginatedWeapons.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
+                  <td colSpan="11" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
                     لا توجد أسلحة مسجلة مطابقة لمعايير البحث الحالية
                   </td>
                 </tr>
@@ -1563,17 +1610,29 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
                   const serialIndex = (currentPage - 1) * itemsPerPage + idx + 1;
                   const isPistol = (w.weapon_type || w.WeaponType || '').includes('مسدس');
 
+                  const rowId = w.id || w.WeaponID;
+                  const rowSelected = weaponSelection.isSelected(rowId);
+
                   return (
                     <tr
-                      key={w.id || w.WeaponID || idx}
+                      key={rowId || idx}
                       style={{
-                        background: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                        background: rowSelected ? '#fef2f2' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'),
                         borderBottom: '1px solid #f1f5f9',
                         transition: 'background 0.15s'
                       }}
-                      onMouseEnter={(e) => e.currentTarget.style.background = '#f0f9ff'}
-                      onMouseLeave={(e) => e.currentTarget.style.background = idx % 2 === 0 ? '#ffffff' : '#f8fafc'}
+                      onMouseEnter={(e) => { if (!rowSelected) e.currentTarget.style.background = '#f0f9ff'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = rowSelected ? '#fef2f2' : (idx % 2 === 0 ? '#ffffff' : '#f8fafc'); }}
                     >
+                      <td style={{ padding: '10px 8px', textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={rowSelected}
+                          onChange={() => weaponSelection.toggleItem(rowId)}
+                          aria-label={`تحديد السلاح ${w.weapon_number || w.WeaponNumber || ''}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td style={{ padding: '10px 8px', textAlign: 'center', fontWeight: 800, color: '#64748b' }}>
                         {serialIndex}
                       </td>

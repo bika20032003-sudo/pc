@@ -27,6 +27,7 @@ import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 const EMPTY_FORCE_FORM = {
   type: 'شرطي', // شرطي أو مدني
@@ -374,6 +375,45 @@ export default function ForceSection({
     if (setNotificationMsg) {
       setNotificationMsg(mut.offline ? `تم حذف قيد (${name}) محلياً` : `تم حذف قيد (${name}) نهائياً من قاعدة البيانات`);
       setTimeout(() => setNotificationMsg(''), 4000);
+    }
+  };
+
+  const forceSelection = useBulkSelection();
+
+  const handleBulkDeleteMembers = async () => {
+    const ids = forceSelection.selectedIds;
+    if (!ids.length) return;
+    if (!confirm(`هل أنت متأكد من حذف عدد (${ids.length}) قيداً نهائياً من القوة العمومية؟`)) return;
+
+    forceSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/force/${id}`
+    });
+    forceSelection.setIsBulkDeleting(false);
+
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      const updated = forceMembers.filter((m) => !deletedSet.has(m.id));
+      if (setForceMembers) setForceMembers(updated);
+      try {
+        const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+        localStorage.setItem('ubari_force_members', JSON.stringify(light));
+      } catch (e) {}
+      forceSelection.clearSelection();
+    }
+
+    if (setNotificationMsg) {
+      if (failed.length > 0) {
+        setNotificationMsg(`⚠️ تم حذف ${deletedIds.length} قيد وتعذر حذف ${failed.length}: ${failed[0].message}`);
+      } else {
+        setNotificationMsg(
+          offlineMode
+            ? `تم حذف (${deletedIds.length}) قيود محلياً`
+            : `تم حذف (${deletedIds.length}) قيود نهائياً من قاعدة البيانات`
+        );
+      }
+      setTimeout(() => setNotificationMsg(''), 4500);
     }
   };
 
@@ -1808,7 +1848,18 @@ export default function ForceSection({
           </div>
         </div>
 
-        {/* Personnel Table with Edit & Delete actions - ترتيب الأعمدة المعتمد: الرقم | الرتبة | الاسم | الرقم الوطني | جهة العمل | الوضع الوظيفي | إجراءات */}
+        <BulkSelectionBar
+          selectedCount={forceSelection.selectedCount}
+          visibleCount={paginatedMembers.length}
+          allVisibleSelected={forceSelection.areAllVisibleSelected(paginatedMembers.map((m) => m.id))}
+          onToggleSelectAll={() => forceSelection.toggleAllVisible(paginatedMembers.map((m) => m.id))}
+          onClearSelection={forceSelection.clearSelection}
+          onDeleteSelected={handleBulkDeleteMembers}
+          isDeleting={forceSelection.isBulkDeleting}
+          entityLabel="منتسب"
+        />
+
+        {/* Personnel Table with Edit & Delete actions - ترتيب الأعمدة المعتمد: تحديد | الرقم | الرتبة | الاسم | الرقم الوطني | جهة العمل | الوضع الوظيفي | إجراءات */}
         <div className="table-scroll-wrapper" style={{
           width: '100%',
           overflowX: 'auto',
@@ -1820,9 +1871,17 @@ export default function ForceSection({
           <table className="official-data-table force-personnel-table" style={{ width: '100%' }}>
             <thead>
               <tr>
-                <th style={{ width: '10%', textAlign: 'center' }}>الرقم</th>
+                <th style={{ width: '40px', textAlign: 'center' }} title="تحديد الكل في هذه الصفحة للحذف">
+                  <input
+                    type="checkbox"
+                    checked={forceSelection.areAllVisibleSelected(paginatedMembers.map((m) => m.id))}
+                    onChange={() => forceSelection.toggleAllVisible(paginatedMembers.map((m) => m.id))}
+                    style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                  />
+                </th>
+                <th style={{ width: '9%', textAlign: 'center' }}>الرقم</th>
                 <th style={{ width: '11%', textAlign: 'center' }}>الرتبة</th>
-                <th style={{ width: '27%' }}>الاسم</th>
+                <th style={{ width: '26%' }}>الاسم</th>
                 <th style={{ width: '13%', textAlign: 'center' }}>الرقم الوطني</th>
                 <th style={{ width: '14%' }}>جهة العمل</th>
                 <th style={{ width: '11%', textAlign: 'center' }}>الوضع الوظيفي</th>
@@ -1833,7 +1892,11 @@ export default function ForceSection({
               {paginatedMembers.map((m) => (
                 <tr
                   key={m.id}
-                  style={{ cursor: 'pointer', transition: 'background-color 0.15s ease' }}
+                  style={{
+                    cursor: 'pointer',
+                    transition: 'background-color 0.15s ease',
+                    backgroundColor: forceSelection.isSelected(m.id) ? '#fef2f2' : undefined
+                  }}
                   onClick={(e) => {
                     if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT' && e.target.tagName !== 'INPUT') {
                       onOpenPreview && onOpenPreview(m);
@@ -1841,6 +1904,15 @@ export default function ForceSection({
                   }}
                   title="اضغط على الصف لعرض الملف الشامل وبطاقة المنتسب"
                 >
+                  <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={forceSelection.isSelected(m.id)}
+                      onChange={() => forceSelection.toggleItem(m.id)}
+                      aria-label={`تحديد ${m.name}`}
+                      style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                    />
+                  </td>
                   <td style={{ fontWeight: 800, color: '#0284c7', fontFamily: 'monospace', textAlign: 'center' }}>
                     {m.job_number || m.financial_number || m.military_number || '-'}
                   </td>

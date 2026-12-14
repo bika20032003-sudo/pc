@@ -23,6 +23,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import {
   saveDecisionAttachmentLocal,
   getDecisionAttachmentLocal,
@@ -478,6 +479,35 @@ export default function DecisionsSection({ user = {} }) {
       ? `تم حذف القرار (${d.decision_number}/${d.year}) محلياً`
       : `تم حذف القرار (${d.decision_number}/${d.year}) نهائياً من قاعدة البيانات`
     );
+  };
+
+  const decisionSelection = useBulkSelection();
+
+  const handleBulkDeleteDecisions = async () => {
+    const ids = decisionSelection.selectedIds;
+    if (!ids.length) return;
+    if (!window.confirm(`هل أنت متأكد من حذف عدد (${ids.length}) قرارات نهائياً؟`)) return;
+    decisionSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/decisions/${id}`
+    });
+    decisionSelection.setIsBulkDeleting(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds.map((x) => Number(x)));
+      const nextList = decisions.filter((item) => !deletedSet.has(Number(item.id)));
+      setDecisions(nextList);
+      persistLocalDecisions(nextList);
+      for (const delId of deletedIds) {
+        await deleteDecisionAttachmentLocal(delId);
+      }
+      decisionSelection.clearSelection();
+    }
+    if (failed.length > 0) {
+      showNotice('error', `تم حذف ${deletedIds.length} وتعذر حذف ${failed.length}: ${failed[0].message}`);
+    } else {
+      showNotice('success', offlineMode ? `تم حذف (${deletedIds.length}) قرارات محلياً` : `تم حذف (${deletedIds.length}) قرارات نهائياً من قاعدة البيانات`);
+    }
   };
 
   const openAttachmentPreview = (record) => {
@@ -1198,6 +1228,17 @@ export default function DecisionsSection({ user = {} }) {
         </div>
       </div>
 
+      <BulkSelectionBar
+        selectedCount={decisionSelection.selectedCount}
+        visibleCount={filteredDecisions.length}
+        allVisibleSelected={decisionSelection.areAllVisibleSelected(filteredDecisions.map((d) => d.id))}
+        onToggleSelectAll={() => decisionSelection.toggleAllVisible(filteredDecisions.map((d) => d.id))}
+        onClearSelection={decisionSelection.clearSelection}
+        onDeleteSelected={handleBulkDeleteDecisions}
+        isDeleting={decisionSelection.isBulkDeleting}
+        entityLabel="قرار"
+      />
+
       {/* Decisions Table */}
       <div
         style={{
@@ -1211,6 +1252,14 @@ export default function DecisionsSection({ user = {} }) {
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '13px', minWidth: '820px' }}>
           <thead>
             <tr style={{ background: '#0f172a', color: '#ffffff', fontWeight: 800 }}>
+              <th style={{ padding: '13px 10px', textAlign: 'center', width: '40px' }} title="تحديد الكل للحذف">
+                <input
+                  type="checkbox"
+                  checked={decisionSelection.areAllVisibleSelected(filteredDecisions.map((d) => d.id))}
+                  onChange={() => decisionSelection.toggleAllVisible(filteredDecisions.map((d) => d.id))}
+                  style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                />
+              </th>
               <th style={{ padding: '13px 14px', textAlign: 'center', width: '110px' }}>الرقم والسنة</th>
               <th style={{ padding: '13px 14px', textAlign: 'center', width: '115px' }}>تاريخ الإصدار</th>
               <th style={{ padding: '13px 14px' }}>موضوع القرار</th>
@@ -1222,15 +1271,31 @@ export default function DecisionsSection({ user = {} }) {
           <tbody>
             {filteredDecisions.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
                   لا توجد قرارات مطابقة لمعايير البحث الحالية.
                 </td>
               </tr>
             ) : (
               filteredDecisions.map((d) => {
                 const stMeta = getStatusMeta(d.status);
+                const rowSelected = decisionSelection.isSelected(d.id);
                 return (
-                  <tr key={d.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <tr
+                    key={d.id}
+                    style={{
+                      borderBottom: '1px solid #f1f5f9',
+                      backgroundColor: rowSelected ? '#fef2f2' : undefined
+                    }}
+                  >
+                    <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={rowSelected}
+                        onChange={() => decisionSelection.toggleItem(d.id)}
+                        aria-label={`تحديد القرار ${d.decision_number}`}
+                        style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                      />
+                    </td>
                     <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: 900, color: '#1e3a8a', fontFamily: 'monospace', fontSize: '14px' }}>
                       {d.decision_number} / {d.year}
                     </td>

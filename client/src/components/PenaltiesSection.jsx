@@ -26,6 +26,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import {
   findMatchingForceMember,
   resolveLocalOfficerPhoto,
@@ -349,6 +350,36 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
         }).catch(() => {});
       }
       setPenalties(prev => prev.filter(p => p.PenaltyID !== id));
+    }
+  };
+
+  const penaltySelection = useBulkSelection();
+
+  const handleBulkDeletePenalties = async () => {
+    const ids = penaltySelection.selectedIds;
+    if (!ids.length) return;
+    if (!confirm(`هل أنت متأكد من رغبتك في حذف عدد (${ids.length}) قيود من سجل العقوبات والانضباط؟`)) return;
+    penaltySelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/penalties/${id}`
+    });
+    penaltySelection.setIsBulkDeleting(false);
+    if (offlineMode) {
+      for (const delId of deletedIds) {
+        await apiFetch('api/penalties-update.php', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'delete', penalty_id: delId })
+        }).catch(() => {});
+      }
+    }
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      setPenalties((prev) => prev.filter((p) => !deletedSet.has(p.PenaltyID)));
+      penaltySelection.clearSelection();
+    }
+    if (failed.length > 0) {
+      alert(`تم حذف ${deletedIds.length} وتعذر حذف ${failed.length}: ${failed[0].message}`);
     }
   };
 
@@ -899,11 +930,30 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
         </div>
       </div>
 
+      <BulkSelectionBar
+        selectedCount={penaltySelection.selectedCount}
+        visibleCount={displayedPenalties.length}
+        allVisibleSelected={penaltySelection.areAllVisibleSelected(displayedPenalties.map((p) => p.PenaltyID))}
+        onToggleSelectAll={() => penaltySelection.toggleAllVisible(displayedPenalties.map((p) => p.PenaltyID))}
+        onClearSelection={penaltySelection.clearSelection}
+        onDeleteSelected={handleBulkDeletePenalties}
+        isDeleting={penaltySelection.isBulkDeleting}
+        entityLabel="جزاء"
+      />
+
       {/* Penalties Table */}
       <div style={{ background: '#ffffff', borderRadius: '14px', border: '1.5px solid #cbd5e1', overflow: 'hidden', boxShadow: '0 4px 15px rgba(0,0,0,0.04)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '12.5px' }}>
           <thead>
             <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+              <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                <input
+                  type="checkbox"
+                  checked={penaltySelection.areAllVisibleSelected(displayedPenalties.map((p) => p.PenaltyID))}
+                  onChange={() => penaltySelection.toggleAllVisible(displayedPenalties.map((p) => p.PenaltyID))}
+                  style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                />
+              </th>
               <th style={{ padding: '12px 14px' }}>اسم المنتسب</th>
               <th style={{ padding: '12px 14px' }}>الرقم المالي / الوطني</th>
               <th style={{ padding: '12px 14px' }}>تاريخ القرار</th>
@@ -917,7 +967,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
           <tbody>
             {displayedPenalties.length === 0 ? (
               <tr>
-                <td colSpan={8} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
+                <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
                   <Scale size={36} style={{ margin: '0 auto 10px', display: 'block', color: '#cbd5e1' }} />
                   {viewScope === 'member'
                     ? `لا توجد عقوبات مسجلة للمنتسب المحدد (${selectedMember?.name || ''})`
@@ -926,7 +976,22 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
               </tr>
             ) : (
               displayedPenalties.map((pen) => (
-                <tr key={pen.PenaltyID} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <tr
+                  key={pen.PenaltyID}
+                  style={{
+                    borderBottom: '1px solid #e2e8f0',
+                    backgroundColor: penaltySelection.isSelected(pen.PenaltyID) ? '#fef2f2' : undefined
+                  }}
+                >
+                  <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={penaltySelection.isSelected(pen.PenaltyID)}
+                      onChange={() => penaltySelection.toggleItem(pen.PenaltyID)}
+                      aria-label={`تحديد جزاء ${pen.FullName}`}
+                      style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                    />
+                  </td>
                   <td style={{ padding: '12px 14px', fontWeight: 900, color: '#0f172a' }}>
                     {pen.FullName}
                     <span style={{ display: 'block', fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{pen.EmployeeCategory || 'نظامي'}</span>

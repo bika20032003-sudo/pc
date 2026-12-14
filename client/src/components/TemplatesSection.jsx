@@ -48,6 +48,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { getCurrentActorName } from '../utils/clientAudit';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
 import LetterBodyRenderer from './LetterBodyRenderer';
 import OfficialLetterHeader from './OfficialLetterHeader';
@@ -876,6 +877,36 @@ const mapMailRecordToTemplateDoc = (m) => ({
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 
+  const templateSelection = useBulkSelection();
+
+  const handleBulkDeleteTemplates = async () => {
+    const ids = templateSelection.selectedIds;
+    if (!ids.length) return;
+    if (!window.confirm(`هل أنت متأكد من حذف عدد (${ids.length}) نماذج نهائياً من قاعدة البيانات؟`)) return;
+    templateSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/mail/${id}`
+    });
+    templateSelection.setIsBulkDeleting(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      const updated = savedTemplates.filter((t) => !deletedSet.has(t.id));
+      setSavedTemplates(updated);
+      localStorage.setItem('ubari_generated_templates', JSON.stringify(updated));
+      if (activeDocument && deletedSet.has(activeDocument.id)) {
+        setShowDocModal(false);
+      }
+      templateSelection.clearSelection();
+    }
+    if (failed.length > 0) {
+      setNotificationMsg(`⚠️ تم حذف ${deletedIds.length} وتعذر حذف ${failed.length}: ${failed[0].message}`);
+    } else {
+      setNotificationMsg(offlineMode ? `✅ تم حذف (${deletedIds.length}) نماذج محلياً` : `✅ تم حذف (${deletedIds.length}) نماذج رسمياً من قاعدة البيانات`);
+    }
+    setTimeout(() => setNotificationMsg(''), 4500);
+  };
+
   // Filtered archive list (يدعم البحث الحقيقي بالعنوان/الموضوع والكود والاسم والرقم الإشاري)
   const filteredArchive = useMemo(() => {
     const toAsciiDigits = (v) =>
@@ -1186,10 +1217,29 @@ const mapMailRecordToTemplateDoc = (m) => ({
           </div>
         </div>
 
+        <BulkSelectionBar
+          selectedCount={templateSelection.selectedCount}
+          visibleCount={filteredArchive.length}
+          allVisibleSelected={templateSelection.areAllVisibleSelected(filteredArchive.map((i) => i.id))}
+          onToggleSelectAll={() => templateSelection.toggleAllVisible(filteredArchive.map((i) => i.id))}
+          onClearSelection={templateSelection.clearSelection}
+          onDeleteSelected={handleBulkDeleteTemplates}
+          isDeleting={templateSelection.isBulkDeleting}
+          entityLabel="نموذج"
+        />
+
         <div className="table-responsive-wrapper">
           <table className="templates-official-table">
             <thead>
               <tr>
+                <th style={{ width: '38px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                  <input
+                    type="checkbox"
+                    checked={templateSelection.areAllVisibleSelected(filteredArchive.map((i) => i.id))}
+                    onChange={() => templateSelection.toggleAllVisible(filteredArchive.map((i) => i.id))}
+                    style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                  />
+                </th>
                 <th>الكود</th>
                 <th>نوع النموذج / عنوان الرسالة</th>
                 <th>اسم المعني / الموظف</th>
@@ -1205,7 +1255,19 @@ const mapMailRecordToTemplateDoc = (m) => ({
                   const displaySubject = getDisplaySubject(item);
                   const showTemplateSubLabel = item.template_name && displaySubject !== item.template_name;
                   return (
-                    <tr key={item.id}>
+                    <tr
+                      key={item.id}
+                      style={{ backgroundColor: templateSelection.isSelected(item.id) ? '#fef2f2' : undefined }}
+                    >
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={templateSelection.isSelected(item.id)}
+                          onChange={() => templateSelection.toggleItem(item.id)}
+                          aria-label={`تحديد النموذج ${item.code_no || item.id}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td>
                         <span className="code-pill-blue">{item.code_no}</span>
                       </td>
@@ -1266,7 +1328,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
                     لا توجد نماذج أو عناوين رسائل مطابقة لبحثك حالياً.
                   </td>
                 </tr>

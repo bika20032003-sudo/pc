@@ -48,6 +48,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { getCurrentActorName } from '../utils/clientAudit';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
 import LetterBodyRenderer from './LetterBodyRenderer';
@@ -533,6 +534,39 @@ export default function MailSection({ user, forceMembers = [] }) {
     localStorage.setItem('ubari_referred_mail', JSON.stringify(updated));
     setNotificationMsg(mut.offline ? 'تم حذف المعاملة المحالة محلياً' : 'تم حذف المعاملة المحالة بنجاح من قاعدة البيانات');
     setTimeout(() => setNotificationMsg(''), 4000);
+  };
+
+  const outgoingSelection = useBulkSelection();
+  const incomingSelection = useBulkSelection();
+  const referredSelection = useBulkSelection();
+
+  const runMailBulkDelete = async (selection, listSetter, storageKey, currentList, label, idMatcher) => {
+    const ids = selection.selectedIds;
+    if (!ids.length) return;
+    if (!window.confirm(`هل أنت متأكد من حذف عدد (${ids.length}) ${label} نهائياً من قاعدة البيانات؟`)) return;
+    selection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/mail/${id}`
+    });
+    selection.setIsBulkDeleting(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      const updated = currentList.filter((item) => !idMatcher(item, deletedSet));
+      listSetter(updated);
+      localStorage.setItem(storageKey, JSON.stringify(updated));
+      selection.clearSelection();
+    }
+    if (failed.length > 0) {
+      setNotificationMsg(`⚠️ تم حذف ${deletedIds.length} وتعذر حذف ${failed.length}: ${failed[0].message}`);
+    } else {
+      setNotificationMsg(
+        offlineMode
+          ? `تم حذف (${deletedIds.length}) ${label} محلياً`
+          : `تم حذف (${deletedIds.length}) ${label} بنجاح من قاعدة البيانات المركزية`
+      );
+    }
+    setTimeout(() => setNotificationMsg(''), 4500);
   };
 
   // Save Letter Edits to Outgoing List & SQLite Database
@@ -2060,10 +2094,29 @@ export default function MailSection({ user, forceMembers = [] }) {
               </div>
             </div>
 
+            <BulkSelectionBar
+              selectedCount={outgoingSelection.selectedCount}
+              visibleCount={filteredOutgoing.length}
+              allVisibleSelected={outgoingSelection.areAllVisibleSelected(filteredOutgoing.map((o) => o.id))}
+              onToggleSelectAll={() => outgoingSelection.toggleAllVisible(filteredOutgoing.map((o) => o.id))}
+              onClearSelection={outgoingSelection.clearSelection}
+              onDeleteSelected={() => runMailBulkDelete(outgoingSelection, setOutgoingList, 'ubari_outgoing_mail', outgoingList, 'رسائل صادرة', (item, set) => set.has(item.id))}
+              isDeleting={outgoingSelection.isBulkDeleting}
+              entityLabel="رسالة صادرة"
+            />
+
             <div className="table-responsive-wrapper">
               <table className="mail-official-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '38px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                      <input
+                        type="checkbox"
+                        checked={outgoingSelection.areAllVisibleSelected(filteredOutgoing.map((o) => o.id))}
+                        onChange={() => outgoingSelection.toggleAllVisible(filteredOutgoing.map((o) => o.id))}
+                        style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                      />
+                    </th>
                     <th>الكود</th>
                     <th>رقم القيد</th>
                     <th>الرقم الإشاري</th>
@@ -2078,7 +2131,19 @@ export default function MailSection({ user, forceMembers = [] }) {
                 </thead>
                 <tbody>
                   {filteredOutgoing.map((item) => (
-                    <tr key={item.id}>
+                    <tr
+                      key={item.id}
+                      style={{ backgroundColor: outgoingSelection.isSelected(item.id) ? '#fef2f2' : undefined }}
+                    >
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={outgoingSelection.isSelected(item.id)}
+                          onChange={() => outgoingSelection.toggleItem(item.id)}
+                          aria-label={`تحديد الصادر ${item.code_no || item.id}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td>
                         <span className="code-badge-blue">{item.code_no}</span>
                       </td>
@@ -2441,10 +2506,29 @@ export default function MailSection({ user, forceMembers = [] }) {
               </div>
             </div>
 
+            <BulkSelectionBar
+              selectedCount={incomingSelection.selectedCount}
+              visibleCount={filteredIncoming.length}
+              allVisibleSelected={incomingSelection.areAllVisibleSelected(filteredIncoming.map((i) => i.id))}
+              onToggleSelectAll={() => incomingSelection.toggleAllVisible(filteredIncoming.map((i) => i.id))}
+              onClearSelection={incomingSelection.clearSelection}
+              onDeleteSelected={() => runMailBulkDelete(incomingSelection, setIncomingList, 'ubari_incoming_mail', incomingList, 'رسائل واردة', (item, set) => set.has(item.id))}
+              isDeleting={incomingSelection.isBulkDeleting}
+              entityLabel="رسالة واردة"
+            />
+
             <div className="table-responsive-wrapper">
               <table className="mail-official-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '38px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                      <input
+                        type="checkbox"
+                        checked={incomingSelection.areAllVisibleSelected(filteredIncoming.map((i) => i.id))}
+                        onChange={() => incomingSelection.toggleAllVisible(filteredIncoming.map((i) => i.id))}
+                        style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                      />
+                    </th>
                     <th>الرقم الإشاري</th>
                     <th>الرسالة المرتبطة</th>
                     <th>الجهة الوارد منها</th>
@@ -2458,7 +2542,19 @@ export default function MailSection({ user, forceMembers = [] }) {
                 </thead>
                 <tbody>
                   {filteredIncoming.map((item) => (
-                    <tr key={item.id}>
+                    <tr
+                      key={item.id}
+                      style={{ backgroundColor: incomingSelection.isSelected(item.id) ? '#fef2f2' : undefined }}
+                    >
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={incomingSelection.isSelected(item.id)}
+                          onChange={() => incomingSelection.toggleItem(item.id)}
+                          aria-label={`تحديد الوارد ${item.incoming_reference || item.id}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td>
                         <span className="code-badge-blue">{item.incoming_reference}</span>
                       </td>
@@ -2541,10 +2637,29 @@ export default function MailSection({ user, forceMembers = [] }) {
               </div>
             </div>
 
+            <BulkSelectionBar
+              selectedCount={referredSelection.selectedCount}
+              visibleCount={referredList.length}
+              allVisibleSelected={referredSelection.areAllVisibleSelected(referredList.map((r) => r.id || r.ReferralID))}
+              onToggleSelectAll={() => referredSelection.toggleAllVisible(referredList.map((r) => r.id || r.ReferralID))}
+              onClearSelection={referredSelection.clearSelection}
+              onDeleteSelected={() => runMailBulkDelete(referredSelection, setReferredList, 'ubari_referred_mail', referredList, 'معاملات محالة', (item, set) => set.has(item.id || item.ReferralID) || set.has(item.ReferralID))}
+              isDeleting={referredSelection.isBulkDeleting}
+              entityLabel="معاملة محالة"
+            />
+
             <div className="table-responsive-wrapper">
               <table className="moi-official-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '38px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                      <input
+                        type="checkbox"
+                        checked={referredSelection.areAllVisibleSelected(referredList.map((r) => r.id || r.ReferralID))}
+                        onChange={() => referredSelection.toggleAllVisible(referredList.map((r) => r.id || r.ReferralID))}
+                        style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                      />
+                    </th>
                     <th style={{ width: '60px' }}>ر.م</th>
                     <th style={{ width: '100px' }}>رقم الكتاب</th>
                     <th>الموضوع</th>
@@ -2556,8 +2671,23 @@ export default function MailSection({ user, forceMembers = [] }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {referredList.map((item, idx) => (
-                    <tr key={item.ReferralID || idx}>
+                  {referredList.map((item, idx) => {
+                    const refId = item.id || item.ReferralID;
+                    const refSelected = referredSelection.isSelected(refId);
+                    return (
+                    <tr
+                      key={item.ReferralID || idx}
+                      style={{ backgroundColor: refSelected ? '#fef2f2' : undefined }}
+                    >
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={refSelected}
+                          onChange={() => referredSelection.toggleItem(refId)}
+                          aria-label={`تحديد الإحالة ${item.MailNumber || refId}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td style={{ color: '#64748b' }}>{idx + 1}</td>
                       <td style={{ fontWeight: 800, color: '#1e3a8a', fontFamily: 'monospace' }}>
                         {item.MailNumber || 'بدون رقم'}
@@ -2690,7 +2820,8 @@ export default function MailSection({ user, forceMembers = [] }) {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

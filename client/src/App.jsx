@@ -11,6 +11,7 @@ import {
   resolveApiUrl,
   sha256Hex
 } from './utils/apiClient.js';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './components/BulkSelectionBar.jsx';
 import {
   LayoutDashboard,
   Radio,
@@ -2052,6 +2053,48 @@ export default function App() {
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 
+  const userSelection = useBulkSelection();
+
+  const deletableVisibleUserIds = useMemo(() => {
+    return (filteredUsers || [])
+      .filter((u) => u.id !== 1 && String(u.username || '').toLowerCase() !== 'admin' && u.id !== user?.id)
+      .map((u) => u.id);
+  }, [filteredUsers, user]);
+
+  const handleBulkDeleteUsers = async () => {
+    const ids = userSelection.selectedIds.filter(
+      (id) => id !== 1 && id !== user?.id
+    );
+    if (!ids.length) return;
+    if (!window.confirm(`هل أنت متأكد من حذف عدد (${ids.length}) حسابات مستخدمين نهائياً من قاعدة البيانات؟`)) return;
+    userSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `/api/users/${id}`
+    });
+    userSelection.setIsBulkDeleting(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      const nextUsers = systemUsers.filter((u) => !deletedSet.has(u.id));
+      setSystemUsers(nextUsers);
+      try { localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers)); } catch (_) { }
+      userSelection.clearSelection();
+      recordLocalAuditEvent({
+        username: user?.username || 'admin',
+        actorFullName: user?.full_name || '',
+        action: 'حذف مستخدمين متعددين',
+        status: 'success',
+        details: `حذف عدد (${deletedIds.length}) حسابات`
+      });
+    }
+    if (failed.length > 0) {
+      setNotificationMsg(`⚠️ تم حذف ${deletedIds.length} وتعذر حذف ${failed.length}: ${failed[0].message}`);
+    } else {
+      setNotificationMsg(`✅ تم حذف (${deletedIds.length}) حسابات بنجاح من قاعدة البيانات`);
+    }
+    setTimeout(() => setNotificationMsg(''), 4500);
+  };
+
   // Helper to format friendly Arabic date for compact single-line display
   const formatFriendlyDate = (dateStr) => {
     if (!dateStr) return 'مؤخراً';
@@ -2593,11 +2636,31 @@ export default function App() {
               </div>
             </div>
 
+            <BulkSelectionBar
+              selectedCount={userSelection.selectedCount}
+              visibleCount={deletableVisibleUserIds.length}
+              allVisibleSelected={userSelection.areAllVisibleSelected(deletableVisibleUserIds)}
+              onToggleSelectAll={() => userSelection.toggleAllVisible(deletableVisibleUserIds)}
+              onClearSelection={userSelection.clearSelection}
+              onDeleteSelected={handleBulkDeleteUsers}
+              isDeleting={userSelection.isBulkDeleting}
+              entityLabel="مستخدم"
+            />
+
             {/* Users Table */}
             <div className="moi-table-container">
               <table className="moi-data-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '40px', textAlign: 'center' }} title="تحديد الحسابات القابلة للحذف">
+                      <input
+                        type="checkbox"
+                        checked={userSelection.areAllVisibleSelected(deletableVisibleUserIds)}
+                        onChange={() => userSelection.toggleAllVisible(deletableVisibleUserIds)}
+                        disabled={deletableVisibleUserIds.length === 0}
+                        style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                      />
+                    </th>
                     <th>المستخدم والصفة</th>
                     <th>اسم الدخول</th>
                     <th>مستوى الصلاحية</th>
@@ -2608,8 +2671,23 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.map((u) => (
-                    <tr key={u.id}>
+                  {filteredUsers.map((u) => {
+                    const isProtectedUser = u.id === 1 || String(u.username || '').toLowerCase() === 'admin' || u.id === user?.id;
+                    return (
+                    <tr
+                      key={u.id}
+                      style={{ backgroundColor: userSelection.isSelected(u.id) ? '#fef2f2' : undefined }}
+                    >
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          disabled={isProtectedUser}
+                          checked={!isProtectedUser && userSelection.isSelected(u.id)}
+                          onChange={() => userSelection.toggleItem(u.id)}
+                          title={isProtectedUser ? 'حساب محمي من الحذف الجماعي' : `تحديد ${u.full_name}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: isProtectedUser ? 'not-allowed' : 'pointer' }}
+                        />
+                      </td>
                       <td>
                         <div className="table-user-cell">
                           <div className="user-table-avatar">
@@ -2715,7 +2793,8 @@ export default function App() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

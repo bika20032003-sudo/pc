@@ -35,6 +35,7 @@ import {
 import initialVehiclesData from '../data/vehicles_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
+import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 const API_BASE_URL = '/api/vehicles';
 
@@ -439,6 +440,28 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
     setVehicles(prev => prev.filter(v => v.id !== id));
   };
 
+  const vehicleSelection = useBulkSelection();
+
+  const handleBulkDeleteVehicles = async () => {
+    const ids = vehicleSelection.selectedIds;
+    if (!ids.length) return;
+    if (!window.confirm(`هل أنت متأكد من حذف عدد (${ids.length}) مركبة نهائياً من السجل؟`)) return;
+    vehicleSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed } = await executeBulkDelete({
+      ids,
+      getUrl: (id) => `${API_BASE_URL}/${id}`
+    });
+    vehicleSelection.setIsBulkDeleting(false);
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds);
+      setVehicles((prev) => prev.filter((v) => !deletedSet.has(v.id)));
+      vehicleSelection.clearSelection();
+    }
+    if (failed.length > 0) {
+      alert(`تم حذف ${deletedIds.length} مركبة وتعذر حذف ${failed.length}: ${failed[0].message}`);
+    }
+  };
+
   // Export to Excel
   const handleExportExcel = () => {
     const exportData = filteredVehicles.map((v, i) => ({
@@ -756,10 +779,31 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
           </div>
         </div>
 
+        <div style={{ padding: '0 14px' }}>
+          <BulkSelectionBar
+            selectedCount={vehicleSelection.selectedCount}
+            visibleCount={paginatedVehicles.length}
+            allVisibleSelected={vehicleSelection.areAllVisibleSelected(paginatedVehicles.map((v) => v.id))}
+            onToggleSelectAll={() => vehicleSelection.toggleAllVisible(paginatedVehicles.map((v) => v.id))}
+            onClearSelection={vehicleSelection.clearSelection}
+            onDeleteSelected={handleBulkDeleteVehicles}
+            isDeleting={vehicleSelection.isBulkDeleting}
+            entityLabel="مركبة"
+          />
+        </div>
+
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '13px' }}>
             <thead>
               <tr style={{ background: '#1e3a8a', color: '#ffffff', fontWeight: 'bold' }}>
+                <th style={{ padding: '12px 10px', width: '40px', textAlign: 'center' }} title="تحديد الكل للحذف">
+                  <input
+                    type="checkbox"
+                    checked={vehicleSelection.areAllVisibleSelected(paginatedVehicles.map((v) => v.id))}
+                    onChange={() => vehicleSelection.toggleAllVisible(paginatedVehicles.map((v) => v.id))}
+                    style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                  />
+                </th>
                 <th style={{ padding: '12px 14px', width: '50px' }}>ر.م</th>
                 <th style={{ padding: '12px 14px', width: '130px' }}>رقم اللوحة</th>
                 <th style={{ padding: '12px 14px' }}>نوع وطراز المركبة</th>
@@ -775,7 +819,7 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
             <tbody>
               {paginatedVehicles.length === 0 ? (
                 <tr>
-                  <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
+                  <td colSpan={11} style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
                     <Car size={40} style={{ opacity: 0.3, margin: '0 auto 10px' }} />
                     <p style={{ fontWeight: 'bold', fontSize: '15px' }}>لا توجد آليات مطابقة لمعايير البحث الحالية</p>
                     <p style={{ fontSize: '12px', color: '#9ca3af' }}>جرب تعديل خيارات الفلترة أو تفريغ خانة البحث</p>
@@ -793,12 +837,21 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
                       key={vehicle.id}
                       style={{
                         borderBottom: '1px solid #e5e7eb',
-                        backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfcfd',
+                        backgroundColor: vehicleSelection.isSelected(vehicle.id) ? '#fef2f2' : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'),
                         transition: 'background-color 0.15s'
                       }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f7ff'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#fcfcfd'}
+                      onMouseEnter={(e) => { if (!vehicleSelection.isSelected(vehicle.id)) e.currentTarget.style.backgroundColor = '#f0f7ff'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = vehicleSelection.isSelected(vehicle.id) ? '#fef2f2' : (idx % 2 === 0 ? '#ffffff' : '#fcfcfd'); }}
                     >
+                      <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={vehicleSelection.isSelected(vehicle.id)}
+                          onChange={() => vehicleSelection.toggleItem(vehicle.id)}
+                          aria-label={`تحديد المركبة ${vehicle.plate_number}`}
+                          style={{ width: '16px', height: '16px', accentColor: '#dc2626', cursor: 'pointer' }}
+                        />
+                      </td>
                       {/* Record No */}
                       <td style={{ padding: '12px 14px', color: '#6b7280', fontWeight: 'bold' }}>
                         {vehicle.record_no || globalIdx}
