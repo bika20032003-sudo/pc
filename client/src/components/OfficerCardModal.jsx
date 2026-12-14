@@ -24,6 +24,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
+import { fetchRemoteOfficerPhoto } from '../utils/forcePhotoHelper';
 import IndictmentSheetModal from './IndictmentSheetModal';
 
 export default function OfficerCardModal({
@@ -540,10 +541,19 @@ export default function OfficerCardModal({
     };
   }, []);
 
-  // Sync photo if member changes
+  // Sync photo if member changes (prefer local/prop, otherwise hydrate from central server)
   useEffect(() => {
+    let active = true;
     const savedPhoto = member.photo || localStorage.getItem(`ubari_officer_photo_${member.id}`) || '';
     setCurrentPhoto(savedPhoto);
+    if (!savedPhoto && member?.id && (member.has_photo || member.id)) {
+      fetchRemoteOfficerPhoto(member.id).then((remote) => {
+        if (active && remote) setCurrentPhoto(remote);
+      });
+    }
+    return () => {
+      active = false;
+    };
   }, [member]);
 
   // Generate official verification QR Code on load

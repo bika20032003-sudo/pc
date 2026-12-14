@@ -27,6 +27,7 @@ import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { fetchRemoteOfficerPhoto } from '../utils/forcePhotoHelper';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 const EMPTY_FORCE_FORM = {
@@ -579,6 +580,45 @@ export default function ForceSection({
     const start = (currentPage - 1) * rowsPerPage;
     return filteredMembers.slice(start, start + rowsPerPage);
   }, [filteredMembers, currentPage, rowsPerPage]);
+
+  // Lazily hydrate missing remote photos for currently visible page rows only
+  const fetchedRowPhotoIdsRef = React.useRef(new Set());
+  useEffect(() => {
+    let active = true;
+    const candidates = paginatedMembers.filter((m) => {
+      if (!m?.id || !m.has_photo || m.photo) return false;
+      if (fetchedRowPhotoIdsRef.current.has(m.id)) return false;
+      try {
+        if (localStorage.getItem(`ubari_officer_photo_${m.id}`)) return false;
+      } catch (_) {}
+      return true;
+    }).slice(0, 8);
+
+    if (candidates.length === 0) return;
+    candidates.forEach((m) => fetchedRowPhotoIdsRef.current.add(m.id));
+
+    Promise.all(
+      candidates.map(async (m) => {
+        const remotePhoto = await fetchRemoteOfficerPhoto(m.id);
+        return remotePhoto ? { id: m.id, photo: remotePhoto } : null;
+      })
+    ).then((results) => {
+      if (!active) return;
+      const updates = new Map();
+      results.forEach((item) => {
+        if (item?.photo) updates.set(Number(item.id), item.photo);
+      });
+      if (updates.size > 0 && setForceMembers) {
+        setForceMembers((prevList) =>
+          prevList.map((m) => (updates.has(Number(m.id)) ? { ...m, photo: updates.get(Number(m.id)), has_photo: 1 } : m))
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [paginatedMembers, setForceMembers]);
 
   // Lazily sorted full list (only computed when Roster Print modal is opened)
   const sortedAllMembers = useMemo(() => {

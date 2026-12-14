@@ -1038,14 +1038,19 @@ export default function App() {
           let userAvatar = data.user.avatar || '';
           const generalAvatar = localStorage.getItem('ubari_user_avatar') || '';
           if (data.user.username !== 'admin' && data.user.id !== 1) {
-            if (userAvatar === generalAvatar) {
-              userAvatar = '';
-            }
             const userKey = `ubari_avatar_${data.user.id || data.user.username}`;
             const privateAvatar = localStorage.getItem(userKey);
-            if (privateAvatar) userAvatar = privateAvatar;
+            if (!userAvatar) {
+              userAvatar = privateAvatar || '';
+            } else {
+              try { localStorage.setItem(userKey, userAvatar); } catch (_) { }
+            }
           } else {
-            if (generalAvatar && !userAvatar) userAvatar = generalAvatar;
+            if (userAvatar) {
+              try { localStorage.setItem('ubari_user_avatar', userAvatar); } catch (_) { }
+            } else if (generalAvatar) {
+              userAvatar = generalAvatar;
+            }
           }
 
           const isAbdulSamad =
@@ -1737,18 +1742,24 @@ export default function App() {
       return nextUsers;
     });
 
-    try {
-      await apiFetch('/api/users/profile', {
-        method: 'PUT',
-        body: JSON.stringify({
-          ...profileFormData,
-          userId: user.id
-        })
-      });
-    } catch (err) { }
+    const mut = await executeApiMutation('/api/users/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...profileFormData,
+        userId: user.id
+      })
+    });
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر حفظ تحديثات الملف الشخصي والصورة في قاعدة البيانات');
+      return;
+    }
 
     setShowProfileModal(false);
-    setNotificationMsg('تم تحديث البيانات الشخصية والصورة بنجاح');
+    setNotificationMsg(
+      mut.offline
+        ? 'تم تحديث البيانات الشخصية والصورة محلياً'
+        : '✅ تم تحديث البيانات الشخصية والصورة وحفظها في قاعدة البيانات لجميع الأجهزة'
+    );
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 
