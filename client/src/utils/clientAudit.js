@@ -109,11 +109,7 @@ export function buildLocalMonitoringSnapshot() {
   } catch (_) { }
 
   const today = new Date().toISOString().slice(0, 10);
-  const failedRecent = logs.filter((l) => l.status === 'failed');
-  const pendingDecisions = decisions.filter((d) => ['قيد التنفيذ', 'عاجل (لم ينفذ بعد)'].includes(d.status));
-  const overdueLeaves = leaves.filter((l) => ['سارية', 'نشط'].includes(l.Status || l.status) && String(l.EndDate || l.end_date || '').slice(0, 10) <= today && String(l.EndDate || l.end_date || '').trim() !== '');
-  const disabledVehicles = vehicles.filter((v) => v.status && v.status !== 'جاهزة للعمل');
-  const selfUpdated = forceMembers.filter((m) => Number(m.self_updated) === 1);
+  const failedRecent = logs.filter((l) => l.status === 'failed' && Number(l.id) > lastSeenId);
 
   const alerts = [];
   if (failedRecent.length > 0) {
@@ -121,54 +117,10 @@ export function buildLocalMonitoringSnapshot() {
       id: 'alert_failed_logins',
       severity: 'critical',
       section: 'monitoring',
-      title: 'تنبيه أمني: محاولات دخول فاشلة',
+      title: 'تنبيه أمني: محاولات دخول فاشلة جديدة',
       detail: `رُصد ${failedRecent.length} محاولة دخول فاشلة مسجلة في المتصفح.`,
       count: failedRecent.length,
       items: failedRecent.slice(0, 4).map((f) => `${f.username || 'مجهول'} • ${f.details || f.created_at}`)
-    });
-  }
-  if (pendingDecisions.length > 0) {
-    alerts.push({
-      id: 'alert_urgent_decisions',
-      severity: 'warning',
-      section: 'decisions',
-      title: 'قرارات وأوامر قيد التنفيذ',
-      detail: `يوجد ${pendingDecisions.length} قراراً غير مكتمل التنفيذ.`,
-      count: pendingDecisions.length,
-      items: pendingDecisions.slice(0, 4).map((d) => `${d.decision_number || ''} — ${d.subject || ''}`)
-    });
-  }
-  if (overdueLeaves.length > 0) {
-    alerts.push({
-      id: 'alert_overdue_leaves',
-      severity: 'warning',
-      section: 'leaves',
-      title: 'إجازات منتهية لم يُسجّل عودة أصحابها',
-      detail: `يوجد ${overdueLeaves.length} منتسباً انتهت مدة إجازتهم.`,
-      count: overdueLeaves.length,
-      items: overdueLeaves.slice(0, 4).map((l) => `${l.FullName || l.full_name || '-'} (${String(l.EndDate || l.end_date || '').slice(0, 10)})`)
-    });
-  }
-  if (disabledVehicles.length > 0) {
-    alerts.push({
-      id: 'alert_vehicles_maintenance',
-      severity: 'warning',
-      section: 'vehicles',
-      title: 'آليات خارج الجاهزية الميدانية',
-      detail: `توجد ${disabledVehicles.length} مركبة عاطلة أو في الصيانة.`,
-      count: disabledVehicles.length,
-      items: disabledVehicles.slice(0, 4).map((v) => `${v.make_model || 'آلية'} [${v.plate_number || '-'}] — ${v.status}`)
-    });
-  }
-  if (selfUpdated.length > 0) {
-    alerts.push({
-      id: 'alert_self_updated',
-      severity: 'info',
-      section: 'force',
-      title: 'تحديثات بيانات من بوابة الاستعلام',
-      detail: `قام ${selfUpdated.length} منتسباً بتحديث بياناتهم في القوة العمومية.`,
-      count: selfUpdated.length,
-      items: selfUpdated.slice(0, 4).map((m) => m.name)
     });
   }
 
@@ -195,7 +147,7 @@ export function buildLocalMonitoringSnapshot() {
     source: 'local_browser',
     last_seen_audit_id: lastSeenId,
     unread_audit_count: unreadAuditCount,
-    critical_alerts_count: alerts.filter((a) => a.severity === 'critical' || a.severity === 'warning').length,
+    critical_alerts_count: 0,
     system_health: {
       status: 'local',
       database_engine: 'التخزين المحلي المؤمن (GitHub Pages / Offline)',

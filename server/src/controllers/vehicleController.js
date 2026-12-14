@@ -1,6 +1,6 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { sendServerError, syncJsonPaths, parsePagination } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, logActorChange } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -120,6 +120,7 @@ export async function createVehicle(req, res) {
 
     const created = await db.get('SELECT * FROM vehicles WHERE id = ?', [newId]);
     await syncVehiclesJson(db);
+    await logActorChange(db, req, 'إضافة مركبة للأسطول', `${created?.make_model || created?.vehicle_type || ''} [${created?.plate_number || '-'}]`);
 
     return res.status(201).json({
       success: true,
@@ -185,6 +186,7 @@ export async function updateVehicle(req, res) {
 
     const updated = await db.get('SELECT * FROM vehicles WHERE id = ?', [id]);
     await syncVehiclesJson(db);
+    await logActorChange(db, req, 'تعديل بيانات مركبة', `${updated?.make_model || ''} [${updated?.plate_number || id}] — ${updated?.status || ''}`);
 
     return res.status(200).json({
       success: true,
@@ -202,12 +204,14 @@ export async function deleteVehicle(req, res) {
     const id = Number(req.params.id);
     const { db } = getDb();
 
+    const existing = await db.get('SELECT plate_number, make_model FROM vehicles WHERE id = ?', [id]);
     const result = await db.run('DELETE FROM vehicles WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ success: false, message: 'الآلية غير موجودة' });
     }
 
     await syncVehiclesJson(db);
+    await logActorChange(db, req, 'حذف مركبة من الأسطول', `${existing?.make_model || ''} [${existing?.plate_number || id}]`);
 
     return res.status(200).json({
       success: true,

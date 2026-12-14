@@ -2,7 +2,7 @@ import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { sendServerError } from '../utils/controllerUtils.js';
 
-async function buildLiveOperationalAlerts(db) {
+async function buildLiveOperationalAlerts(db, lastSeenId = 0) {
   const today = new Date().toISOString().slice(0, 10);
   const alerts = [];
 
@@ -17,125 +17,42 @@ async function buildLiveOperationalAlerts(db) {
     fuelTank
   ] = await Promise.all([
     db.all(
-      "SELECT id, decision_number, year, entity, subject, status FROM decisions WHERE status IN ('عاجل (لم ينفذ بعد)', 'قيد التنفيذ') ORDER BY id DESC LIMIT 10"
+      "SELECT id FROM decisions WHERE status IN ('عاجل (لم ينفذ بعد)', 'قيد التنفيذ')"
     ).catch(() => []),
     db.all(
-      "SELECT id, FullName, DepartmentName, LeaveType, EndDate, Status FROM leaves WHERE Status IN ('سارية', 'نشط') AND EndDate IS NOT NULL AND TRIM(EndDate) != '' AND substr(EndDate, 1, 10) <= ? ORDER BY EndDate ASC LIMIT 25",
+      "SELECT id FROM leaves WHERE Status IN ('سارية', 'نشط') AND EndDate IS NOT NULL AND TRIM(EndDate) != '' AND substr(EndDate, 1, 10) <= ?",
       [today]
     ).catch(() => []),
     db.all(
-      "SELECT id, plate_number, make_model, department, status FROM vehicles WHERE status != 'جاهزة للعمل' ORDER BY id DESC LIMIT 15"
+      "SELECT id FROM vehicles WHERE status != 'جاهزة للعمل'"
     ).catch(() => []),
     db.all(
-      'SELECT cp.id, cp.full_name, cp.rank_title, cp.illness, cs.unit_name FROM clinic_patients cp INNER JOIN clinic_sheets cs ON cs.id = cp.sheet_id WHERE cs.sheet_date = ? AND TRIM(cp.full_name) != "" ORDER BY cp.id DESC LIMIT 15',
+      'SELECT cp.id FROM clinic_patients cp INNER JOIN clinic_sheets cs ON cs.id = cp.sheet_id WHERE cs.sheet_date = ? AND TRIM(cp.full_name) != ""',
       [today]
     ).catch(() => []),
     db.all(
-      'SELECT id, name, rank, department FROM force_members WHERE self_updated = 1 ORDER BY id DESC LIMIT 15'
+      'SELECT id FROM force_members WHERE self_updated = 1'
     ).catch(() => []),
     db.all(
-      "SELECT id, username, ip_address, details, created_at FROM audit_logs WHERE status = 'failed' AND date(created_at) >= date('now', '-2 days', 'localtime') ORDER BY id DESC LIMIT 10"
+      "SELECT id, username, ip_address, details, created_at FROM audit_logs WHERE status = 'failed' AND id > ? ORDER BY id DESC LIMIT 10",
+      [Number(lastSeenId) || 0]
     ).catch(() => []),
     db.all(
-      'SELECT id, full_name, penalty_type, deduction_days FROM penalties WHERE is_applied = 0 ORDER BY id DESC LIMIT 10'
+      'SELECT id FROM penalties WHERE is_applied = 0'
     ).catch(() => []),
-    db.get('SELECT main_balance, sub_balance, total_consumed FROM fuel_tanks WHERE id = 1').catch(() => null)
+    db.get('SELECT main_balance, sub_balance FROM fuel_tanks WHERE id = 1').catch(() => null)
   ]);
 
+  // عرض التنبيهات الأمنية الحقيقية الجديدة فقط (محاولات دخول فاشلة فعلية غير مقروءة) وإلغاء التنبيهات المسبقة/الوهمية
   if (failedLogins.length > 0) {
     alerts.push({
       id: 'alert_failed_logins',
       severity: 'critical',
       section: 'monitoring',
-      title: 'تنبيه أمني: محاولات دخول فاشلة',
-      detail: `رُصد ${failedLogins.length} محاولة دخول فاشلة خلال آخر 48 ساعة تستوجب المراجعة الفورية.`,
+      title: 'تنبيه أمني: محاولات دخول فاشلة جديدة',
+      detail: `رُصد ${failedLogins.length} محاولة دخول فاشلة غير مراجعة على المنظومة.`,
       count: failedLogins.length,
       items: failedLogins.slice(0, 4).map((f) => `${f.username || 'مجهول'} (${f.ip_address || '-'}) • ${f.created_at || ''}`)
-    });
-  }
-
-  if (pendingDecisions.length > 0) {
-    const urgentCount = pendingDecisions.filter((d) => String(d.status).includes('عاجل')).length;
-    alerts.push({
-      id: 'alert_urgent_decisions',
-      severity: urgentCount > 0 ? 'critical' : 'warning',
-      section: 'decisions',
-      title: urgentCount > 0 ? 'قرارات قيادية عاجلة بانتظار التنفيذ' : 'قرارات وأوامر قيد التنفيذ للمتابعة',
-      detail: `يوجد ${pendingDecisions.length} قراراً (${urgentCount} عاجل) لم يُغلق تنفيذها بعد.`,
-      count: pendingDecisions.length,
-      items: pendingDecisions.slice(0, 4).map((d) => `قرار (${d.decision_number}/${d.year}) — ${d.entity}: ${d.subject}`)
-    });
-  }
-
-  if (overdueLeaves.length > 0) {
-    alerts.push({
-      id: 'alert_overdue_leaves',
-      severity: 'warning',
-      section: 'leaves',
-      title: 'إجازات منتهية لم يُسجّل عودة أصحابها',
-      detail: `يوجد ${overdueLeaves.length} منتسباً انتهى تاريخ إجازتهم (${today} أو قبله) وما زالت بحالة "سارية".`,
-      count: overdueLeaves.length,
-      items: overdueLeaves.slice(0, 4).map((l) => `${l.FullName} (${l.DepartmentName || '-'}) — انتهت في ${String(l.EndDate).slice(0, 10)}`)
-    });
-  }
-
-  if (disabledVehicles.length > 0) {
-    alerts.push({
-      id: 'alert_vehicles_maintenance',
-      severity: 'warning',
-      section: 'vehicles',
-      title: 'دوريات وآليات خارج الجاهزية الميدانية',
-      detail: `توجد ${disabledVehicles.length} مركبة بحالة عطل أو صيانة تحتاج متابعة فنية.`,
-      count: disabledVehicles.length,
-      items: disabledVehicles.slice(0, 4).map((v) => `${v.make_model || 'آلية'} [${v.plate_number || '-'}] — ${v.status}`)
-    });
-  }
-
-  if (fuelTank && Number(fuelTank.main_balance || 0) < 2000) {
-    alerts.push({
-      id: 'alert_fuel_low',
-      severity: 'warning',
-      section: 'fuel',
-      title: 'تنبيه مخزون الوقود والمحروقات',
-      detail: `الرصيد المتبقي في الخزان الرئيسي (${Number(fuelTank.main_balance || 0).toLocaleString('en-US')} لتر) دون الحد التشغيلي الآمن.`,
-      count: Math.round(Number(fuelTank.main_balance || 0)),
-      items: [`الخزان الرئيسي: ${fuelTank.main_balance} لتر`, `الخزان الفرعي: ${fuelTank.sub_balance} لتر`]
-    });
-  }
-
-  if (unappliedPenalties.length > 0) {
-    alerts.push({
-      id: 'alert_unapplied_penalties',
-      severity: 'info',
-      section: 'penalties',
-      title: 'جزاءات وعقوبات انضباطية قيد التنفيذ',
-      detail: `توجد ${unappliedPenalties.length} عقوبة مسجلة لم يكتمل تطبيقها بعد.`,
-      count: unappliedPenalties.length,
-      items: unappliedPenalties.slice(0, 4).map((p) => `${p.full_name} — ${p.penalty_type}`)
-    });
-  }
-
-  if (selfUpdatedMembers.length > 0) {
-    alerts.push({
-      id: 'alert_self_updated',
-      severity: 'info',
-      section: 'force',
-      title: 'تحديثات بيانات من بوابة استعلام المنتسبين',
-      detail: `قام ${selfUpdatedMembers.length} منتسباً بتحديث بياناتهم في القوة العمومية.`,
-      count: selfUpdatedMembers.length,
-      items: selfUpdatedMembers.slice(0, 4).map((m) => `${m.rank || ''} ${m.name} (${m.department || '-'})`.trim())
-    });
-  }
-
-  if (todayClinicPatients.length > 0) {
-    alerts.push({
-      id: 'alert_clinic_today',
-      severity: 'info',
-      section: 'clinic',
-      title: 'تحويلات العيادة الطبية اليوم',
-      detail: `تم تسجيل ${todayClinicPatients.length} حالة شرطة مرضى في أوراق العيادة بتاريخ اليوم.`,
-      count: todayClinicPatients.length,
-      items: todayClinicPatients.slice(0, 4).map((p) => `${p.rank_title || ''} ${p.full_name} (${p.illness || '-'})`.trim())
     });
   }
 
@@ -179,7 +96,7 @@ export async function getDirectorNotifications(req, res) {
       ),
       db.get('SELECT MAX(id) as maxId FROM audit_logs'),
       db.get('SELECT COUNT(*) as c FROM audit_logs WHERE id > ?', [lastSeenId]),
-      buildLiveOperationalAlerts(db)
+      buildLiveOperationalAlerts(db, lastSeenId)
     ]);
 
     const notifications = recentAudits.map((row) => ({
@@ -193,7 +110,7 @@ export async function getDirectorNotifications(req, res) {
         last_seen_audit_id: lastSeenId,
         latest_audit_id: maxAuditRow?.maxId || 0,
         unread_audit_count: unreadAuditRow?.c || 0,
-        critical_alerts_count: operational.alerts.filter((a) => a.severity === 'critical' || a.severity === 'warning').length,
+        critical_alerts_count: 0,
         operational_alerts: operational.alerts,
         operational_counters: operational.counters,
         recent_activities: notifications

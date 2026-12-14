@@ -1,7 +1,7 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { safeReadJson } from '../utils/fileUtils.js';
-import { sendServerError, syncJsonPaths, parsePagination } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, logActorChange } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -177,6 +177,7 @@ export async function createWeapon(req, res) {
     // Update JSON backup
     const allWeapons = await db.all('SELECT * FROM weapons ORDER BY id ASC');
     saveToJsonFile(allWeapons);
+    await logActorChange(db, req, 'تسجيل سلاح جديد بالعهدة', `${newWeapon?.weapon_type || ''} رقم (${newWeapon?.weapon_number || ''})`);
 
     return res.status(201).json({
       success: true,
@@ -247,6 +248,7 @@ export async function updateWeapon(req, res) {
 
     const allWeapons = await db.all('SELECT * FROM weapons ORDER BY id ASC');
     saveToJsonFile(allWeapons);
+    await logActorChange(db, req, 'تعديل بيانات سلاح', `${updated?.weapon_type || ''} رقم (${updated?.weapon_number || id})`);
 
     return res.status(200).json({
       success: true,
@@ -274,6 +276,7 @@ export async function deleteWeapon(req, res) {
 
     const allWeapons = await db.all('SELECT * FROM weapons ORDER BY id ASC');
     saveToJsonFile(allWeapons);
+    await logActorChange(db, req, 'حذف سلاح من العهدة', `${existing.weapon_type || ''} رقم (${existing.weapon_number || id})`);
 
     return res.status(200).json({
       success: true,
@@ -345,6 +348,7 @@ export async function importWeapons(req, res) {
 
     const allWeapons = await db.all('SELECT * FROM weapons ORDER BY id ASC');
     saveToJsonFile(allWeapons);
+    await logActorChange(db, req, 'استيراد كشف أسلحة', `تم استيراد ${imported} قطعة سلاح`);
 
     return res.status(200).json({
       success: true,

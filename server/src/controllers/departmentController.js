@@ -1,5 +1,5 @@
 import { getDb } from '../config/db.js';
-import { sendServerError, syncJsonPaths } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, logActorChange } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -55,6 +55,7 @@ export async function createDepartment(req, res) {
       'SELECT id AS DepartmentID, department_name AS DepartmentName, head_name AS HeadName, updated_at FROM departments WHERE id = ?',
       [result.lastID]
     );
+    await logActorChange(db, req, 'إضافة قسم أو مركز', `${cleanName} (الرئيس: ${cleanHead})`);
     return res.status(201).json({ success: true, data: created });
   } catch (error) {
     console.error('Error creating department:', error);
@@ -86,6 +87,7 @@ export async function updateDepartment(req, res) {
       'SELECT id AS DepartmentID, department_name AS DepartmentName, head_name AS HeadName, updated_at FROM departments WHERE id = ?',
       [id]
     );
+    await logActorChange(db, req, 'تعديل بيانات قسم أو مركز', `${cleanName} (الرئيس: ${cleanHead})`);
     return res.status(200).json({ success: true, data: updated });
   } catch (error) {
     console.error('Error updating department:', error);
@@ -97,11 +99,13 @@ export async function deleteDepartment(req, res) {
   try {
     const id = Number(req.params.id);
     const { db } = getDb();
+    const existing = await db.get('SELECT department_name FROM departments WHERE id = ?', [id]);
     const result = await db.run('DELETE FROM departments WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ success: false, message: 'القسم غير موجود' });
     }
     await syncDepartmentsJson(db);
+    await logActorChange(db, req, 'حذف قسم أو مركز', `${existing?.department_name || id}`);
     return res.status(200).json({ success: true, message: 'تم حذف القسم بنجاح' });
   } catch (error) {
     console.error('Error deleting department:', error);

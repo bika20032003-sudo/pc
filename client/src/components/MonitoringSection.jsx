@@ -483,15 +483,15 @@ export default function MonitoringSection({ user, onNavigateSection }) {
         </div>
       )}
 
-      {/* Operational Alerts Grid with Actual Concrete Item Details */}
+      {/* Real Security Alerts Section (Only real unread security anomalies) */}
       <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '16px' }}>
         <div style={{ fontSize: '15px', fontWeight: 800, color: '#0a192f', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <AlertTriangle size={18} color="#d97706" />
-          <span>التنبيهات التشغيلية والأمنية الحية ({alerts.length})</span>
+          <span>التنبيهات الأمنية الحقيقية ({alerts.length})</span>
         </div>
         {alerts.length === 0 ? (
           <div style={{ padding: '12px', borderRadius: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontWeight: 700, fontSize: '13px' }}>
-            لا توجد أي تنبيهات حرجة في المنظومة حالياً — كافة الأقسام والوحدات مستقرة.
+            لا توجد أي تنبيهات أمنية جديدة — جميع التغييرات الفعلية بالمنظومة موثقة في السجل أدناه.
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '12px' }}>

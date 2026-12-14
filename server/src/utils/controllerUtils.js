@@ -33,6 +33,17 @@ export async function writeAuditLog(db, {
   }
 }
 
+export async function logActorChange(db, req, action, details = '', status = 'success') {
+  return writeAuditLog(db, {
+    userId: req?.user?.id || null,
+    username: req?.user?.username || 'system',
+    action,
+    ipAddress: req?.ip || '',
+    status,
+    details
+  });
+}
+
 /**
  * مزامنة لقطة البيانات مع مسارات JSON الاحتياطية المعتمدة فقط إن كانت موجودة مسبقاً
  */

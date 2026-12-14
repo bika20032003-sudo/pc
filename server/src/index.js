@@ -112,7 +112,21 @@ app.use((req, res, next) => {
 app.use('/api', apiLimiter);
 
 // Global mutation audit hook for modules without bespoke writeAuditLog calls
-const SELF_AUDITED_PREFIXES = ['/auth', '/decisions', '/clinic', '/fuel', '/mail', '/monitoring'];
+const SELF_AUDITED_PREFIXES = [
+  '/auth',
+  '/force',
+  '/users',
+  '/vehicles',
+  '/leaves',
+  '/weapons',
+  '/penalties',
+  '/departments',
+  '/decisions',
+  '/clinic',
+  '/fuel',
+  '/mail',
+  '/monitoring'
+];
 const DOMAIN_ARABIC_LABELS = {
   '/force': 'شؤون القوة والمنتسبين',
   '/users': 'المستخدمين والصلاحيات',

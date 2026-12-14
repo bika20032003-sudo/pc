@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { getDb } from '../config/db.js';
 import { BCRYPT_ROUNDS } from '../config/jwt.js';
-import { sendServerError, parseAllowedSections } from '../utils/controllerUtils.js';
+import { sendServerError, parseAllowedSections, logActorChange } from '../utils/controllerUtils.js';
 
 export async function getAllUsers(req, res) {
   try {
@@ -75,6 +75,7 @@ export async function createUser(req, res) {
       SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, created_at
       FROM users WHERE id = ?
     `, [result.lastID]);
+    await logActorChange(db, req, 'إضافة مستخدم جديد', `${newUser?.full_name || cleanFullName} (${cleanUsername})`);
 
     return res.status(201).json({
       success: true,
@@ -144,6 +145,7 @@ export async function updateUser(req, res) {
     `, [userId]);
 
     const parsedSections = parseAllowedSections(updated.allowed_sections, updated.role, updated.username);
+    await logActorChange(db, req, 'تعديل بيانات أو صلاحيات مستخدم', `${updated.full_name || updated.username} (${updated.status})`);
 
     return res.status(200).json({
       success: true,
@@ -167,10 +169,12 @@ export async function deleteUser(req, res) {
       return res.status(403).json({ success: false, message: 'لا يمكن حذف حساب المسؤول الرئيسي للنظام' });
     }
 
+    const targetRow = await db.get('SELECT username, full_name FROM users WHERE id = ?', [userId]);
     const result = await db.run('DELETE FROM users WHERE id = ?', [userId]);
     if (result.changes === 0) {
       return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
     }
+    await logActorChange(db, req, 'حذف حساب مستخدم', `${targetRow?.full_name || targetRow?.username || userId}`);
 
     return res.status(200).json({ success: true, message: 'تم حذف المستخدم بنجاح' });
   } catch (error) {
@@ -231,6 +235,7 @@ export async function updateProfile(req, res) {
       SELECT id, username, email, full_name, badge_number, rank_title, department, role, status, avatar, last_login
       FROM users WHERE id = ?
     `, [targetId]);
+    await logActorChange(db, req, 'تحديث الملف الشخصي أو الصورة', `${updatedUser?.full_name || updatedUser?.username || targetId}`);
 
     return res.status(200).json({
       success: true,

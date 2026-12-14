@@ -1,7 +1,7 @@
 import { getDb } from '../config/db.js';
 import { safeReadJson } from '../utils/fileUtils.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { sendServerError, syncJsonPaths } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, logActorChange } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -123,6 +123,7 @@ export async function createPenalty(req, res) {
     ]);
 
     await syncPenaltiesJson(db);
+    await logActorChange(db, req, 'تقييد جزاء تأديبي', `${p.FullName.trim()} — ${p.PenaltyType || 'جزاء'}`);
 
     return res.status(201).json({
       success: true,
@@ -140,8 +141,10 @@ export async function deletePenalty(req, res) {
     const id = Number(req.params.id);
     const { db } = getDb();
 
+    const existing = await db.get('SELECT full_name, penalty_type FROM penalties WHERE penalty_id = ? OR id = ?', [id, id]);
     await db.run('DELETE FROM penalties WHERE penalty_id = ? OR id = ?', [id, id]);
     await syncPenaltiesJson(db);
+    await logActorChange(db, req, 'حذف جزاء تأديبي', `${existing?.full_name || id}`);
 
     return res.status(200).json({ success: true, message: 'تم حذف القيد التأديبي بنجاح' });
   } catch (error) {
@@ -163,6 +166,7 @@ export async function toggleApplied(req, res) {
     const nextApplied = row.is_applied ? 0 : 1;
     await db.run('UPDATE penalties SET is_applied = ?, updated_at = datetime("now", "localtime") WHERE id = ?', [nextApplied, row.id]);
     await syncPenaltiesJson(db);
+    await logActorChange(db, req, 'تحديث حالة تنفيذ جزاء', `${row.full_name || id} (${nextApplied ? 'منفذ' : 'غير منفذ'})`);
 
     return res.status(200).json({ success: true, message: 'تم تحديث حالة تنفيذ العقوبة', isApplied: Boolean(nextApplied) });
   } catch (error) {

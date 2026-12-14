@@ -260,16 +260,12 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
               </div>
             )}
 
-            {/* Operational Alerts */}
-            <div>
-              <div style={{ fontSize: '12px', fontWeight: 800, color: '#0a192f', marginBottom: '6px' }}>
-                التنبيهات التشغيلية والأمنية ({payload.operational_alerts?.length || 0})
-              </div>
-              {(!payload.operational_alerts || payload.operational_alerts.length === 0) ? (
-                <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: '12px', fontWeight: 700 }}>
-                  لا توجد تنبيهات تشغيلية حرجة حالياً — كافة الأقسام مستقرة.
+            {/* Security Alerts (Real unread security alerts only) */}
+            {Array.isArray(payload.operational_alerts) && payload.operational_alerts.length > 0 && (
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#991b1b', marginBottom: '6px' }}>
+                  تنبيهات أمنية غير مقروءة ({payload.operational_alerts.length})
                 </div>
-              ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {payload.operational_alerts.map((alert) => {
                     const colors = getAlertColors(alert.severity);
@@ -308,13 +304,13 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
                     );
                   })}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* Live Audit Stream */}
             <div>
               <div style={{ fontSize: '12px', fontWeight: 800, color: '#0a192f', marginBottom: '6px', display: 'flex', justifyContent: 'space-between' }}>
-                <span>آخر الحركات المسجلة بالمنظومة</span>
+                <span>التغييرات والحركات الحقيقية على المنظومة</span>
                 {Number(payload.unread_audit_count || 0) > 0 && (
                   <span style={{ color: '#dc2626' }}>{payload.unread_audit_count} جديد</span>
                 )}

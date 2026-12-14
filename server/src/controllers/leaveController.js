@@ -1,6 +1,6 @@
 import { getDb } from '../config/db.js';
 import { updateForceMemberStatusDirect } from './forceController.js';
-import { sendServerError, syncJsonPaths, parsePagination } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, logActorChange } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -157,6 +157,7 @@ export async function createLeave(req, res) {
     await syncLeavesJson(db);
 
     const created = await db.get('SELECT * FROM leaves WHERE id = ?', [result.lastID]);
+    await logActorChange(db, req, 'تسجيل إجازة جديدة', `${FullName.trim()} (${LeaveType || 'إجازة'})`);
 
     return res.status(201).json({
       success: true,
@@ -201,6 +202,7 @@ export async function resumeDuty(req, res) {
     await syncLeavesJson(db);
 
     const updated = await db.get('SELECT * FROM leaves WHERE id = ?', [leaveId]);
+    await logActorChange(db, req, 'تسجيل مباشرة عمل بعد إجازة', `${updated?.FullName || leave.FullName || ''}`);
 
     return res.status(200).json({
       success: true,
@@ -260,6 +262,7 @@ export async function updateLeave(req, res) {
 
     await syncLeavesJson(db);
     const updated = await db.get('SELECT * FROM leaves WHERE id = ?', [leaveId]);
+    await logActorChange(db, req, 'تعديل قيد إجازة', `${updated?.FullName || l.FullName || leaveId}`);
 
     return res.status(200).json({
       success: true,
@@ -277,12 +280,14 @@ export async function deleteLeave(req, res) {
     const leaveId = Number(req.params.id);
     const { db } = getDb();
 
+    const existing = await db.get('SELECT FullName FROM leaves WHERE id = ?', [leaveId]);
     const result = await db.run('DELETE FROM leaves WHERE id = ?', [leaveId]);
     if (result.changes === 0) {
       return res.status(404).json({ success: false, message: 'الإجازة غير موجودة' });
     }
 
     await syncLeavesJson(db);
+    await logActorChange(db, req, 'حذف قيد إجازة', `${existing?.FullName || leaveId}`);
 
     return res.status(200).json({
       success: true,

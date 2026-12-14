@@ -1,7 +1,7 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { safeWriteJsonAsync } from '../utils/fileUtils.js';
-import { sendServerError, syncJsonPaths, parsePagination, sanitizeDigits } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, sanitizeDigits, logActorChange } from '../utils/controllerUtils.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -283,6 +283,7 @@ export async function createForceMember(req, res) {
     if (created) {
       scheduleJsonSync(newId, { ...created, __created: true });
     }
+    await logActorChange(db, req, 'إضافة منتسب للقوة العمومية', `${created?.rank || ''} ${created?.name || ''} (#${newId})`.trim());
 
     return res.status(201).json({
       success: true,
@@ -410,6 +411,7 @@ export async function updateForceMember(req, res) {
     if (updated) {
       scheduleJsonSync(id, updated);
     }
+    await logActorChange(db, req, 'تعديل بيانات منتسب بالقوة', `${updated?.name || ''} (#${id})`);
 
     return res.status(200).json({
       success: true,
@@ -427,12 +429,14 @@ export async function deleteForceMember(req, res) {
     const id = Number(req.params.id);
     const { db } = getDb();
 
+    const existingRow = await db.get('SELECT name FROM force_members WHERE id = ?', [id]);
     const result = await db.run('DELETE FROM force_members WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ success: false, message: 'السجل غير موجود' });
     }
 
     scheduleJsonSync(id, { __deleted: true });
+    await logActorChange(db, req, 'حذف منتسب من القوة العمومية', `${existingRow?.name || ''} (#${id})`);
 
     return res.status(200).json({
       success: true,
@@ -473,6 +477,7 @@ export async function bulkDeleteForceMembers(req, res) {
     for (const id of cleanIds) {
       scheduleJsonSync(id, { __deleted: true });
     }
+    await logActorChange(db, req, 'حذف جماعي من القوة العمومية', `تم حذف (${result.changes || 0}) قيود نهائياً`);
 
     return res.status(200).json({
       success: true,
@@ -877,6 +882,7 @@ export async function selfUpdateForceMember(req, res) {
       self_updated: 1,
       self_updated_at: updated?.self_updated_at || new Date().toISOString()
     });
+    await logActorChange(db, req, 'تحديث بيانات منتسب عبر الاستعلام الذاتي', `${updated?.name || existing.name || ''} (#${existing.id})`);
 
     return res.status(200).json({
       success: true,
