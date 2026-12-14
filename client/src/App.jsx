@@ -73,7 +73,7 @@ const handleLogoImgError = (e) => {
     .then((m) => {
       if (m?.MOI_LOGO_BASE64) img.src = m.MOI_LOGO_BASE64;
     })
-    .catch(() => {});
+    .catch(() => { });
 };
 
 let fallbackForcePromise = null;
@@ -962,80 +962,80 @@ export default function App() {
     if (!isStaticPagesHost()) {
       try {
         const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: cleanId, password: cleanPass })
-      });
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: cleanId, password: cleanPass })
+        });
 
-      const contentType = response.headers.get('content-type') || '';
-      const isJsonApi = contentType.includes('application/json');
+        const contentType = response.headers.get('content-type') || '';
+        const isJsonApi = contentType.includes('application/json');
 
-      if (isJsonApi && response.status !== 404) {
-        backendResponded = true;
-        const data = await response.json();
+        if (isJsonApi && response.status !== 404) {
+          backendResponded = true;
+          const data = await response.json();
 
-        if (!response.ok || !data.success || !data.user) {
+          if (!response.ok || !data.success || !data.user) {
+            recordLocalAuditEvent({
+              username: cleanId,
+              action: 'محاولة دخول فاشلة',
+              status: 'failed',
+              details: data?.message || 'بيانات دخول غير صحيحة'
+            });
+            setErrorMessage(data?.message || 'بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم أو كلمة المرور.');
+            setIsLoading(false);
+            return;
+          }
+
+          let userAvatar = data.user.avatar || '';
+          const generalAvatar = localStorage.getItem('ubari_user_avatar') || '';
+          if (data.user.username !== 'admin' && data.user.id !== 1) {
+            if (userAvatar === generalAvatar) {
+              userAvatar = '';
+            }
+            const userKey = `ubari_avatar_${data.user.id || data.user.username}`;
+            const privateAvatar = localStorage.getItem(userKey);
+            if (privateAvatar) userAvatar = privateAvatar;
+          } else {
+            if (generalAvatar && !userAvatar) userAvatar = generalAvatar;
+          }
+
+          const isAbdulSamad =
+            data.user.username === 'abdulsamad' ||
+            data.user.username === 'عبدالصمد' ||
+            data.user.badge_number === 'MOI-3043754' ||
+            (data.user.full_name && data.user.full_name.includes('عبدالصمد'));
+
+          const userSections = isAbdulSamad
+            ? ADMIN_ALL_SECTIONS
+            : ((Array.isArray(data.user.allowed_sections) && data.user.allowed_sections.length > 0)
+              ? data.user.allowed_sections
+              : ['dashboard', 'force']);
+
+          const loggedUser = {
+            ...data.user,
+            full_name: data.user.full_name || (cleanId.toLowerCase() === 'admin' ? 'سيادة اللواء / موسى سعد محمد البدين' : cleanId),
+            rank_title: data.user.rank_title || (cleanId.toLowerCase() === 'admin' ? 'لواء شرطة / رئيس مركز العمليات والتحكم' : 'ضابط شرطة'),
+            badge_number: data.user.badge_number || 'MOI-10492',
+            allowed_sections: userSections,
+            avatar: userAvatar
+          };
+          setUser(loggedUser);
+          setActiveSection(userSections[0] || 'force');
+          const tok = data.token || `moi-token-${loggedUser.id}-${Date.now()}`;
+          setToken(tok);
+          sessionStorage.setItem('moi_session_active', 'true');
+          localStorage.setItem('moi_token', tok);
+          localStorage.setItem('moi_user', JSON.stringify(loggedUser));
           recordLocalAuditEvent({
-            username: cleanId,
-            action: 'محاولة دخول فاشلة',
-            status: 'failed',
-            details: data?.message || 'بيانات دخول غير صحيحة'
+            username: loggedUser.username,
+            actorFullName: loggedUser.full_name,
+            action: 'تسجيل دخول',
+            status: 'success',
+            details: 'تسجيل دخول ناجح عبر الخادم المركزي'
           });
-          setErrorMessage(data?.message || 'بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم أو كلمة المرور.');
           setIsLoading(false);
           return;
         }
-
-        let userAvatar = data.user.avatar || '';
-        const generalAvatar = localStorage.getItem('ubari_user_avatar') || '';
-        if (data.user.username !== 'admin' && data.user.id !== 1) {
-          if (userAvatar === generalAvatar) {
-            userAvatar = '';
-          }
-          const userKey = `ubari_avatar_${data.user.id || data.user.username}`;
-          const privateAvatar = localStorage.getItem(userKey);
-          if (privateAvatar) userAvatar = privateAvatar;
-        } else {
-          if (generalAvatar && !userAvatar) userAvatar = generalAvatar;
-        }
-
-        const isAbdulSamad =
-          data.user.username === 'abdulsamad' ||
-          data.user.username === 'عبدالصمد' ||
-          data.user.badge_number === 'MOI-3043754' ||
-          (data.user.full_name && data.user.full_name.includes('عبدالصمد'));
-
-        const userSections = isAbdulSamad
-          ? ADMIN_ALL_SECTIONS
-          : ((Array.isArray(data.user.allowed_sections) && data.user.allowed_sections.length > 0)
-            ? data.user.allowed_sections
-            : ['dashboard', 'force']);
-
-        const loggedUser = {
-          ...data.user,
-          full_name: data.user.full_name || (cleanId.toLowerCase() === 'admin' ? 'سيادة اللواء / موسى سعد محمد البدين' : cleanId),
-          rank_title: data.user.rank_title || (cleanId.toLowerCase() === 'admin' ? 'لواء شرطة / رئيس مركز العمليات والتحكم' : 'ضابط شرطة'),
-          badge_number: data.user.badge_number || 'MOI-10492',
-          allowed_sections: userSections,
-          avatar: userAvatar
-        };
-        setUser(loggedUser);
-        setActiveSection(userSections[0] || 'force');
-        const tok = data.token || `moi-token-${loggedUser.id}-${Date.now()}`;
-        setToken(tok);
-        sessionStorage.setItem('moi_session_active', 'true');
-        localStorage.setItem('moi_token', tok);
-        localStorage.setItem('moi_user', JSON.stringify(loggedUser));
-        recordLocalAuditEvent({
-          username: loggedUser.username,
-          actorFullName: loggedUser.full_name,
-          action: 'تسجيل دخول',
-          status: 'success',
-          details: 'تسجيل دخول ناجح عبر الخادم المركزي'
-        });
-        setIsLoading(false);
-        return;
-      }
       } catch (apiErr) {
         console.warn('API authentication network attempt notice:', apiErr);
       }
