@@ -5,6 +5,7 @@ import {
   createForceMember,
   updateForceMember,
   deleteForceMember,
+  bulkDeleteForceMembers,
   replaceForceList,
   selfInquiryForceMember,
   selfUpdateForceMember
@@ -16,6 +17,7 @@ const router = express.Router();
 
 router.get('/', authenticateToken, getForceList);
 router.post('/replace', authenticateToken, requireAdmin, replaceForceList);
+router.post('/bulk-delete', authenticateToken, requireSectionAccess('force'), bulkDeleteForceMembers);
 router.post('/self-inquiry', selfInquiryLimiter, selfInquiryForceMember);
 router.post('/self-update', selfInquiryLimiter, selfUpdateForceMember);
 router.get('/:id', authenticateToken, getForceMemberById);

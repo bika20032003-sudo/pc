@@ -444,6 +444,52 @@ export async function deleteForceMember(req, res) {
   }
 }
 
+export async function bulkDeleteForceMembers(req, res) {
+  try {
+    const rawIds = req.body?.ids;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'يرجى تحديد سجل واحد على الأقل للحذف' });
+    }
+
+    const cleanIds = Array.from(
+      new Set(rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))
+    );
+
+    if (cleanIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'معرّفات القيود المحددة غير صالحة' });
+    }
+
+    if (cleanIds.length > 500) {
+      return res.status(400).json({ success: false, message: 'الحد الأقصى للحذف الجماعي هو 500 قيد في الدفعة الواحدة' });
+    }
+
+    const { db } = getDb();
+    const placeholders = cleanIds.map(() => '?').join(', ');
+
+    await db.run('BEGIN TRANSACTION;');
+    const result = await db.run(`DELETE FROM force_members WHERE id IN (${placeholders})`, cleanIds);
+    await db.run('COMMIT;');
+
+    for (const id of cleanIds) {
+      scheduleJsonSync(id, { __deleted: true });
+    }
+
+    return res.status(200).json({
+      success: true,
+      deletedCount: result.changes || 0,
+      deletedIds: cleanIds,
+      message: `تم حذف عدد (${result.changes || 0}) قيود نهائياً من SQLite بنجاح`
+    });
+  } catch (error) {
+    try {
+      const { db } = getDb();
+      await db.run('ROLLBACK;');
+    } catch (_) {}
+    console.error('Error bulk deleting force members from SQLite:', error);
+    return sendServerError(res, error, 'Force bulk delete error', 'تعذر تنفيذ الحذف الجماعي في سجل القوة العمومية');
+  }
+}
+
 export async function replaceForceList(req, res) {
   try {
     const { members } = req.body;

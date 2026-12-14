@@ -348,7 +348,50 @@ export default function ForceSection({
     }
   };
 
+  const forceSelection = useBulkSelection();
+
+  const handleBulkDeleteMembers = async () => {
+    const ids = forceSelection.selectedIds;
+    if (!ids.length) return;
+    if (!confirm(`هل أنت متأكد من حذف عدد (${ids.length}) قيداً معاً نهائياً من القوة العمومية؟`)) return;
+
+    forceSelection.setIsBulkDeleting(true);
+    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
+      ids,
+      bulkUrl: '/api/force/bulk-delete',
+      getUrl: (id) => `/api/force/${id}`
+    });
+    forceSelection.setIsBulkDeleting(false);
+
+    if (deletedIds.length > 0) {
+      const deletedSet = new Set(deletedIds.map((x) => Number(x)));
+      const updated = forceMembers.filter((m) => !deletedSet.has(Number(m.id)));
+      if (setForceMembers) setForceMembers(updated);
+      try {
+        const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
+        localStorage.setItem('ubari_force_members', JSON.stringify(light));
+      } catch (e) {}
+      forceSelection.clearSelection();
+    }
+
+    if (setNotificationMsg) {
+      if (failed.length > 0) {
+        setNotificationMsg(`⚠️ تم حذف ${deletedIds.length} قيد وتعذر حذف ${failed.length}: ${failed[0].message}`);
+      } else {
+        setNotificationMsg(
+          offlineMode
+            ? `تم حذف (${deletedIds.length}) قيود محلياً معاً`
+            : `✅ تم حذف (${deletedIds.length}) قيود معاً نهائياً من قاعدة البيانات`
+        );
+      }
+      setTimeout(() => setNotificationMsg(''), 4500);
+    }
+  };
+
   const handleDeleteMember = async (id, name) => {
+    if (forceSelection.selectedCount > 1 && forceSelection.isSelected(id)) {
+      return handleBulkDeleteMembers();
+    }
     if (!confirm(`هل أنت متأكد من حذف قيد (${name}) نهائياً من القوة العمومية؟`)) return;
     const prev = forceMembers;
     const updated = forceMembers.filter((m) => m.id !== id);
@@ -372,48 +415,10 @@ export default function ForceSection({
       return;
     }
 
+    forceSelection.setSelectedIds((prevIds) => prevIds.filter((item) => item !== id));
     if (setNotificationMsg) {
       setNotificationMsg(mut.offline ? `تم حذف قيد (${name}) محلياً` : `تم حذف قيد (${name}) نهائياً من قاعدة البيانات`);
       setTimeout(() => setNotificationMsg(''), 4000);
-    }
-  };
-
-  const forceSelection = useBulkSelection();
-
-  const handleBulkDeleteMembers = async () => {
-    const ids = forceSelection.selectedIds;
-    if (!ids.length) return;
-    if (!confirm(`هل أنت متأكد من حذف عدد (${ids.length}) قيداً نهائياً من القوة العمومية؟`)) return;
-
-    forceSelection.setIsBulkDeleting(true);
-    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
-      ids,
-      getUrl: (id) => `/api/force/${id}`
-    });
-    forceSelection.setIsBulkDeleting(false);
-
-    if (deletedIds.length > 0) {
-      const deletedSet = new Set(deletedIds);
-      const updated = forceMembers.filter((m) => !deletedSet.has(m.id));
-      if (setForceMembers) setForceMembers(updated);
-      try {
-        const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
-        localStorage.setItem('ubari_force_members', JSON.stringify(light));
-      } catch (e) {}
-      forceSelection.clearSelection();
-    }
-
-    if (setNotificationMsg) {
-      if (failed.length > 0) {
-        setNotificationMsg(`⚠️ تم حذف ${deletedIds.length} قيد وتعذر حذف ${failed.length}: ${failed[0].message}`);
-      } else {
-        setNotificationMsg(
-          offlineMode
-            ? `تم حذف (${deletedIds.length}) قيود محلياً`
-            : `تم حذف (${deletedIds.length}) قيود نهائياً من قاعدة البيانات`
-        );
-      }
-      setTimeout(() => setNotificationMsg(''), 4500);
     }
   };
 
@@ -939,6 +944,31 @@ export default function ForceSection({
             <Printer size={16} />
             <span>طباعة القوة العمومية</span>
           </button>
+
+          {forceSelection.selectedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleBulkDeleteMembers}
+              disabled={forceSelection.isBulkDeleting}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                border: 'none',
+                padding: '9px 15px',
+                borderRadius: '10px',
+                fontWeight: 800,
+                fontSize: '13px',
+                cursor: forceSelection.isBulkDeleting ? 'wait' : 'pointer',
+                boxShadow: '0 2px 10px rgba(220, 38, 38, 0.28)'
+              }}
+            >
+              <Trash2 size={15} />
+              <span>حذف المحدد معاً ({forceSelection.selectedCount})</span>
+            </button>
+          )}
 
           {onOpenInquiry && (
             <button
@@ -1659,6 +1689,31 @@ export default function ForceSection({
             <span>طباعة القوة العمومية</span>
           </button>
 
+          {forceSelection.selectedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleBulkDeleteMembers}
+              disabled={forceSelection.isBulkDeleting}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                border: 'none',
+                padding: '9px 15px',
+                borderRadius: '10px',
+                fontWeight: 800,
+                fontSize: '13px',
+                cursor: forceSelection.isBulkDeleting ? 'wait' : 'pointer',
+                boxShadow: '0 2px 10px rgba(220, 38, 38, 0.28)'
+              }}
+            >
+              <Trash2 size={15} />
+              <span>حذف المحدد معاً ({forceSelection.selectedCount})</span>
+            </button>
+          )}
+
           {onOpenInquiry && (
             <button
               type="button"
@@ -2122,21 +2177,32 @@ export default function ForceSection({
                         type="button"
                         onClick={() => handleDeleteMember(m.id, m.name)}
                         style={{
-                          background: '#fef2f2',
-                          border: '1px solid #fecaca',
-                          color: '#dc2626',
+                          background: forceSelection.selectedCount > 1 && forceSelection.isSelected(m.id) ? '#dc2626' : '#fef2f2',
+                          border: forceSelection.selectedCount > 1 && forceSelection.isSelected(m.id) ? '1px solid #b91c1c' : '1px solid #fecaca',
+                          color: forceSelection.selectedCount > 1 && forceSelection.isSelected(m.id) ? '#ffffff' : '#dc2626',
                           cursor: 'pointer',
-                          padding: '4px 7px',
+                          padding: forceSelection.selectedCount > 1 && forceSelection.isSelected(m.id) ? '4px 8px' : '4px 7px',
                           borderRadius: '6px',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
+                          gap: '4px',
+                          fontSize: '11px',
+                          fontWeight: 800,
                           transition: 'all 0.15s ease',
-                          boxShadow: '0 1px 2px rgba(0,0,0,0.04)'
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+                          whiteSpace: 'nowrap'
                         }}
-                        title="حذف القيد"
+                        title={
+                          forceSelection.selectedCount > 1 && forceSelection.isSelected(m.id)
+                            ? `حذف جميع المحددين (${forceSelection.selectedCount}) معاً`
+                            : 'حذف القيد'
+                        }
                       >
                         <Trash2 size={12} />
+                        {forceSelection.selectedCount > 1 && forceSelection.isSelected(m.id) && (
+                          <span>حذف ({forceSelection.selectedCount})</span>
+                        )}
                       </button>
                     </div>
                   </td>

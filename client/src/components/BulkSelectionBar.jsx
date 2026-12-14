@@ -60,12 +60,45 @@ export function useBulkSelection() {
 /**
  * Shared batch executor for deleting selected items via API without silent drift.
  */
-export async function executeBulkDelete({ ids, getUrl, onProgressDone }) {
+export async function executeBulkDelete({ ids, getUrl, bulkUrl, onProgressDone }) {
+  const cleanIds = Array.isArray(ids) ? ids.filter((id) => id !== undefined && id !== null) : [];
   const deletedIds = [];
   const failed = [];
   let offlineMode = false;
 
-  for (const id of ids) {
+  if (bulkUrl && cleanIds.length > 0) {
+    const bulkMut = await executeApiMutation(bulkUrl, {
+      method: 'POST',
+      body: JSON.stringify({ ids: cleanIds })
+    });
+    if (bulkMut.offline) {
+      offlineMode = true;
+      deletedIds.push(...cleanIds);
+      if (typeof onProgressDone === 'function') {
+        onProgressDone(deletedIds, failed, offlineMode);
+      }
+      return { deletedIds, failed, offlineMode };
+    }
+    if (bulkMut.ok) {
+      const confirmedIds = Array.isArray(bulkMut.json?.deletedIds) ? bulkMut.json.deletedIds : cleanIds;
+      deletedIds.push(...confirmedIds);
+      if (typeof onProgressDone === 'function') {
+        onProgressDone(deletedIds, failed, false);
+      }
+      return { deletedIds, failed, offlineMode: false };
+    }
+    if (bulkMut.status !== 404) {
+      for (const id of cleanIds) {
+        failed.push({ id, message: bulkMut.message || 'تعذر تنفيذ الحذف الجماعي من قاعدة البيانات' });
+      }
+      if (typeof onProgressDone === 'function') {
+        onProgressDone(deletedIds, failed, false);
+      }
+      return { deletedIds, failed, offlineMode: false };
+    }
+  }
+
+  for (const id of cleanIds) {
     const mut = await executeApiMutation(getUrl(id), { method: 'DELETE' });
     if (mut.offline) {
       offlineMode = true;
