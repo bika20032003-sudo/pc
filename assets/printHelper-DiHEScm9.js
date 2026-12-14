@@ -1,15 +1,15 @@
-import{MOI_LOGO_BASE64 as b}from"./moi-logo-b64-BrJI_P2u.js";const h=(i,c="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let m="./";if(typeof window<"u"&&window.location){const o=window.location.href.split("#")[0].split("?")[0];m=o.endsWith("/")?o:o.substring(0,o.lastIndexOf("/")+1)}let p=i;p.includes("moi-logo.png")&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${b}"`));const f=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(o=>o.outerHTML).join(`
+import{_ as h}from"./index-DxzSNha1.js";let m="";async function x(){if(m)return m;try{m=(await h(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return m}const w=async(o,f="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();let p=o;if(p.includes("moi-logo.png")){const i=await x();i&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${i}"`))}const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let l="./";if(typeof window<"u"&&window.location){const i=window.location.href.split("#")[0].split("?")[0];l=i.endsWith("/")?i:i.substring(0,i.lastIndexOf("/")+1)}const g=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(i=>i.outerHTML).join(`
 `),r=t.contentWindow.document;r.open(),r.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8" />
-        <base href="${m}" />
-        <title>${c}</title>
+        <base href="${l}" />
+        <title>${f}</title>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800;900&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-        ${f}
+        ${g}
         <style>
           * {
             box-sizing: border-box;
@@ -72,8 +72,8 @@ import{MOI_LOGO_BASE64 as b}from"./moi-logo-b64-BrJI_P2u.js";const h=(i,c="وث�
             display: table-footer-group !important;
           }
           @page {
-            size: ${i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))?"A4 landscape":"A4 portrait"};
-            margin: ${i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))?"6mm 8mm":"10mm 12mm"};
+            size: ${o&&(o.includes("size: A4 landscape")||o.includes("printable-force-roster")||o.includes("orientation-landscape")||o.includes("indictment-sheet-page"))?"A4 landscape":"A4 portrait"};
+            margin: ${o&&(o.includes("size: A4 landscape")||o.includes("printable-force-roster")||o.includes("orientation-landscape")||o.includes("indictment-sheet-page"))?"6mm 8mm":"10mm 12mm"};
           }
           html, body {
             margin: 0 !important;
@@ -569,4 +569,4 @@ import{MOI_LOGO_BASE64 as b}from"./moi-logo-b64-BrJI_P2u.js";const h=(i,c="وث�
         ${p}
       </body>
       </html>
-    `),r.close();let l=!1;const g=()=>{if(!l){l=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(o){console.warn("Iframe print error, attempting popup print fallback:",o);try{const a=window.open("","_blank");a?(a.document.write(r.documentElement.outerHTML),a.document.close(),a.focus(),setTimeout(()=>{a.print(),a.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},d=async()=>{try{const o=Array.from(r.querySelectorAll("img")).map(e=>e.complete?Promise.resolve():new Promise(s=>{e.addEventListener("load",s,{once:!0}),e.addEventListener("error",s,{once:!0})})),a=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([a,...o]),new Promise(e=>setTimeout(e,650))])}catch{}g()};t.onload=()=>{setTimeout(d,80)},setTimeout(d,500)}catch(n){console.error("Iframe creation error:",n)}};export{h as p};
+    `),r.close();let d=!1;const b=()=>{if(!d){d=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(i){console.warn("Iframe print error, attempting popup print fallback:",i);try{const a=window.open("","_blank");a?(a.document.write(r.documentElement.outerHTML),a.document.close(),a.focus(),setTimeout(()=>{a.print(),a.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},s=async()=>{try{const i=Array.from(r.querySelectorAll("img")).map(e=>e.complete?Promise.resolve():new Promise(c=>{e.addEventListener("load",c,{once:!0}),e.addEventListener("error",c,{once:!0})})),a=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([a,...i]),new Promise(e=>setTimeout(e,650))])}catch{}b()};t.onload=()=>{setTimeout(s,80)},setTimeout(s,500)}catch(n){console.error("Iframe creation error:",n)}};export{w as p};
