@@ -1,6 +1,26 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { sendServerError, writeAuditLog, parsePagination } from '../utils/controllerUtils.js';
+import { sendServerError, writeAuditLog, logActorChange, parsePagination } from '../utils/controllerUtils.js';
+
+function formatMailRow(item) {
+  if (!item) return item;
+  let cc = [];
+  if (item.cc_list) {
+    try {
+      cc = typeof item.cc_list === 'string' ? JSON.parse(item.cc_list) : item.cc_list;
+    } catch (e) {
+      cc = [];
+    }
+  }
+  return {
+    ...item,
+    incoming_reference: item.reference || '',
+    linked_reference: item.reply_to_reference || '',
+    receive_method: item.delivery_method || '',
+    has_attachment: Boolean(item.has_attachment || (item.attachment_data && String(item.attachment_data).length > 0)),
+    cc_list: Array.isArray(cc) ? cc : []
+  };
+}
 
 const MAIL_LIST_COLUMNS = `
   id, type, code_no, record_number, reference, reply_to_reference, reply_date,
@@ -68,21 +88,7 @@ export async function getMail(req, res) {
       });
     }
 
-    // تفكيك قائمة النسخ cc_list إن كانت مخزنة كسلسلة JSON
-    const parsedRows = filtered.map(item => {
-      let cc = [];
-      if (item.cc_list) {
-        try {
-          cc = typeof item.cc_list === 'string' ? JSON.parse(item.cc_list) : item.cc_list;
-        } catch (e) {
-          cc = [];
-        }
-      }
-      return {
-        ...item,
-        cc_list: Array.isArray(cc) ? cc : []
-      };
-    });
+    const parsedRows = filtered.map(formatMailRow);
 
     const pag = parsePagination(req.query);
     const totalCount = parsedRows.length;
@@ -121,21 +127,9 @@ export async function getMailById(req, res) {
       });
     }
 
-    let cc = [];
-    if (row.cc_list) {
-      try {
-        cc = typeof row.cc_list === 'string' ? JSON.parse(row.cc_list) : row.cc_list;
-      } catch (e) {
-        cc = [];
-      }
-    }
-
     return res.status(200).json({
       success: true,
-      mail: {
-        ...row,
-        cc_list: Array.isArray(cc) ? cc : []
-      }
+      mail: formatMailRow(row)
     });
   } catch (error) {
     return sendServerError(res, error, 'Error in getMailById', 'تعذر جلب المعاملة البريدية');
@@ -152,7 +146,9 @@ export async function createMail(req, res) {
       code_no,
       record_number,
       reference,
+      incoming_reference,
       reply_to_reference,
+      linked_reference,
       reply_date,
       recipient,
       recipient_title,
@@ -161,11 +157,12 @@ export async function createMail(req, res) {
       time,
       subject,
       delivery_method,
+      receive_method,
       sender_employee,
       editor_employee,
       receiver_employee,
       print_employee,
-      status = 'delivered',
+      status = type === 'incoming' ? 'in_progress' : 'delivered',
       attachment_name,
       attachment_data,
       letter_body,
@@ -196,9 +193,13 @@ export async function createMail(req, res) {
     const nextRecordSeq = (maxRow?.total || 0) + 1;
     const currentYear = new Date().getFullYear();
 
-    const computedCode = code_no || `${currentYear}-${String(nextSeq).padStart(3, '0')}`;
+    const effectiveRef = reference || incoming_reference;
+    const effectiveReplyTo = reply_to_reference !== undefined ? reply_to_reference : linked_reference;
+    const effectiveMethod = delivery_method || receive_method || (type === 'incoming' ? 'مناولة باليد (مراسل)' : 'إلكتروني (منظومة/إيميل)');
+
+    const computedCode = code_no || (type === 'incoming' ? `IN-${currentYear}-${String(nextSeq).padStart(3, '0')}` : `${currentYear}-${String(nextSeq).padStart(3, '0')}`);
     const computedRecord = record_number || String(nextRecordSeq);
-    const computedRef = reference || `${nextSeq}/${currentYear}`;
+    const computedRef = effectiveRef || `${nextSeq}/${currentYear}`;
     const computedDate = date || new Date().toLocaleDateString('en-GB');
 
     const serializedCc = Array.isArray(cc_list) ? JSON.stringify(cc_list) : (cc_list || '[]');
@@ -217,19 +218,19 @@ export async function createMail(req, res) {
       computedCode,
       computedRecord,
       computedRef,
-      reply_to_reference || '',
+      effectiveReplyTo || '',
       reply_date || '',
-      recipient || '',
+      recipient || (type === 'incoming' ? 'مديرية أمن أوباري' : ''),
       recipient_title || '',
       source_entity || '',
       computedDate,
       time || new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }),
       subject.trim(),
-      delivery_method || 'إلكتروني (منظومة/إيميل)',
-      sender_employee || 'عبدالصمد',
-      editor_employee || 'عبدالصمد',
+      effectiveMethod,
+      sender_employee || (type === 'incoming' ? '' : (req.user?.full_name || 'عبدالصمد')),
+      editor_employee || (req.user?.full_name || 'عبدالصمد'),
       receiver_employee || '',
-      print_employee || 'عبدالصمد',
+      print_employee || (req.user?.full_name || 'عبدالصمد'),
       status,
       attachment_name || '',
       attachment_data || '',
@@ -249,7 +250,8 @@ export async function createMail(req, res) {
     const newId = result.lastID;
     const inserted = await db.get('SELECT * FROM mail_records WHERE id = ?', [newId]);
 
-    // تسجيل العملية في سجل التدقيق الأمني
+    // تسجيل العملية في سجل التدقيق الأمني وسجل الإشعارات الحقيقي
+    const actionLabel = type === 'incoming' ? 'قيد بريد وارد جديد' : type === 'referred' ? 'إحالة معاملة بريدية' : 'قيد بريد صادر جديد';
     await writeAuditLog(db, {
       userId: req.user?.id || null,
       username: req.user?.username || editor_employee || 'system',
@@ -257,19 +259,12 @@ export async function createMail(req, res) {
       ipAddress: req.ip,
       details: `تم إنشاء قيد بريد جديد برقم ${computedRef} - موضوع: ${subject.slice(0, 50)}`
     });
-
-    let cc = [];
-    if (inserted?.cc_list) {
-      try { cc = JSON.parse(inserted.cc_list); } catch (e) {}
-    }
+    await logActorChange(db, req, actionLabel, `${computedRef} - ${subject.trim().slice(0, 60)}`);
 
     return res.status(201).json({
       success: true,
       message: 'تم حفظ وقيد المعاملة بنجاح في قاعدة البيانات',
-      mail: {
-        ...inserted,
-        cc_list: Array.isArray(cc) ? cc : []
-      }
+      mail: formatMailRow(inserted)
     });
   } catch (error) {
     return sendServerError(res, error, 'Error in createMail', 'تعذر حفظ المعاملة البريدية');
@@ -286,7 +281,9 @@ export async function updateMail(req, res) {
       code_no,
       record_number,
       reference,
+      incoming_reference,
       reply_to_reference,
+      linked_reference,
       reply_date,
       recipient,
       recipient_title,
@@ -295,6 +292,7 @@ export async function updateMail(req, res) {
       time,
       subject,
       delivery_method,
+      receive_method,
       sender_employee,
       editor_employee,
       receiver_employee,
@@ -313,6 +311,10 @@ export async function updateMail(req, res) {
       target_dept,
       notes
     } = req.body;
+
+    const effectiveRef = reference !== undefined ? reference : incoming_reference;
+    const effectiveReplyTo = reply_to_reference !== undefined ? reply_to_reference : linked_reference;
+    const effectiveMethod = delivery_method !== undefined ? delivery_method : receive_method;
 
     const { db } = getDb();
     const existing = await db.get('SELECT * FROM mail_records WHERE id = ?', [id]);
@@ -362,41 +364,41 @@ export async function updateMail(req, res) {
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `, [
-      code_no,
-      record_number,
-      reference,
-      reply_to_reference,
-      reply_date,
-      recipient,
-      recipient_title,
-      source_entity,
-      date,
-      time,
+      code_no ?? null,
+      record_number ?? null,
+      effectiveRef ?? null,
+      effectiveReplyTo ?? null,
+      reply_date ?? null,
+      recipient ?? null,
+      recipient_title ?? null,
+      source_entity ?? null,
+      date ?? null,
+      time ?? null,
       subject ? subject.trim() : null,
-      delivery_method,
-      sender_employee,
-      editor_employee,
-      receiver_employee,
-      print_employee,
-      status,
-      attachment_name,
-      attachment_data,
-      letter_body,
+      effectiveMethod ?? null,
+      sender_employee ?? null,
+      editor_employee ?? null,
+      receiver_employee ?? null,
+      print_employee ?? null,
+      status ?? null,
+      attachment_name ?? null,
+      attachment_data ?? null,
+      letter_body ?? null,
       serializedCc,
-      signer_name,
-      signer_title,
-      phone,
-      email,
-      template_type,
-      director_notes,
-      target_dept,
-      notes,
+      signer_name ?? null,
+      signer_title ?? null,
+      phone ?? null,
+      email ?? null,
+      template_type ?? null,
+      director_notes ?? null,
+      target_dept ?? null,
+      notes ?? null,
       id
     ]);
 
     const updated = await db.get('SELECT * FROM mail_records WHERE id = ?', [id]);
 
-    // تسجيل في سجل الرقابة
+    // تسجيل في سجل الرقابة وسجل الإشعارات
     await writeAuditLog(db, {
       userId: req.user?.id || null,
       username: req.user?.username || editor_employee || 'system',
@@ -404,19 +406,12 @@ export async function updateMail(req, res) {
       ipAddress: req.ip,
       details: `تم تحديث قيد المعاملة رقم ${id} - ${updated.subject}`
     });
-
-    let cc = [];
-    if (updated?.cc_list) {
-      try { cc = JSON.parse(updated.cc_list); } catch (e) {}
-    }
+    await logActorChange(db, req, `تحديث بريد (${existing.type === 'incoming' ? 'وارد' : existing.type === 'referred' ? 'محال' : 'صادر'})`, `${updated.reference || id} - ${updated.subject?.slice(0, 50) || ''}`);
 
     return res.status(200).json({
       success: true,
       message: 'تم تحديث بيانات المعاملة بنجاح',
-      mail: {
-        ...updated,
-        cc_list: Array.isArray(cc) ? cc : []
-      }
+      mail: formatMailRow(updated)
     });
   } catch (error) {
     return sendServerError(res, error, 'Error in updateMail', 'تعذر تحديث المعاملة البريدية');
@@ -449,6 +444,7 @@ export async function deleteMail(req, res) {
       ipAddress: req.ip,
       details: `تم حذف القيد رقم ${id} - الموضوع: ${existing.subject}`
     });
+    await logActorChange(db, req, `حذف قيد بريد (${existing.type === 'incoming' ? 'وارد' : existing.type === 'referred' ? 'محال' : 'صادر'})`, `${existing.reference || id}`);
 
     return res.status(200).json({
       success: true,

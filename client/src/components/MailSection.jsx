@@ -48,6 +48,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { getCurrentActorName } from '../utils/clientAudit';
+import { normalizeArabicText } from '../utils/arabicUtils';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
@@ -179,6 +180,80 @@ const ENTITY_SUGGESTIONS = [
   'مصلحة الجوازات والجنسية أوباري'
 ];
 
+const OUTGOING_STATUS_META = {
+  delivered: { label: 'تم التسليم (مغلق)', shortLabel: 'تم التسليم', pillClass: 'active', color: '#16a34a' },
+  pending: { label: 'قيد الإرسال والمتابعة', shortLabel: 'قيد المتابعة', pillClass: 'suspended', color: '#d97706' },
+  action_required: { label: 'محال لاتخاذ إجراء', shortLabel: 'محال للإجراء', pillClass: 'suspended', color: '#dc2626' }
+};
+
+const INCOMING_STATUS_META = {
+  in_progress: { label: 'تحت الإجراء والمتابعة', shortLabel: 'تحت الإجراء', pillClass: 'suspended', color: '#d97706' },
+  replied: { label: 'تم الرد والمتابعة', shortLabel: 'تم الرد', pillClass: 'active', color: '#16a34a' },
+  referred: { label: 'محال لسيادة اللواء', shortLabel: 'محال للجهة', pillClass: 'active', color: '#1e3a8a' },
+  archived: { label: 'محفوظ بالأرشيف', shortLabel: 'محفوظ بالأرشيف', pillClass: 'active', color: '#475569' }
+};
+
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+function normalizeIncomingItem(item) {
+  if (!item) return item;
+  const incomingRef = item.incoming_reference || item.reference || '';
+  const linkedRef = item.linked_reference !== undefined ? item.linked_reference : (item.reply_to_reference || '');
+  const method = item.receive_method || item.delivery_method || 'مناولة باليد (مراسل)';
+  return {
+    ...item,
+    incoming_reference: incomingRef,
+    reference: item.reference || incomingRef,
+    linked_reference: linkedRef,
+    reply_to_reference: item.reply_to_reference !== undefined ? item.reply_to_reference : linkedRef,
+    receive_method: method,
+    delivery_method: item.delivery_method || method,
+    has_attachment: Boolean(item.has_attachment || (item.attachment_data && String(item.attachment_data).length > 0))
+  };
+}
+
+function normalizeOutgoingItem(item) {
+  if (!item) return item;
+  return {
+    ...item,
+    sender_employee: item.sender_employee || item.editor_employee || '',
+    has_attachment: Boolean(item.has_attachment || (item.attachment_data && String(item.attachment_data).length > 0))
+  };
+}
+
+function computeNextOutgoingNumbers(list) {
+  const year = new Date().getFullYear();
+  let maxCode = 0;
+  let maxRec = 0;
+  (Array.isArray(list) ? list : []).forEach((item) => {
+    const codeStr = String(item?.code_no || '');
+    const codeMatch = codeStr.match(/(\d+)\s*$/);
+    if (codeMatch) maxCode = Math.max(maxCode, parseInt(codeMatch[1], 10) || 0);
+    const recNum = parseInt(String(item?.record_number || ''), 10);
+    if (!Number.isNaN(recNum)) maxRec = Math.max(maxRec, recNum);
+  });
+  const nextCodeNum = maxCode + 1;
+  const nextRecordNum = maxRec + 1;
+  return {
+    code_no: `${year}-${String(nextCodeNum).padStart(3, '0')}`,
+    record_number: String(nextRecordNum),
+    reference: `${nextRecordNum}/${year}`
+  };
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve(null);
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      return reject(new Error('حجم المرفق يتجاوز الحد المسموح (5 ميجابايت)'));
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, data: String(reader.result || '') });
+    reader.onerror = () => reject(new Error('تعذر قراءة الملف المرفق'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function MailSection({ user, forceMembers = [] }) {
   const actorName = getCurrentActorName(user);
   // Navigation Tabs: 'outgoing', 'incoming', 'all_logs', 'letter_designer'
@@ -191,10 +266,10 @@ export default function MailSection({ user, forceMembers = [] }) {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeOutgoingItem);
       } catch (e) {}
     }
-    return INITIAL_OUTGOING_MAIL;
+    return INITIAL_OUTGOING_MAIL.map(normalizeOutgoingItem);
   });
 
   // Referred Mail State (مديرية أمن أوباري)
@@ -215,70 +290,91 @@ export default function MailSection({ user, forceMembers = [] }) {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeIncomingItem);
       } catch (e) {}
     }
-    return INITIAL_INCOMING_MAIL;
+    return INITIAL_INCOMING_MAIL.map(normalizeIncomingItem);
   });
 
-  // Fetch real mail records from backend SQLite on mount
+  // Fetch real mail records from backend SQLite
+  const loadMailFromServer = async () => {
+    const res = await apiFetch('/api/mail');
+    if (!res.ok) throw new Error('Network error');
+    const data = await res.json();
+    if (!data.success || !Array.isArray(data.mail)) return false;
+
+    const out = data.mail
+      .filter(m => m.type === 'outgoing' || m.type === 'official_letter')
+      .map(normalizeOutgoingItem);
+    const inc = data.mail
+      .filter(m => m.type === 'incoming')
+      .map(normalizeIncomingItem);
+    const ref = data.mail
+      .filter(m => m.type === 'referred')
+      .map(m => ({
+        ...m,
+        ReferralID: m.id,
+        MailNumber: m.reference || m.code_no || m.record_number || `${m.id}`,
+        Subject: m.subject || 'بدون موضوع',
+        TargetDept: m.target_dept || m.recipient || 'الشؤون العامة',
+        DirectorNotes: m.director_notes || m.notes || 'للإجراء اللازم',
+        ReferralDate: m.date || m.created_at,
+        Status: m.status || 'تحت الإجراء'
+      }));
+
+    setOutgoingList(out);
+    localStorage.setItem('ubari_outgoing_mail', JSON.stringify(out));
+    setIncomingList(inc);
+    localStorage.setItem('ubari_incoming_mail', JSON.stringify(inc));
+    setReferredList(ref);
+    localStorage.setItem('ubari_referred_mail', JSON.stringify(ref));
+    return { out, inc, ref };
+  };
+
   useEffect(() => {
     let isMounted = true;
-    const fetchMail = async () => {
+    const init = async () => {
       try {
         setIsLoading(true);
-        const res = await apiFetch('/api/mail');
-        if (!res.ok) throw new Error('Network error');
-        const data = await res.json();
-        if (isMounted && data.success && Array.isArray(data.mail)) {
-          const out = data.mail.filter(m => m.type === 'outgoing');
-          const inc = data.mail.filter(m => m.type === 'incoming');
-          const ref = data.mail
-            .filter(m => m.type === 'referred')
-            .map(m => ({
-              ...m,
-              ReferralID: m.id,
-              MailNumber: m.reference || m.code_no || m.record_number || `${m.id}`,
-              Subject: m.subject || 'بدون موضوع',
-              TargetDept: m.target_dept || m.recipient || 'الشؤون العامة',
-              DirectorNotes: m.director_notes || m.notes || 'للإجراء اللازم',
-              ReferralDate: m.date || m.created_at,
-              Status: m.status || 'تحت الإجراء'
-            }));
-
-          setOutgoingList(out);
-          localStorage.setItem('ubari_outgoing_mail', JSON.stringify(out));
-          setIncomingList(inc);
-          localStorage.setItem('ubari_incoming_mail', JSON.stringify(inc));
-          setReferredList(ref);
-          localStorage.setItem('ubari_referred_mail', JSON.stringify(ref));
+        const loaded = await loadMailFromServer();
+        if (isMounted && loaded?.out && !editingOutgoingId) {
+          const nextNums = computeNextOutgoingNumbers(loaded.out);
+          setOutgoingForm(prev => (prev.subject || prev.recipient ? prev : { ...prev, ...nextNums }));
         }
       } catch (err) {
-        // Fallback gracefully to localStorage (offline or GitHub Pages)
         console.warn('API sync warning (falling back to cache):', err.message);
       } finally {
         if (isMounted) setIsLoading(false);
       }
     };
-    fetchMail();
+    init();
     return () => { isMounted = false; };
   }, []);
 
+  const [editingOutgoingId, setEditingOutgoingId] = useState(null);
+  const [editingIncomingId, setEditingIncomingId] = useState(null);
+  const [replyingIncomingId, setReplyingIncomingId] = useState(null);
+  const [referModalItem, setReferModalItem] = useState(null);
+  const [referDept, setReferDept] = useState('قسم الشؤون الإدارية');
+  const [referNotes, setReferNotes] = useState('للاطلاع واتخاذ ما يلزم من إجراءات وفق الاختصاص');
+
   // Outgoing Form State matching Image 1
+  const initialSeq = computeNextOutgoingNumbers(outgoingList);
   const [outgoingForm, setOutgoingForm] = useState({
-    code_no: '2026-003',
-    record_number: '151',
-    reference: '13/2026',
+    code_no: initialSeq.code_no,
+    record_number: initialSeq.record_number,
+    reference: initialSeq.reference,
     reply_to_reference: '',
     reply_date: '',
     recipient: '',
-    date: new Date().toLocaleDateString('en-GB'), // e.g. 12/10/2026
+    date: new Date().toLocaleDateString('en-GB'),
     subject: '',
     letter_body: 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.',
     delivery_method: 'إلكتروني (منظومة/إيميل)',
     sender_employee: actorName,
-    status: 'delivered', // تم التسليم (مغلق)
-    attachment_name: ''
+    status: 'delivered',
+    attachment_name: '',
+    attachment_data: ''
   });
 
   // Incoming Form State matching Image 2
@@ -291,8 +387,9 @@ export default function MailSection({ user, forceMembers = [] }) {
     subject: '',
     receive_method: 'مناولة باليد (مراسل)',
     receiver_employee: actorName,
-    status: 'in_progress', // تحت الإجراء
-    attachment_name: ''
+    status: 'in_progress',
+    attachment_name: '',
+    attachment_data: ''
   });
 
   // Active Letter for Preview & Print
@@ -352,32 +449,34 @@ export default function MailSection({ user, forceMembers = [] }) {
     }
   }, [previewLetter, actorName]);
 
-  // Save Outgoing Mail Handler (Image 1) - Real SQLite API with offline cache
+  // Save Outgoing Mail Handler (Create or Update) - Real SQLite API with offline cache
   const handleSaveOutgoing = async (e) => {
     if (e) e.preventDefault();
     if (!outgoingForm.subject || !outgoingForm.recipient) {
       alert('يرجى كتابة الموضوع والجهة الموجه إليها بدقة');
-      return;
+      return null;
     }
 
+    const existingItem = editingOutgoingId ? outgoingList.find(o => o.id === editingOutgoingId) : null;
     const nextId = outgoingList.length > 0 ? Math.max(...outgoingList.map(o => o.id || 0)) + 1 : 1;
-    let newRecord = {
+    let newRecord = normalizeOutgoingItem({
+      ...(existingItem || {}),
       ...outgoingForm,
-      id: nextId,
+      id: editingOutgoingId || nextId,
       type: 'outgoing',
       recipient_title: outgoingForm.recipient.startsWith('إلى') ? outgoingForm.recipient : `إلى السيد / ${outgoingForm.recipient}`,
       editor_employee: outgoingForm.sender_employee || actorName,
       print_employee: actorName,
-      signer_name: 'لواء / موسى سعد محمد البدين',
-      signer_title: 'مدير مديرية أمن أوباري',
-      greeting_1: 'بعد التحيـــــة والســــلام ،،،',
-      greeting_2: 'الحمد لله والصلاة والسلام على رسول الله وعلى اله وصحبه ومن اتبع هداه اما بعد',
-      prayer_line: 'وفقكم الله لما فيه خدمة الوطن والمواطن، والسلام عليكم ورحمة الله وبركاتــــه',
+      signer_name: existingItem?.signer_name || 'لواء / موسى سعد محمد البدين',
+      signer_title: existingItem?.signer_title || 'مدير مديرية أمن أوباري',
+      greeting_1: existingItem?.greeting_1 || 'بعد التحيـــــة والســــلام ،،،',
+      greeting_2: existingItem?.greeting_2 || 'الحمد لله والصلاة والسلام على رسول الله وعلى اله وصحبه ومن اتبع هداه اما بعد',
+      prayer_line: existingItem?.prayer_line || 'وفقكم الله لما فيه خدمة الوطن والمواطن، والسلام عليكم ورحمة الله وبركاتــــه',
       letter_body: outgoingForm.letter_body || 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.',
       show_stamp: true,
       show_signature: true,
       show_qr: true,
-      cc_list: [
+      cc_list: existingItem?.cc_list || [
         'السيد / وكيل وزارة الداخلية',
         'معالي / وزير الداخلية',
         'آمر المنطقة العسكرية الجنوبية',
@@ -385,14 +484,14 @@ export default function MailSection({ user, forceMembers = [] }) {
         'الغرفة الأمنية المشتركة',
         'الإدارة العامة للتفتيش والمتابعة'
       ],
-      phone: OFFICIAL_CONTACT_DEFAULTS.phone,
-      email: OFFICIAL_CONTACT_DEFAULTS.email,
-      created_at: new Date().toISOString()
-    };
+      phone: existingItem?.phone || OFFICIAL_CONTACT_DEFAULTS.phone,
+      email: existingItem?.email || OFFICIAL_CONTACT_DEFAULTS.email,
+      created_at: existingItem?.created_at || new Date().toISOString()
+    });
 
-    // حفظ حقيقي في خادم وقاعدة بيانات المنظومة المركزية
-    const mut = await executeApiMutation('/api/mail', {
-      method: 'POST',
+    const isEditing = Boolean(editingOutgoingId);
+    const mut = await executeApiMutation(isEditing ? `/api/mail/${editingOutgoingId}` : '/api/mail', {
+      method: isEditing ? 'PUT' : 'POST',
       body: JSON.stringify(newRecord)
     });
     if (!mut.offline && !mut.ok) {
@@ -401,21 +500,41 @@ export default function MailSection({ user, forceMembers = [] }) {
       return null;
     }
     if (!mut.offline && mut.json?.success && mut.json.mail) {
-      newRecord = { ...newRecord, ...mut.json.mail };
+      newRecord = normalizeOutgoingItem({ ...newRecord, ...mut.json.mail });
     }
 
-    const updatedList = [newRecord, ...outgoingList.filter(o => o.id !== newRecord.id)];
+    const updatedList = isEditing
+      ? outgoingList.map(o => (o.id === newRecord.id ? newRecord : o))
+      : [newRecord, ...outgoingList.filter(o => o.id !== newRecord.id)];
     setOutgoingList(updatedList);
     localStorage.setItem('ubari_outgoing_mail', JSON.stringify(updatedList));
 
-    // Prepare next auto-increment codes
-    const nextCodeNum = parseInt(outgoingForm.code_no.split('-')[1] || '1', 10) + 1;
-    const nextRecordNum = parseInt(outgoingForm.record_number || '151', 10) + 1;
+    // If replying to an incoming item, automatically link and mark incoming as replied in SQLite
+    if (!isEditing && replyingIncomingId) {
+      const targetInc = incomingList.find(i => i.id === replyingIncomingId);
+      if (targetInc) {
+        const linkedPatch = {
+          status: 'replied',
+          linked_reference: newRecord.reference || '',
+          reply_to_reference: newRecord.reference || ''
+        };
+        await executeApiMutation(`/api/mail/${targetInc.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(linkedPatch)
+        });
+        const updatedInc = incomingList.map(i => (
+          i.id === targetInc.id ? normalizeIncomingItem({ ...i, ...linkedPatch }) : i
+        ));
+        setIncomingList(updatedInc);
+        localStorage.setItem('ubari_incoming_mail', JSON.stringify(updatedInc));
+      }
+      setReplyingIncomingId(null);
+    }
 
+    setEditingOutgoingId(null);
+    const nextNums = computeNextOutgoingNumbers(updatedList);
     setOutgoingForm({
-      code_no: `2026-${String(nextCodeNum).padStart(3, '0')}`,
-      record_number: String(nextRecordNum),
-      reference: `${nextRecordNum}/2026`,
+      ...nextNums,
       reply_to_reference: '',
       reply_date: '',
       recipient: '',
@@ -425,18 +544,22 @@ export default function MailSection({ user, forceMembers = [] }) {
       delivery_method: 'إلكتروني (منظومة/إيميل)',
       sender_employee: actorName,
       status: 'delivered',
-      attachment_name: ''
+      attachment_name: '',
+      attachment_data: ''
     });
 
-    setNotificationMsg(`تم تقييد وحفظ البريد الصادر برقم قيد (${newRecord.record_number || newRecord.reference}) بنجاح في قاعدة البيانات`);
+    setNotificationMsg(
+      isEditing
+        ? `تم تحديث قيد البريد الصادر (${newRecord.record_number || newRecord.reference}) بنجاح في قاعدة البيانات`
+        : `تم تقييد وحفظ البريد الصادر برقم قيد (${newRecord.record_number || newRecord.reference}) بنجاح في قاعدة البيانات`
+    );
     setTimeout(() => setNotificationMsg(''), 4500);
 
-    // Prompt user to preview the generated official letter
     setPreviewLetter(newRecord);
     return newRecord;
   };
 
-  // Save Incoming Mail Handler (Image 2) - Real SQLite API with offline cache
+  // Save Incoming Mail Handler (Create or Update) - Real SQLite API with offline cache
   const handleSaveIncoming = async (e) => {
     if (e) e.preventDefault();
     if (!incomingForm.incoming_reference || !incomingForm.subject || !incomingForm.source_entity) {
@@ -444,18 +567,23 @@ export default function MailSection({ user, forceMembers = [] }) {
       return;
     }
 
+    const existingItem = editingIncomingId ? incomingList.find(i => i.id === editingIncomingId) : null;
     const nextId = incomingList.length > 0 ? Math.max(...incomingList.map(i => i.id || 0)) + 1 : 1;
-    let newRecord = {
+    let newRecord = normalizeIncomingItem({
+      ...(existingItem || {}),
       ...incomingForm,
-      id: nextId,
+      id: editingIncomingId || nextId,
       type: 'incoming',
       reference: incomingForm.incoming_reference,
-      created_at: new Date().toISOString()
-    };
+      reply_to_reference: incomingForm.linked_reference || '',
+      delivery_method: incomingForm.receive_method || 'مناولة باليد (مراسل)',
+      recipient: 'مديرية أمن أوباري',
+      created_at: existingItem?.created_at || new Date().toISOString()
+    });
 
-    // حفظ حقيقي في خادم وقاعدة بيانات SQLite
-    const mut = await executeApiMutation('/api/mail', {
-      method: 'POST',
+    const isEditing = Boolean(editingIncomingId);
+    const mut = await executeApiMutation(isEditing ? `/api/mail/${editingIncomingId}` : '/api/mail', {
+      method: isEditing ? 'PUT' : 'POST',
       body: JSON.stringify(newRecord)
     });
     if (!mut.offline && !mut.ok) {
@@ -464,13 +592,16 @@ export default function MailSection({ user, forceMembers = [] }) {
       return;
     }
     if (!mut.offline && mut.json?.success && mut.json.mail) {
-      newRecord = { ...newRecord, ...mut.json.mail };
+      newRecord = normalizeIncomingItem({ ...newRecord, ...mut.json.mail });
     }
 
-    const updatedList = [newRecord, ...incomingList.filter(i => i.id !== newRecord.id)];
+    const updatedList = isEditing
+      ? incomingList.map(i => (i.id === newRecord.id ? newRecord : i))
+      : [newRecord, ...incomingList.filter(i => i.id !== newRecord.id)];
     setIncomingList(updatedList);
     localStorage.setItem('ubari_incoming_mail', JSON.stringify(updatedList));
 
+    setEditingIncomingId(null);
     setIncomingForm({
       incoming_reference: '',
       linked_reference: '',
@@ -481,10 +612,198 @@ export default function MailSection({ user, forceMembers = [] }) {
       receive_method: 'مناولة باليد (مراسل)',
       receiver_employee: actorName,
       status: 'in_progress',
-      attachment_name: ''
+      attachment_name: '',
+      attachment_data: ''
     });
 
-    setNotificationMsg(`تم توثيق وتقييد البريد الوارد برقم إشاري (${newRecord.incoming_reference || newRecord.reference}) بنجاح`);
+    setNotificationMsg(
+      isEditing
+        ? `تم تحديث بيانات البريد الوارد (${newRecord.incoming_reference || newRecord.reference}) بنجاح في قاعدة البيانات`
+        : `تم توثيق وتقييد البريد الوارد برقم إشاري (${newRecord.incoming_reference || newRecord.reference}) بنجاح`
+    );
+    setTimeout(() => setNotificationMsg(''), 4500);
+  };
+
+  // تحديث حالة المعاملة (صادر / وارد) بشكل حقيقي في قاعدة البيانات
+  const handleUpdateMailStatus = async (mailType, item, nextStatus) => {
+    const isInc = mailType === 'incoming';
+    const prevList = isInc ? incomingList : outgoingList;
+    const setter = isInc ? setIncomingList : setOutgoingList;
+    const storageKey = isInc ? 'ubari_incoming_mail' : 'ubari_outgoing_mail';
+    const normalizer = isInc ? normalizeIncomingItem : normalizeOutgoingItem;
+
+    const updated = prevList.map(m => (m.id === item.id ? normalizer({ ...m, status: nextStatus }) : m));
+    setter(updated);
+    localStorage.setItem(storageKey, JSON.stringify(updated));
+
+    const mut = await executeApiMutation(`/api/mail/${item.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: nextStatus })
+    });
+    if (!mut.offline && !mut.ok) {
+      setter(prevList);
+      localStorage.setItem(storageKey, JSON.stringify(prevList));
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر تحديث الحالة في قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
+    }
+    const labelMap = isInc ? INCOMING_STATUS_META : OUTGOING_STATUS_META;
+    setNotificationMsg(`تم تحديث الحالة إلى "${labelMap[nextStatus]?.shortLabel || nextStatus}" وتوثيقها في قاعدة البيانات`);
+    setTimeout(() => setNotificationMsg(''), 3000);
+  };
+
+  // تحميل أو معاينة المرفق الحقيقي للمعاملة
+  const handleDownloadAttachment = async (item) => {
+    if (!item) return;
+    let fileData = item.attachment_data || '';
+    const fileName = item.attachment_name || `مرفق_${item.reference || item.id}`;
+    if (!fileData && item.id) {
+      try {
+        const res = await apiFetch(`/api/mail/${item.id}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.mail?.attachment_data) fileData = json.mail.attachment_data;
+        }
+      } catch (e) {}
+    }
+    if (!fileData) {
+      setNotificationMsg(`ℹ️ الملف المرفق (${fileName}) مسجل بالاسم فقط بدون نسخة إلكترونية مرفوعة بعد`);
+      setTimeout(() => setNotificationMsg(''), 4000);
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = fileData;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // تحميل سجل وارد في النموذج للتعديل
+  const handleEditIncoming = (item) => {
+    const norm = normalizeIncomingItem(item);
+    setEditingIncomingId(norm.id);
+    setIncomingForm({
+      incoming_reference: norm.incoming_reference || '',
+      linked_reference: norm.linked_reference || '',
+      source_entity: norm.source_entity || '',
+      date: norm.date || new Date().toLocaleDateString('en-GB'),
+      time: norm.time || '',
+      subject: norm.subject || '',
+      receive_method: norm.receive_method || 'مناولة باليد (مراسل)',
+      receiver_employee: norm.receiver_employee || actorName,
+      status: norm.status || 'in_progress',
+      attachment_name: norm.attachment_name || '',
+      attachment_data: norm.attachment_data || ''
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // تحميل سجل صادر في النموذج للتعديل السريع
+  const handleEditOutgoing = (item) => {
+    const norm = normalizeOutgoingItem(item);
+    setEditingOutgoingId(norm.id);
+    setReplyingIncomingId(null);
+    setOutgoingForm({
+      code_no: norm.code_no || '',
+      record_number: norm.record_number || '',
+      reference: norm.reference || '',
+      reply_to_reference: norm.reply_to_reference || '',
+      reply_date: norm.reply_date || '',
+      recipient: norm.recipient || '',
+      date: norm.date || new Date().toLocaleDateString('en-GB'),
+      subject: norm.subject || '',
+      letter_body: norm.letter_body || '',
+      delivery_method: norm.delivery_method || 'إلكتروني (منظومة/إيميل)',
+      sender_employee: norm.sender_employee || actorName,
+      status: norm.status || 'delivered',
+      attachment_name: norm.attachment_name || '',
+      attachment_data: norm.attachment_data || ''
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // إعداد رد صادر مباشر مرتبط بالبريد الوارد
+  const handleReplyToIncoming = (item) => {
+    const norm = normalizeIncomingItem(item);
+    const nextNums = computeNextOutgoingNumbers(outgoingList);
+    setEditingOutgoingId(null);
+    setReplyingIncomingId(norm.id);
+    setOutgoingForm({
+      ...nextNums,
+      reply_to_reference: norm.incoming_reference || '',
+      reply_date: norm.date || '',
+      recipient: norm.source_entity || '',
+      date: new Date().toLocaleDateString('en-GB'),
+      subject: `رد على كتابكم الإشاري (${norm.incoming_reference || '---'}) بشأن: ${norm.subject || ''}`,
+      letter_body: `إشارةً إلى كتابكم ذي الرقم الإشاري (${norm.incoming_reference || '---'}) المؤرخ في (${norm.date || '---'}) بشأن (${norm.subject || ''})، نفيدكم من حيث الاختصاص بالتفضل بالعلم واتخاذ ما يلزم.`,
+      delivery_method: 'إلكتروني (منظومة/إيميل)',
+      sender_employee: actorName,
+      status: 'delivered',
+      attachment_name: '',
+      attachment_data: ''
+    });
+    setShowIncomingModal(false);
+    setActiveTab('outgoing');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setNotificationMsg(`تم تجهيز مسودة رد صادر مرتبطة بالوارد (${norm.incoming_reference}) - عند الحفظ سيتم ربط السجلين وتحديث حالة الوارد تلقائياً`);
+    setTimeout(() => setNotificationMsg(''), 5500);
+  };
+
+  // إحالة المعاملة لقسم/جهة مع التوثيق في البريد المحال وتحديث الحالة
+  const handleConfirmReferral = async (e) => {
+    e.preventDefault();
+    if (!referModalItem) return;
+    const isInc = referModalItem.type === 'incoming' || Boolean(referModalItem.incoming_reference);
+    const mailNum = referModalItem.incoming_reference || referModalItem.reference || referModalItem.code_no || `${referModalItem.id}`;
+    const payload = {
+      type: 'referred',
+      reference: mailNum,
+      code_no: mailNum,
+      subject: referModalItem.subject || 'معاملة محالة',
+      recipient: referDept,
+      target_dept: referDept,
+      director_notes: referNotes,
+      date: new Date().toLocaleDateString('en-GB'),
+      status: 'تحت الإجراء',
+      sender_employee: actorName,
+      editor_employee: actorName
+    };
+
+    const mut = await executeApiMutation('/api/mail', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    if (!mut.offline && !mut.ok) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر إحالة المعاملة في قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
+    }
+
+    const created = mut.json?.mail || { ...payload, id: Date.now() };
+    const newRefEntry = {
+      ...created,
+      ReferralID: created.id,
+      MailNumber: created.reference || mailNum,
+      Subject: created.subject,
+      TargetDept: referDept,
+      DirectorNotes: referNotes,
+      ReferralDate: created.date || new Date().toISOString(),
+      Status: created.status || 'تحت الإجراء'
+    };
+    const nextRef = [newRefEntry, ...referredList];
+    setReferredList(nextRef);
+    localStorage.setItem('ubari_referred_mail', JSON.stringify(nextRef));
+
+    if (isInc && referModalItem.id) {
+      await handleUpdateMailStatus('incoming', referModalItem, 'referred');
+    } else if (!isInc && referModalItem.id) {
+      await handleUpdateMailStatus('outgoing', referModalItem, 'action_required');
+    }
+
+    setReferModalItem(null);
+    setShowIncomingModal(false);
+    setNotificationMsg(`تمت إحالة المعاملة (${mailNum}) إلى (${referDept}) وتوثيقها في البريد المحال`);
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 
@@ -648,9 +967,9 @@ export default function MailSection({ user, forceMembers = [] }) {
         <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #cbd5e1; font-size: 12.5px; margin-bottom: 18px;">
           <tr style="background: #f8fafc;">
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; width: 24%; font-weight: 800;">الرقم الإشاري الوارد:</td>
-            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900; font-family: monospace; color: #1e3a8a;">${item.incoming_reference || '---'}</td>
+            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900; font-family: monospace; color: #1e3a8a;">${item.incoming_reference || item.reference || '---'}</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; width: 24%; font-weight: 800;">المراسلة المرتبطة:</td>
-            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 800; font-family: monospace;">${item.linked_reference || 'غير مرتبطة'}</td>
+            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 800; font-family: monospace;">${item.linked_reference || item.reply_to_reference || 'غير مرتبطة'}</td>
           </tr>
           <tr>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">الجهة الوارد منها:</td>
@@ -664,14 +983,14 @@ export default function MailSection({ user, forceMembers = [] }) {
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">تاريخ وساعة الورود:</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 800;">${item.date} ${item.time || ''}</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">طريقة الاستلام:</td>
-            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 800; color: #0284c7;">${item.receive_method || 'يدوي'}</td>
+            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 800; color: #0284c7;">${item.receive_method || item.delivery_method || 'يدوي'}</td>
           </tr>
           <tr style="background: #f8fafc;">
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">الموظف المستلم:</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900;">${item.receiver_employee || actorName}</td>
             <td style="padding: 9px 12px; border: 1px solid #cbd5e1; color: #475569; font-weight: 800;">حالة المعاملة:</td>
-            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900; color: ${item.status === 'replied' ? '#16a34a' : '#d97706'};">
-              ${item.status === 'replied' ? 'تم الرد والإجراء' : 'تحت الإجراء والمتابعة'}
+            <td style="padding: 9px 12px; border: 1px solid #cbd5e1; font-weight: 900; color: ${INCOMING_STATUS_META[item.status]?.color || '#d97706'};">
+              ${INCOMING_STATUS_META[item.status]?.label || 'تحت الإجراء والمتابعة'}
             </td>
           </tr>
         </table>
@@ -870,10 +1189,11 @@ export default function MailSection({ user, forceMembers = [] }) {
 
   // تفريغ حقول نموذج البريد الصادر
   const handleResetOutgoingForm = () => {
+    const nextNums = computeNextOutgoingNumbers(outgoingList);
+    setEditingOutgoingId(null);
+    setReplyingIncomingId(null);
     setOutgoingForm({
-      code_no: '',
-      record_number: '',
-      reference: '',
+      ...nextNums,
       reply_to_reference: '',
       reply_date: '',
       recipient: '',
@@ -883,30 +1203,36 @@ export default function MailSection({ user, forceMembers = [] }) {
       delivery_method: 'إلكتروني (منظومة/إيميل)',
       sender_employee: actorName,
       status: 'delivered',
-      attachment_name: ''
+      attachment_name: '',
+      attachment_data: ''
     });
     setNotificationMsg('تم تفريغ حقول النموذج والبدء بسجل جديد');
     setTimeout(() => setNotificationMsg(''), 3000);
+  };
+
+  // تفريغ حقول نموذج البريد الوارد
+  const handleResetIncomingForm = () => {
+    setEditingIncomingId(null);
+    setIncomingForm({
+      incoming_reference: '',
+      linked_reference: '',
+      source_entity: '',
+      date: new Date().toLocaleDateString('en-GB'),
+      time: new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }),
+      subject: '',
+      receive_method: 'مناولة باليد (مراسل)',
+      receiver_employee: actorName,
+      status: 'in_progress',
+      attachment_name: '',
+      attachment_data: ''
+    });
   };
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const handleRefreshMailData = async () => {
     setIsRefreshing(true);
     try {
-      const res = await apiFetch('/api/mail');
-      const data = await res.json();
-      if (data.success && Array.isArray(data.mail)) {
-        const out = data.mail.filter(m => m.type === 'outgoing' || m.type === 'official_letter');
-        const inc = data.mail.filter(m => m.type === 'incoming');
-        if (out.length > 0) {
-          setOutgoingList(out);
-          localStorage.setItem('ubari_outgoing_mail', JSON.stringify(out));
-        }
-        if (inc.length > 0) {
-          setIncomingList(inc);
-          localStorage.setItem('ubari_incoming_mail', JSON.stringify(inc));
-        }
-      }
+      await loadMailFromServer();
       setNotificationMsg('تم تحديث ومزامنة سجلات البريد بنجاح');
     } catch (err) {
       setNotificationMsg('تم تحديث العرض من السجلات المحلية');
@@ -933,7 +1259,7 @@ export default function MailSection({ user, forceMembers = [] }) {
       `"${item.date || ''}"`,
       `"${item.delivery_method || ''}"`,
       `"${item.sender_employee || item.editor_employee || actorName}"`,
-      `"${item.status === 'delivered' ? 'تم التسليم (مغلق)' : 'قيد الإرسال'}"`
+      `"${OUTGOING_STATUS_META[item.status]?.label || 'قيد المتابعة'}"`
     ]);
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -989,7 +1315,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                 <td style="padding: 7px; border: 1px solid #cbd5e1;">${item.subject || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.date || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.delivery_method || '—'}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700;">${item.status === 'delivered' ? 'تم التسليم' : 'قيد المتابعة'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700;">${OUTGOING_STATUS_META[item.status]?.shortLabel || 'قيد المتابعة'}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -1017,14 +1343,14 @@ export default function MailSection({ user, forceMembers = [] }) {
     }
     const headers = ['الرقم الإشاري', 'الرسالة المرتبطة', 'الجهة الوارد منها', 'الموضوع', 'تاريخ الاستلام', 'طريقة الاستلام', 'المستلم', 'حالة الإجراء'];
     const rows = filteredIncoming.map(item => [
-      `"${item.incoming_reference || ''}"`,
-      `"${item.linked_reference || ''}"`,
+      `"${item.incoming_reference || item.reference || ''}"`,
+      `"${item.linked_reference || item.reply_to_reference || ''}"`,
       `"${item.source_entity || ''}"`,
       `"${(item.subject || '').replace(/"/g, '""')}"`,
       `"${item.date || ''} ${item.time || ''}"`,
-      `"${item.receive_method || ''}"`,
+      `"${item.receive_method || item.delivery_method || ''}"`,
       `"${item.receiver_employee || actorName}"`,
-      `"${item.status === 'replied' ? 'تم الرد' : 'تحت الإجراء'}"`
+      `"${INCOMING_STATUS_META[item.status]?.shortLabel || 'تحت الإجراء'}"`
     ]);
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -1073,14 +1399,14 @@ export default function MailSection({ user, forceMembers = [] }) {
           <tbody>
             ${filteredIncoming.map((item, idx) => `
               <tr style="background: ${idx % 2 === 0 ? '#f8fafc' : '#ffffff'};">
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700; color: #1e3a8a;">${item.incoming_reference || '—'}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.linked_reference || '—'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700; color: #1e3a8a;">${item.incoming_reference || item.reference || '—'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.linked_reference || item.reply_to_reference || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; font-weight: 700; color: #1e3a8a;">${item.source_entity || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1;">${item.subject || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.date || ''} ${item.time || ''}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.receive_method || '—'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.receive_method || item.delivery_method || '—'}</td>
                 <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center;">${item.receiver_employee || actorName}</td>
-                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700;">${item.status === 'replied' ? 'تم الرد' : 'تحت الإجراء'}</td>
+                <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: center; font-weight: 700;">${INCOMING_STATUS_META[item.status]?.shortLabel || 'تحت الإجراء'}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -1101,33 +1427,36 @@ export default function MailSection({ user, forceMembers = [] }) {
     printDocumentInIframe(html, 'كشف_سجل_البريد_الوارد');
   };
 
-  // Filtered Outgoing List
+  // Filtered Outgoing List (using normalizeArabicText)
   const filteredOutgoing = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
+    const q = searchTerm.trim() ? normalizeArabicText(searchTerm.trim()) : '';
     return outgoingList.filter(item => {
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (!term) return true;
+      if (!q) return true;
       return (
-        (item.subject && item.subject.toLowerCase().includes(term)) ||
-        (item.recipient && item.recipient.toLowerCase().includes(term)) ||
-        (item.reference && item.reference.toLowerCase().includes(term)) ||
-        (item.code_no && item.code_no.toLowerCase().includes(term)) ||
-        (item.record_number && String(item.record_number).includes(term))
+        normalizeArabicText(item.subject || '').includes(q) ||
+        normalizeArabicText(item.recipient || '').includes(q) ||
+        normalizeArabicText(item.reference || '').includes(q) ||
+        normalizeArabicText(item.reply_to_reference || '').includes(q) ||
+        normalizeArabicText(item.code_no || '').includes(q) ||
+        normalizeArabicText(String(item.record_number || '')).includes(q) ||
+        normalizeArabicText(item.sender_employee || '').includes(q)
       );
     });
   }, [outgoingList, searchTerm, statusFilter]);
 
-  // Filtered Incoming List
+  // Filtered Incoming List (using normalizeArabicText)
   const filteredIncoming = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
+    const q = searchTerm.trim() ? normalizeArabicText(searchTerm.trim()) : '';
     return incomingList.filter(item => {
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (!term) return true;
+      if (!q) return true;
       return (
-        (item.subject && item.subject.toLowerCase().includes(term)) ||
-        (item.source_entity && item.source_entity.toLowerCase().includes(term)) ||
-        (item.incoming_reference && item.incoming_reference.toLowerCase().includes(term)) ||
-        (item.linked_reference && item.linked_reference.toLowerCase().includes(term))
+        normalizeArabicText(item.subject || '').includes(q) ||
+        normalizeArabicText(item.source_entity || '').includes(q) ||
+        normalizeArabicText(item.incoming_reference || item.reference || '').includes(q) ||
+        normalizeArabicText(item.linked_reference || item.reply_to_reference || '').includes(q) ||
+        normalizeArabicText(item.receiver_employee || '').includes(q)
       );
     });
   }, [incomingList, searchTerm, statusFilter]);
@@ -1685,7 +2014,7 @@ export default function MailSection({ user, forceMembers = [] }) {
           <button
             type="button"
             className={`mail-tab-btn ${activeTab === 'outgoing' ? 'active' : ''}`}
-            onClick={() => setActiveTab('outgoing')}
+            onClick={() => { setActiveTab('outgoing'); setStatusFilter('all'); }}
           >
             <Send size={16} />
             <span>سجل البريد الصادر</span>
@@ -1695,7 +2024,7 @@ export default function MailSection({ user, forceMembers = [] }) {
           <button
             type="button"
             className={`mail-tab-btn ${activeTab === 'incoming' ? 'active' : ''}`}
-            onClick={() => setActiveTab('incoming')}
+            onClick={() => { setActiveTab('incoming'); setStatusFilter('all'); }}
           >
             <Inbox size={16} />
             <span>سجل البريد الوارد</span>
@@ -1947,32 +2276,65 @@ export default function MailSection({ user, forceMembers = [] }) {
 
                 {/* اختيار ملف */}
                 <div className="mail-input-group">
-                  <label>المرفقات والملفات:</label>
+                  <label>المرفقات والملفات (رفع فعلي حتى 5MB):</label>
                   <div className="file-attachment-box">
                     <label className="btn-choose-file">
                       <span>اختيار ملف</span>
                       <input
                         type="file"
                         style={{ display: 'none' }}
-                        onChange={(e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            setOutgoingForm({ ...outgoingForm, attachment_name: e.target.files[0].name });
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            const encoded = await readFileAsDataUrl(file);
+                            setOutgoingForm(prev => ({
+                              ...prev,
+                              attachment_name: encoded.name,
+                              attachment_data: encoded.data
+                            }));
+                          } catch (err) {
+                            alert(err.message);
                           }
                         }}
                       />
                     </label>
-                    <span className="file-chosen-status">
-                      {outgoingForm.attachment_name || 'لم يتم اختيار أي ملف'}
+                    <span className="file-chosen-status" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span>{outgoingForm.attachment_name || 'لم يتم اختيار أي ملف'}</span>
+                      {outgoingForm.attachment_name && (
+                        <button
+                          type="button"
+                          onClick={() => setOutgoingForm(prev => ({ ...prev, attachment_name: '', attachment_data: '' }))}
+                          title="إزالة المرفق"
+                          style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: 0 }}
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
                     </span>
                   </div>
                 </div>
               </div>
 
+              {replyingIncomingId && (
+                <div style={{ marginTop: '14px', padding: '10px 14px', borderRadius: '8px', background: '#eff6ff', border: '1px solid #93c5fd', color: '#1e40af', fontSize: '12.5px', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>🔗 جاري إعداد رد صادر مرتبط بالبريد الوارد ({outgoingForm.reply_to_reference}) — سيتم تحديث حالة الوارد إلى "تم الرد" تلقائياً عند الحفظ.</span>
+                  <button type="button" onClick={() => setReplyingIncomingId(null)} style={{ background: 'none', border: 'none', color: '#1e40af', cursor: 'pointer', fontWeight: 900 }}>إلغاء الربط ✕</button>
+                </div>
+              )}
+
+              {editingOutgoingId && (
+                <div style={{ marginTop: '14px', padding: '10px 14px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '12.5px', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>✏️ وضع تعديل السجل الصادر ({outgoingForm.reference || outgoingForm.code_no})</span>
+                  <button type="button" onClick={handleResetOutgoingForm} style={{ background: 'none', border: 'none', color: '#b45309', cursor: 'pointer', fontWeight: 900 }}>إلغاء التعديل ✕</button>
+                </div>
+              )}
+
               {/* Submit Buttons (إصلاح وتكامل وتطوير أزرار الفورم عند المعاينة والطباعة والتفريغ) */}
               <div className="mail-form-submit-row" style={{ marginTop: '22px', display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                 <button type="submit" className="btn-save-record" title="حفظ وتقييد السجل في قاعدة البيانات المركزية">
                   <Send size={16} />
-                  <span>حفظ وتقييد السجل</span>
+                  <span>{editingOutgoingId ? 'حفظ التعديلات على الصادر' : 'حفظ وتقييد السجل'}</span>
                 </button>
 
                 <button
@@ -2085,6 +2447,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                     <option value="all">كافة الحالات</option>
                     <option value="delivered">✅ تم التسليم (مغلق)</option>
                     <option value="pending">⏳ قيد الإرسال والمتابعة</option>
+                    <option value="action_required">⚡ محال لاتخاذ إجراء</option>
                   </select>
                 </div>
 
@@ -2163,9 +2526,26 @@ export default function MailSection({ user, forceMembers = [] }) {
                         <span className="editor-cell-text">{item.sender_employee || actorName}</span>
                       </td>
                       <td>
-                        <span className={`status-pill ${item.status === 'delivered' ? 'active' : 'suspended'}`}>
-                          {item.status === 'delivered' ? 'تم التسليم (مغلق)' : 'قيد المتابعة'}
-                        </span>
+                        <select
+                          value={item.status || 'delivered'}
+                          onChange={(e) => handleUpdateMailStatus('outgoing', item, e.target.value)}
+                          title="تغيير حالة البريد الصادر مباشرة"
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: '14px',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            border: '1px solid #cbd5e1',
+                            cursor: 'pointer',
+                            background: item.status === 'delivered' ? '#dcfce7' : item.status === 'action_required' ? '#fee2e2' : '#fef3c7',
+                            color: item.status === 'delivered' ? '#166534' : item.status === 'action_required' ? '#991b1b' : '#92400e',
+                            fontFamily: 'Cairo, sans-serif'
+                          }}
+                        >
+                          <option value="delivered">✅ تم التسليم</option>
+                          <option value="pending">⏳ قيد المتابعة</option>
+                          <option value="action_required">⚡ محال للإجراء</option>
+                        </select>
                       </td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <div className="table-action-buttons">
@@ -2181,12 +2561,31 @@ export default function MailSection({ user, forceMembers = [] }) {
                           <button
                             type="button"
                             className="btn-action-edit"
-                            title="تحرير وتصميم الرسالة في المحرر"
-                            onClick={() => handleOpenInDesigner(item)}
+                            title="تحرير بيانات القيد وتعديله"
+                            onClick={() => handleEditOutgoing(item)}
                           >
                             <Edit size={13} />
-                            <span>تحرير</span>
+                            <span>تعديل</span>
                           </button>
+                          <button
+                            type="button"
+                            className="btn-action-print"
+                            title="إحالة إلى قسم أو جهة مختصة"
+                            onClick={() => setReferModalItem(item)}
+                          >
+                            <Share2 size={13} />
+                            <span>إحالة</span>
+                          </button>
+                          {(item.attachment_name || item.has_attachment) && (
+                            <button
+                              type="button"
+                              className="btn-action-preview"
+                              title={`تحميل المرفق: ${item.attachment_name || 'ملف'}`}
+                              onClick={() => handleDownloadAttachment(item)}
+                            >
+                              <Paperclip size={13} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn-action-delete"
@@ -2212,6 +2611,7 @@ export default function MailSection({ user, forceMembers = [] }) {
           </div>
         </div>
       )}
+
 
       {/* ========================================================================= */}
       {/* 2. INCOMING MAIL TAB (Exact match to Image 2)                            */}
@@ -2403,31 +2803,61 @@ export default function MailSection({ user, forceMembers = [] }) {
               </div>
 
               {/* Row 4: المرفقات */}
-              <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-start' }}>
-                <div className="file-attachment-box" style={{ maxWidth: '380px' }}>
+              <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <div className="file-attachment-box" style={{ maxWidth: '420px' }}>
                   <label className="btn-choose-file">
-                    <span>اختيار ملف</span>
+                    <span>اختيار ملف (حتى 5MB)</span>
                     <input
                       type="file"
                       style={{ display: 'none' }}
-                      onChange={(e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          setIncomingForm({ ...incomingForm, attachment_name: e.target.files[0].name });
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const encoded = await readFileAsDataUrl(file);
+                          setIncomingForm(prev => ({
+                            ...prev,
+                            attachment_name: encoded.name,
+                            attachment_data: encoded.data
+                          }));
+                        } catch (err) {
+                          alert(err.message);
                         }
                       }}
                     />
                   </label>
-                  <span className="file-chosen-status">
-                    {incomingForm.attachment_name || 'لم يتم اختيار أي ملف'}
+                  <span className="file-chosen-status" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>{incomingForm.attachment_name || 'لم يتم اختيار أي ملف'}</span>
+                    {incomingForm.attachment_name && (
+                      <button
+                        type="button"
+                        onClick={() => setIncomingForm(prev => ({ ...prev, attachment_name: '', attachment_data: '' }))}
+                        title="إزالة المرفق"
+                        style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: 0 }}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
                   </span>
                 </div>
               </div>
 
+              {editingIncomingId && (
+                <div style={{ marginTop: '14px', padding: '10px 14px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '12.5px', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>✏️ وضع تعديل السجل الوارد ({incomingForm.incoming_reference})</span>
+                  <button type="button" onClick={handleResetIncomingForm} style={{ background: 'none', border: 'none', color: '#b45309', cursor: 'pointer', fontWeight: 900 }}>إلغاء التعديل ✕</button>
+                </div>
+              )}
+
               {/* Submit Button */}
-              <div className="mail-form-submit-row" style={{ marginTop: '22px' }}>
+              <div className="mail-form-submit-row" style={{ marginTop: '22px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <button type="submit" className="btn-save-record">
                   <Inbox size={16} />
-                  <span>حفظ وتقييد</span>
+                  <span>{editingIncomingId ? 'حفظ تعديلات الوارد' : 'حفظ وتقييد'}</span>
+                </button>
+                <button type="button" className="btn-reset-form" onClick={handleResetIncomingForm}>
+                  <RotateCcw size={15} />
+                  <span>تفريغ الحقول</span>
                 </button>
               </div>
             </form>
@@ -2500,6 +2930,21 @@ export default function MailSection({ user, forceMembers = [] }) {
               </div>
 
               <div className="search-filters-group">
+                <div className="filter-select-wrapper">
+                  <Filter size={14} className="filter-icon" />
+                  <select
+                    className="filter-select-mini"
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                  >
+                    <option value="all">كافة الحالات</option>
+                    <option value="in_progress">⏳ تحت الإجراء</option>
+                    <option value="replied">✅ تم الرد والمتابعة</option>
+                    <option value="referred">↗️ محال لسيادة اللواء</option>
+                    <option value="archived">📁 محفوظ بالأرشيف</option>
+                  </select>
+                </div>
+
                 <div className="search-results-counter">
                   <span>السجلات: <strong>{filteredIncoming.length}</strong></span>
                 </div>
@@ -2556,10 +3001,10 @@ export default function MailSection({ user, forceMembers = [] }) {
                         />
                       </td>
                       <td>
-                        <span className="code-badge-blue">{item.incoming_reference}</span>
+                        <span className="code-badge-blue">{item.incoming_reference || item.reference || '—'}</span>
                       </td>
-                      <td style={{ color: item.linked_reference ? '#1e3a8a' : '#94a3b8', whiteSpace: 'nowrap' }}>
-                        {item.linked_reference || '—'}
+                      <td style={{ color: (item.linked_reference || item.reply_to_reference) ? '#1e3a8a' : '#94a3b8', whiteSpace: 'nowrap', fontWeight: 700 }}>
+                        {item.linked_reference || item.reply_to_reference || '—'}
                       </td>
                       <td className="recipient-cell" title={item.source_entity} style={{ fontWeight: 700, color: '#1e3a8a' }}>
                         {item.source_entity}
@@ -2567,15 +3012,33 @@ export default function MailSection({ user, forceMembers = [] }) {
                       <td className="subject-cell" title={item.subject}>{item.subject}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{item.date} {item.time}</td>
                       <td>
-                        <span className="method-pill">{item.receive_method}</span>
+                        <span className="method-pill">{item.receive_method || item.delivery_method || 'مناولة باليد'}</span>
                       </td>
                       <td title={item.receiver_employee || actorName}>
                         <span className="editor-cell-text">{item.receiver_employee || actorName}</span>
                       </td>
                       <td>
-                        <span className={`status-pill ${item.status === 'replied' ? 'active' : 'suspended'}`}>
-                          {item.status === 'replied' ? 'تم الرد' : 'تحت الإجراء'}
-                        </span>
+                        <select
+                          value={item.status || 'in_progress'}
+                          onChange={(e) => handleUpdateMailStatus('incoming', item, e.target.value)}
+                          title="تغيير حالة البريد الوارد مباشرة"
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: '14px',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            border: '1px solid #cbd5e1',
+                            cursor: 'pointer',
+                            background: item.status === 'replied' ? '#dcfce7' : item.status === 'referred' ? '#dbeafe' : item.status === 'archived' ? '#f1f5f9' : '#fef3c7',
+                            color: item.status === 'replied' ? '#166534' : item.status === 'referred' ? '#1e40af' : item.status === 'archived' ? '#475569' : '#92400e',
+                            fontFamily: 'Cairo, sans-serif'
+                          }}
+                        >
+                          <option value="in_progress">⏳ تحت الإجراء</option>
+                          <option value="replied">✅ تم الرد</option>
+                          <option value="referred">↗️ محال</option>
+                          <option value="archived">📁 مؤرشف</option>
+                        </select>
                       </td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <div className="table-action-buttons">
@@ -2590,13 +3053,50 @@ export default function MailSection({ user, forceMembers = [] }) {
                           </button>
                           <button
                             type="button"
+                            className="btn-action-edit"
+                            title="تعديل بيانات البريد الوارد"
+                            onClick={() => handleEditIncoming(item)}
+                          >
+                            <Edit size={13} />
+                            <span>تعديل</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-action-preview"
+                            title="إنشاء رد صادر مرتبط بهذا الوارد"
+                            onClick={() => handleReplyToIncoming(item)}
+                            style={{ background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' }}
+                          >
+                            <Send size={12} />
+                            <span>رد</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-action-print"
+                            title="إحالة إلى قسم أو جهة مختصة"
+                            onClick={() => setReferModalItem(item)}
+                          >
+                            <Share2 size={13} />
+                            <span>إحالة</span>
+                          </button>
+                          <button
+                            type="button"
                             className="btn-action-print"
                             title="طباعة إفادة قيد بريد وارد رسمي"
                             onClick={() => handlePrintIncoming(item)}
                           >
                             <Printer size={13} />
-                            <span>إفادة</span>
                           </button>
+                          {(item.attachment_name || item.has_attachment) && (
+                            <button
+                              type="button"
+                              className="btn-action-preview"
+                              title={`تحميل المرفق: ${item.attachment_name || 'ملف'}`}
+                              onClick={() => handleDownloadAttachment(item)}
+                            >
+                              <Paperclip size={13} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn-action-delete"
@@ -2622,6 +3122,7 @@ export default function MailSection({ user, forceMembers = [] }) {
           </div>
         </div>
       )}
+
 
       {/* ========================================================================= */}
       {/* 2.5 REFERRED MAIL & DIRECTOR ENDORSEMENTS TAB                              */}
@@ -2829,6 +3330,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         </div>
       )}
 
+
       {/* ========================================================================= */}
       {/* 3. OFFICIAL LETTER DESIGNER & PREVIEW TAB (Full Rich Text & Typography)    */}
       {/* ========================================================================= */}
@@ -2962,6 +3464,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         </div>
       )}
 
+
       {/* ========================================================================= */}
       {/* 4. MODAL: PREVIEW & EDIT OFFICIAL LETTER (الرسالة القديمة مع المحرر)       */}
       {/* ========================================================================= */}
@@ -3067,6 +3570,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         </div>
       )}
 
+
       {/* MODAL: PREVIEW INCOMING MAIL (معاينة البريد الوارد) */}
       {showIncomingModal && previewIncomingItem && (
         <div className="moi-modal-overlay" onClick={() => setShowIncomingModal(false)}>
@@ -3075,7 +3579,7 @@ export default function MailSection({ user, forceMembers = [] }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Inbox size={20} color="#1e3a8a" />
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
-                  معاينة قيد البريد الوارد الرسمي: {previewIncomingItem.incoming_reference}
+                  معاينة قيد البريد الوارد الرسمي: {previewIncomingItem.incoming_reference || previewIncomingItem.reference}
                 </h3>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -3103,11 +3607,11 @@ export default function MailSection({ user, forceMembers = [] }) {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '13px' }}>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الرقم الإشاري الوارد: </span>
-                    <strong style={{ color: '#1e3a8a', fontFamily: 'monospace' }}>{previewIncomingItem.incoming_reference}</strong>
+                    <strong style={{ color: '#1e3a8a', fontFamily: 'monospace' }}>{previewIncomingItem.incoming_reference || previewIncomingItem.reference}</strong>
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>المراسلة المرتبطة: </span>
-                    <strong style={{ fontFamily: 'monospace' }}>{previewIncomingItem.linked_reference || 'غير مرتبطة'}</strong>
+                    <strong style={{ fontFamily: 'monospace' }}>{previewIncomingItem.linked_reference || previewIncomingItem.reply_to_reference || 'غير مرتبطة'}</strong>
                   </div>
                   <div style={{ gridColumn: 'span 2' }}>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الجهة الوارد منها: </span>
@@ -3123,7 +3627,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>طريقة الاستلام: </span>
-                    <strong style={{ color: '#0284c7' }}>{previewIncomingItem.receive_method}</strong>
+                    <strong style={{ color: '#0284c7' }}>{previewIncomingItem.receive_method || previewIncomingItem.delivery_method}</strong>
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الموظف المستلم: </span>
@@ -3131,8 +3635,8 @@ export default function MailSection({ user, forceMembers = [] }) {
                   </div>
                   <div>
                     <span style={{ color: '#64748b', fontWeight: 700 }}>الحالة: </span>
-                    <span style={{ fontWeight: 800, color: previewIncomingItem.status === 'replied' ? '#16a34a' : '#d97706' }}>
-                      {previewIncomingItem.status === 'replied' ? 'تم الرد والإجراء' : 'تحت الإجراء والمتابعة'}
+                    <span style={{ fontWeight: 800, color: INCOMING_STATUS_META[previewIncomingItem.status]?.color || '#d97706' }}>
+                      {INCOMING_STATUS_META[previewIncomingItem.status]?.label || 'تحت الإجراء والمتابعة'}
                     </span>
                   </div>
                 </div>
@@ -3142,27 +3646,58 @@ export default function MailSection({ user, forceMembers = [] }) {
                 <strong>تأشيرة الإحالة الإدارية:</strong> تحال أصول المراسلة إلى قسم الشؤون الإدارية والأمنية للأرشفة ومتابعة الردود الرسمية وفق الأصول.
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => handlePrintIncoming(previewIncomingItem)}
-                  style={{ padding: '9px 18px', borderRadius: '8px', background: '#16a34a', color: '#ffffff', border: 'none', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Printer size={15} />
-                  <span>طباعة رسمية A4</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowIncomingModal(false)}
-                  style={{ padding: '9px 18px', borderRadius: '8px', background: '#e2e8f0', color: '#334155', border: 'none', fontWeight: 800, cursor: 'pointer' }}
-                >
-                  إغلاق
-                </button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleReplyToIncoming(previewIncomingItem)}
+                    style={{ padding: '9px 14px', borderRadius: '8px', background: '#047857', color: '#ffffff', border: 'none', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Send size={14} />
+                    <span>إعداد رد صادر</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReferModalItem(previewIncomingItem)}
+                    style={{ padding: '9px 14px', borderRadius: '8px', background: '#1e3a8a', color: '#ffffff', border: 'none', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Share2 size={14} />
+                    <span>إحالة لقسم</span>
+                  </button>
+                  {(previewIncomingItem.attachment_name || previewIncomingItem.has_attachment) && (
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadAttachment(previewIncomingItem)}
+                      style={{ padding: '9px 14px', borderRadius: '8px', background: '#f8fafc', color: '#1e3a8a', border: '1px solid #cbd5e1', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <Paperclip size={14} />
+                      <span>المرفق ({previewIncomingItem.attachment_name || 'تحميل'})</span>
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintIncoming(previewIncomingItem)}
+                    style={{ padding: '9px 18px', borderRadius: '8px', background: '#16a34a', color: '#ffffff', border: 'none', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Printer size={15} />
+                    <span>طباعة رسمية A4</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowIncomingModal(false)}
+                    style={{ padding: '9px 18px', borderRadius: '8px', background: '#e2e8f0', color: '#334155', border: 'none', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    إغلاق
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
       )}
+
 
       {/* ========================================================================= */}
       {/* 5. MODAL: PRINT FULL REGISTER (طباعة كل السجل)                             */}
@@ -3182,7 +3717,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                   type="button"
                   className="btn-toolbar-save"
                   onClick={() => {
-                    const el = document.getElementById('printable-official-register-content');
+                    const el = document.getElementById('printable-register-area') || document.getElementById('printable-official-register-content');
                     if (el) {
                       printDocumentInIframe(el.outerHTML, 'كشف_سجل_البريد_الرسمي');
                     } else {
@@ -3268,18 +3803,18 @@ export default function MailSection({ user, forceMembers = [] }) {
                           <td>{row.date}</td>
                           <td>{row.delivery_method}</td>
                           <td>{row.sender_employee}</td>
-                          <td>{row.status === 'delivered' ? 'تم التسليم' : 'قيد المتابعة'}</td>
+                          <td>{OUTGOING_STATUS_META[row.status]?.shortLabel || 'قيد المتابعة'}</td>
                         </>
                       ) : (
                         <>
-                          <td>{row.incoming_reference}</td>
-                          <td>{row.linked_reference || '—'}</td>
+                          <td>{row.incoming_reference || row.reference || '—'}</td>
+                          <td>{row.linked_reference || row.reply_to_reference || '—'}</td>
                           <td>{row.source_entity}</td>
                           <td>{row.subject}</td>
                           <td>{row.date} {row.time}</td>
-                          <td>{row.receive_method}</td>
+                          <td>{row.receive_method || row.delivery_method || '—'}</td>
                           <td>{row.receiver_employee}</td>
-                          <td>{row.status === 'replied' ? 'تم الرد' : 'تحت الإجراء'}</td>
+                          <td>{INCOMING_STATUS_META[row.status]?.shortLabel || 'تحت الإجراء'}</td>
                         </>
                       )}
                     </tr>
@@ -3302,6 +3837,67 @@ export default function MailSection({ user, forceMembers = [] }) {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REFER MAIL TO DEPARTMENT (إحالة معاملة لقسم) */}
+      {referModalItem && (
+        <div className="moi-modal-overlay" onClick={() => setReferModalItem(null)}>
+          <div className="moi-modal-box" style={{ maxWidth: '520px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
+            <div className="moi-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Share2 size={18} color="#1e3a8a" />
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#0f172a' }}>
+                  إحالة وتوجيه معاملة بريدية ({referModalItem.incoming_reference || referModalItem.reference || referModalItem.code_no})
+                </h3>
+              </div>
+              <button type="button" className="moi-modal-close-btn" onClick={() => setReferModalItem(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReferral} style={{ padding: '18px' }}>
+              <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '14px', fontSize: '12.5px' }}>
+                <strong>الموضوع:</strong> {referModalItem.subject}
+              </div>
+              <div className="mail-input-group" style={{ marginBottom: '12px' }}>
+                <label>القسم / الجهة المحال إليها:</label>
+                <select
+                  className="mail-select"
+                  value={referDept}
+                  onChange={(e) => setReferDept(e.target.value)}
+                >
+                  <option value="قسم الشؤون الإدارية">قسم الشؤون الإدارية</option>
+                  <option value="الشؤون الأمنية">الشؤون الأمنية</option>
+                  <option value="الشؤون العامة">الشؤون العامة</option>
+                  <option value="قسم البحث الجنائي">قسم البحث الجنائي</option>
+                  <option value="قسم المرور والتراخيص">قسم المرور والتراخيص</option>
+                  <option value="قسم شرطة النجدة">قسم شرطة النجدة</option>
+                  <option value="قسم الخدمات والمركبات">قسم الخدمات والمركبات</option>
+                  <option value="التفتيش والمتابعة">التفتيش والمتابعة</option>
+                  <option value="مركز شرطة أوباري">مركز شرطة أوباري</option>
+                </select>
+              </div>
+              <div className="mail-input-group" style={{ marginBottom: '16px' }}>
+                <label>تأشيرة وتوجيه مدير الأمن:</label>
+                <textarea
+                  rows={3}
+                  className="mail-input"
+                  value={referNotes}
+                  onChange={(e) => setReferNotes(e.target.value)}
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button type="button" onClick={() => setReferModalItem(null)} className="btn-reset-form">
+                  إلغاء
+                </button>
+                <button type="submit" className="btn-save-record">
+                  <Share2 size={15} />
+                  <span>اعتماد الإحالة والحفظ</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
