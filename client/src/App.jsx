@@ -1065,6 +1065,32 @@ export default function App() {
     };
   }, [fetchForceFromServer, user, token]);
 
+  // Gently prefetch core lazy section chunks in background after login so switching tabs is 0ms on GitHub Pages
+  useEffect(() => {
+    if (!user || !token) return;
+    let cancelled = false;
+    const batches = [
+      () => [import('./components/ForceSection'), import('./components/VehiclesSection'), import('./components/FuelSection')],
+      () => [import('./components/MailSection'), import('./components/ReferredMailSection'), import('./components/LeavesSection')],
+      () => [import('./components/PenaltiesSection'), import('./components/WeaponsSection'), import('./components/DecisionsSection')],
+      () => [import('./components/DepartmentsSection'), import('./components/ClinicSection'), import('./components/TemplatesSection')],
+      () => [import('./components/OfficerCardModal'), import('./components/EmployeeInquiryModal'), import('./components/OperationsSection'), import('./components/MonitoringSection')]
+    ];
+    const timers = [];
+    batches.forEach((loadBatch, idx) => {
+      const t = setTimeout(() => {
+        if (!cancelled) {
+          try { Promise.allSettled(loadBatch()); } catch (_) {}
+        }
+      }, 900 + idx * 650);
+      timers.push(t);
+    });
+    return () => {
+      cancelled = true;
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [user, token]);
+
   // Auto Advance Carousel ONLY on Login screen (never re-render root App when logged in)
   useEffect(() => {
     if (user) return;
