@@ -1,6 +1,11 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 
+function isChunkLoadError(error) {
+  const msg = String(error?.message || error || '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError|Unable to preload CSS/i.test(msg);
+}
+
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -13,6 +18,15 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('MOI Critical Error Caught by Boundary:', error, errorInfo);
+    if (isChunkLoadError(error)) {
+      try {
+        const lastReload = Number(sessionStorage.getItem('moi_chunk_reload_at') || '0');
+        if (Date.now() - lastReload > 10000) {
+          sessionStorage.setItem('moi_chunk_reload_at', String(Date.now()));
+          this.handleReload();
+        }
+      } catch (_) {}
+    }
   }
 
   handleReload = () => {
@@ -23,9 +37,7 @@ export default class ErrorBoundary extends React.Component {
         });
       }
     } catch (e) {}
-    // Clean reload without polluting the URL with query parameters
-    const cleanUrl = window.location.origin + window.location.pathname;
-    window.location.href = cleanUrl;
+    window.location.reload();
   };
 
   handleReset = () => {

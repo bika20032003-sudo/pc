@@ -132,24 +132,58 @@ function applySelfUpdatesRegistry(list) {
   }
 }
 
-const VehiclesSection = lazy(() => import('./components/VehiclesSection'));
-const FuelSection = lazy(() => import('./components/FuelSection'));
-const WeaponsSection = lazy(() => import('./components/WeaponsSection'));
-const ForceSection = lazy(() => import('./components/ForceSection'));
-const DepartmentsSection = lazy(() => import('./components/DepartmentsSection'));
-const DashboardSection = lazy(() => import('./components/DashboardSection'));
-const OfficerCardModal = lazy(() => import('./components/OfficerCardModal'));
-const LeavesSection = lazy(() => import('./components/LeavesSection'));
-const PenaltiesSection = lazy(() => import('./components/PenaltiesSection'));
-const OperationsSection = lazy(() => import('./components/OperationsSection'));
-const DecisionsSection = lazy(() => import('./components/DecisionsSection'));
-const ClinicSection = lazy(() => import('./components/ClinicSection'));
-const MailSection = lazy(() => import('./components/MailSection'));
-const ReferredMailSection = lazy(() => import('./components/ReferredMailSection'));
-const TemplatesSection = lazy(() => import('./components/TemplatesSection'));
-const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal'));
-const EmployeeInquiryModal = lazy(() => import('./components/EmployeeInquiryModal'));
-const MonitoringSection = lazy(() => import('./components/MonitoringSection'));
+function lazyWithRetry(importer) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (err) {
+      const msg = String(err?.message || err || '');
+      if (/Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError/i.test(msg)) {
+        try {
+          const lastReload = Number(sessionStorage.getItem('moi_chunk_reload_at') || '0');
+          if (Date.now() - lastReload > 10000) {
+            sessionStorage.setItem('moi_chunk_reload_at', String(Date.now()));
+            window.location.reload();
+            return new Promise(() => {});
+          }
+        } catch (_) {}
+      }
+      throw err;
+    }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const lastReload = Number(sessionStorage.getItem('moi_chunk_reload_at') || '0');
+      if (Date.now() - lastReload > 10000) {
+        event.preventDefault();
+        sessionStorage.setItem('moi_chunk_reload_at', String(Date.now()));
+        window.location.reload();
+      }
+    } catch (_) {}
+  });
+}
+
+const VehiclesSection = lazyWithRetry(() => import('./components/VehiclesSection'));
+const FuelSection = lazyWithRetry(() => import('./components/FuelSection'));
+const WeaponsSection = lazyWithRetry(() => import('./components/WeaponsSection'));
+const ForceSection = lazyWithRetry(() => import('./components/ForceSection'));
+const DepartmentsSection = lazyWithRetry(() => import('./components/DepartmentsSection'));
+const DashboardSection = lazyWithRetry(() => import('./components/DashboardSection'));
+const OfficerCardModal = lazyWithRetry(() => import('./components/OfficerCardModal'));
+const LeavesSection = lazyWithRetry(() => import('./components/LeavesSection'));
+const PenaltiesSection = lazyWithRetry(() => import('./components/PenaltiesSection'));
+const OperationsSection = lazyWithRetry(() => import('./components/OperationsSection'));
+const DecisionsSection = lazyWithRetry(() => import('./components/DecisionsSection'));
+const ClinicSection = lazyWithRetry(() => import('./components/ClinicSection'));
+const MailSection = lazyWithRetry(() => import('./components/MailSection'));
+const ReferredMailSection = lazyWithRetry(() => import('./components/ReferredMailSection'));
+const TemplatesSection = lazyWithRetry(() => import('./components/TemplatesSection'));
+const CommandPaletteModal = lazyWithRetry(() => import('./components/CommandPaletteModal'));
+const EmployeeInquiryModal = lazyWithRetry(() => import('./components/EmployeeInquiryModal'));
+const MonitoringSection = lazyWithRetry(() => import('./components/MonitoringSection'));
 
 // Official Sections of Ubari Security Directorate (مديرية أمن أوباري)
 export const SECTIONS = [
