@@ -4206,32 +4206,8 @@ export default function App() {
               </form>
             )}
 
-            {/* Links, Sync Server Link, and Directorate Social */}
+            {/* Directorate Social */}
             <div className="auth-footer" style={{ gap: '10px', flexWrap: 'wrap' }}>
-              {(isStaticPagesHost() || getServerBaseUrl()) && (
-                <button
-                  type="button"
-                  onClick={promptConfigureServerUrl}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '20px',
-                    border: getServerBaseUrl() ? '1px solid #16a34a' : '1px solid #cbd5e1',
-                    background: getServerBaseUrl() ? '#f0fdf4' : '#f8fafc',
-                    color: getServerBaseUrl() ? '#166534' : '#334155',
-                    fontSize: '11.5px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
-                  title="ربط المتصفح بالخادم المركزي للمزامنة الحية عبر الأجهزة"
-                >
-                  <Database size={14} />
-                  <span>{getServerBaseUrl() ? 'متصل بالخادم المركزي ✓' : 'ربط خادم المزامنة الكاملة'}</span>
-                </button>
-              )}
-
               <a
                 href="https://www.facebook.com/share/1CYt5jTzG7/?mibextid=wwXIfr"
                 target="_blank"
