@@ -420,22 +420,9 @@ export default function App() {
   })());
   const forceCountRef = useRef(0);
 
-  // General Force: Start lightweight from cache or sync from live SQLite API; static bundle loads lazily offline
-  const [forceMembers, setForceMembers] = useState(() => {
-    let initialList = [];
-    const saved = localStorage.getItem('ubari_force_members');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const valid = parsed.filter(m => m && m.name && String(m.name).trim().length > 1);
-          if (valid.length > 0) initialList = valid;
-        }
-      } catch (e) { }
-    }
-
-    return applySelfUpdatesRegistry(initialList);
-  });
+  // General Force: Keep initial login paint instant (0MB synchronous parse); hydrate lazily when authenticated or inquiry opens
+  const [forceMembers, setForceMembers] = useState([]);
+  const forceHydratedRef = useRef(false);
 
   // External Edit State for ForceSection
   const [externalEditingMember, setExternalEditingMember] = useState(null);
@@ -961,6 +948,28 @@ export default function App() {
     confirm_password: ''
   });
 
+
+  // Hydrate cached forceMembers lazily after login or inquiry modal open without blocking Login screen First Paint
+  useEffect(() => {
+    if (forceHydratedRef.current) return;
+    if (!(user && token) && !showInquiryModal) return;
+    forceHydratedRef.current = true;
+    const t = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem('ubari_force_members');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const valid = parsed.filter(m => m && m.name && String(m.name).trim().length > 1);
+            if (valid.length > 0) {
+              setForceMembers((prev) => (prev.length > 0 ? prev : applySelfUpdatesRegistry(valid)));
+            }
+          }
+        }
+      } catch (_) {}
+    }, 0);
+    return () => clearTimeout(t);
+  }, [user, token, showInquiryModal]);
 
   useEffect(() => {
     forceCountRef.current = Array.isArray(forceMembers) ? forceMembers.length : 0;
