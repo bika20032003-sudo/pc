@@ -426,16 +426,43 @@ export async function initDatabase() {
         station TEXT NOT NULL,
         plate_number TEXT,
         driver_name TEXT,
+        owner_name TEXT,
+        department TEXT,
         vehicle_type TEXT,
+        chassis_number TEXT,
+        model_year TEXT,
         fuel_type TEXT DEFAULT 'بنزين',
         liters REAL NOT NULL,
         odometer REAL DEFAULT 0,
+        balance_before REAL DEFAULT 0,
+        balance_after REAL DEFAULT 0,
         date TEXT,
         is_external INTEGER DEFAULT 0,
         notes TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime'))
       );
     `);
+
+    // ترقية جدول حركات الوقود لإضافة حقول المالك والمركبة والعداد الوارد المتبقي إن لم تكن موجودة
+    try {
+      const fCols = await dbInstance.all('PRAGMA table_info(fuel_transactions);');
+      const existingFCols = new Set(fCols.map(c => c.name));
+      const missingFuelCols = [
+        ['owner_name', 'TEXT'],
+        ['department', 'TEXT'],
+        ['chassis_number', 'TEXT'],
+        ['model_year', 'TEXT'],
+        ['balance_before', 'REAL DEFAULT 0'],
+        ['balance_after', 'REAL DEFAULT 0']
+      ];
+      for (const [colName, colDef] of missingFuelCols) {
+        if (!existingFCols.has(colName)) {
+          await dbInstance.exec(`ALTER TABLE fuel_transactions ADD COLUMN ${colName} ${colDef};`);
+        }
+      }
+    } catch (e) {
+      console.warn('تنبيه أثناء فحص ترقية جدول حركات الوقود:', e.message);
+    }
 
     // 13. جدول غرفة العمليات والنقاط والتمركزات الميدانية
     await dbInstance.exec(`

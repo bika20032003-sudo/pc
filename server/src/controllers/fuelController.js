@@ -1,5 +1,5 @@
 import { getDb } from '../config/db.js';
-import { sendServerError, syncJsonPaths, writeAuditLog } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, writeAuditLog, logActorChange } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -15,10 +15,21 @@ async function buildFuelSnapshot(db) {
   const tank = await db.get('SELECT * FROM fuel_tanks WHERE id = 1');
   const shipments = await db.all('SELECT * FROM fuel_shipments ORDER BY id DESC');
   const transactions = await db.all('SELECT * FROM fuel_transactions ORDER BY id DESC');
+  const totalInbound = shipments.reduce((sum, s) => sum + (Number(s.quantity) || 0), 0);
+  const mainInbound = shipments
+    .filter(s => s.station !== 'المحطة الفرعية')
+    .reduce((sum, s) => sum + (Number(s.quantity) || 0), 0);
+  const subInbound = shipments
+    .filter(s => s.station === 'المحطة الفرعية')
+    .reduce((sum, s) => sum + (Number(s.quantity) || 0), 0);
+
   return {
     main_balance: tank ? Number(tank.main_balance) : 0,
     sub_balance: tank ? Number(tank.sub_balance) : 0,
     total_consumed: tank ? Number(tank.total_consumed) : 0,
+    total_inbound: totalInbound,
+    main_inbound: mainInbound,
+    sub_inbound: subInbound,
     shipments,
     transactions: transactions.map(t => ({ ...t, is_external: Boolean(t.is_external) }))
   };
@@ -148,9 +159,14 @@ export async function dispenseFuel(req, res) {
   try {
     const {
       station = 'المحطة الرئيسية',
+      vehicle_id,
       plate_number,
       driver_name,
+      owner_name,
+      department,
       vehicle_type,
+      chassis_number,
+      model_year,
       fuel_type = 'بنزين',
       liters,
       odometer = 0,
@@ -162,6 +178,23 @@ export async function dispenseFuel(req, res) {
     if (!amount || amount <= 0) {
       return res.status(400).json({ success: false, message: 'يرجى تحديد كمية الوقود المنصرفة باللتر' });
     }
+
+    // جلب بيانات المركبة ومالكها تلقائياً من جدول السيارات إذا توفرت
+    let matchedVehicle = null;
+    if (vehicle_id) {
+      matchedVehicle = await db.get('SELECT * FROM vehicles WHERE id = ?', [Number(vehicle_id)]);
+    } else if (plate_number && String(plate_number).trim()) {
+      matchedVehicle = await db.get('SELECT * FROM vehicles WHERE TRIM(plate_number) = ?', [String(plate_number).trim()]);
+    }
+
+    const finalPlate = (plate_number && String(plate_number).trim()) || matchedVehicle?.plate_number || 'بدون لوحة';
+    const finalType = (vehicle_type && String(vehicle_type).trim()) || matchedVehicle?.vehicle_type || 'مركبة أمنية';
+    const finalOwner = (owner_name && String(owner_name).trim()) || matchedVehicle?.custodian_name || matchedVehicle?.department || '';
+    const finalDept = (department && String(department).trim()) || matchedVehicle?.department || '';
+    const finalChassis = (chassis_number && String(chassis_number).trim()) || matchedVehicle?.chassis_number || '';
+    const finalYear = (model_year && String(model_year).trim()) || matchedVehicle?.model_year || '';
+    const finalDriver = (driver_name && String(driver_name).trim()) || finalOwner || 'قائد المركبة';
+    const finalFuel = fuel_type || matchedVehicle?.fuel_type || 'بنزين';
 
     await db.run('BEGIN TRANSACTION;');
     const tank = await db.get('SELECT * FROM fuel_tanks WHERE id = 1');
@@ -176,6 +209,9 @@ export async function dispenseFuel(req, res) {
       });
     }
 
+    const balanceBefore = available;
+    const balanceAfter = Math.max(0, available - amount);
+
     const col = isSub ? 'sub_balance' : 'main_balance';
     const maxRow = await db.get('SELECT MAX(id) as maxId FROM fuel_transactions');
     const seq = (maxRow?.maxId || 0) + 1;
@@ -184,18 +220,25 @@ export async function dispenseFuel(req, res) {
 
     const result = await db.run(
       `INSERT INTO fuel_transactions (
-        voucher_no, station, plate_number, driver_name, vehicle_type,
-        fuel_type, liters, odometer, date, is_external, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        voucher_no, station, plate_number, driver_name, owner_name, department,
+        vehicle_type, chassis_number, model_year, fuel_type, liters, odometer,
+        balance_before, balance_after, date, is_external, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         voucherNo,
         station,
-        plate_number ? String(plate_number).trim() : 'بدون لوحة',
-        driver_name ? String(driver_name).trim() : 'سائق الدورية',
-        vehicle_type ? String(vehicle_type).trim() : 'مركبة أمنية',
-        fuel_type,
+        finalPlate,
+        finalDriver,
+        finalOwner,
+        finalDept,
+        finalType,
+        finalChassis,
+        finalYear,
+        finalFuel,
         amount,
         Number(odometer) || 0,
+        balanceBefore,
+        balanceAfter,
         txDate,
         is_external ? 1 : 0,
         notes || ''
@@ -208,6 +251,15 @@ export async function dispenseFuel(req, res) {
     );
     await db.run('COMMIT;');
 
+    await writeAuditLog(db, {
+      userId: req.user?.id || null,
+      username: req.user?.username || 'system',
+      action: 'صرف وقود وإصدار واصل',
+      ipAddress: req.ip,
+      details: `${voucherNo} | لوحة ${finalPlate} (${finalDriver}) | ${amount} لتر من ${station} (المتبقي: ${balanceAfter} لتر)`
+    });
+    await logActorChange(db, req, 'إصدار واصل صرف وقود', `${voucherNo} - لوحة ${finalPlate} (${amount} لتر)`);
+
     await syncFuelJson(db);
     const snapshot = await buildFuelSnapshot(db);
     const created = await db.get('SELECT * FROM fuel_transactions WHERE id = ?', [result.lastID]);
@@ -219,5 +271,53 @@ export async function dispenseFuel(req, res) {
   } catch (error) {
     await db.run('ROLLBACK;').catch(() => {});
     return sendServerError(res, error, 'Error dispensing fuel', 'تعذر تسجيل عملية صرف الوقود');
+  }
+}
+
+export async function deleteFuelTransaction(req, res) {
+  const { db } = getDb();
+  try {
+    const txId = Number(req.params.id);
+    if (!txId) {
+      return res.status(400).json({ success: false, message: 'معرف الواصل غير صالح' });
+    }
+
+    await db.run('BEGIN TRANSACTION;');
+    const tx = await db.get('SELECT * FROM fuel_transactions WHERE id = ?', [txId]);
+    if (!tx) {
+      await db.run('ROLLBACK;');
+      return res.status(404).json({ success: false, message: 'واصل الصرف المطلوب غير موجود' });
+    }
+
+    const isSub = tx.station === 'المحطة الفرعية';
+    const col = isSub ? 'sub_balance' : 'main_balance';
+    const liters = Number(tx.liters) || 0;
+
+    await db.run('DELETE FROM fuel_transactions WHERE id = ?', [txId]);
+    await db.run(
+      `UPDATE fuel_tanks SET ${col} = ${col} + ?, total_consumed = MAX(0, total_consumed - ?), updated_at = datetime('now', 'localtime') WHERE id = 1`,
+      [liters, liters]
+    );
+    await db.run('COMMIT;');
+
+    await writeAuditLog(db, {
+      userId: req.user?.id || null,
+      username: req.user?.username || 'system',
+      action: 'إلغاء واصل صرف وقود',
+      ipAddress: req.ip,
+      details: `إلغاء ${tx.voucher_no || txId} واسترداد ${liters} لتر إلى ${tx.station}`
+    });
+    await logActorChange(db, req, 'إلغاء واصل صرف وقود', `${tx.voucher_no || txId} (+${liters} لتر)`);
+
+    await syncFuelJson(db);
+    const snapshot = await buildFuelSnapshot(db);
+    return res.status(200).json({
+      success: true,
+      message: 'تم إلغاء الواصل واسترداد اللترات إلى رصيد المحطة بنجاح',
+      data: snapshot
+    });
+  } catch (error) {
+    await db.run('ROLLBACK;').catch(() => {});
+    return sendServerError(res, error, 'Error deleting fuel transaction', 'تعذر إلغاء واصل الصرف');
   }
 }
