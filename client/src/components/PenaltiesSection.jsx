@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import initialPenalties from '../data/penalties_data.json';
+import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
@@ -168,15 +169,41 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
     fetchLivePenalties();
   }, []);
 
+  const [departmentsList, setDepartmentsList] = useState(() =>
+    (initialDepartments || []).map((d) => d.DepartmentName).filter(Boolean)
+  );
+
+  useEffect(() => {
+    apiFetch('/api/departments')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const list = Array.isArray(json?.data) ? json.data : null;
+        if (list && list.length > 0) {
+          setDepartmentsList(list.map((d) => d.DepartmentName).filter(Boolean));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // New Penalty Form State
   const [penaltyForm, setPenaltyForm] = useState({
     penalty_type: 'لفت نظر (إنذار)',
     deduction_days: 0,
     penalty_date: new Date().toISOString().slice(0, 10),
+    department: '',
     reason: '',
     decision_number: '2026/ق.ت/' + Math.floor(100 + Math.random() * 900),
     is_applied: false
   });
+
+  useEffect(() => {
+    if (selectedMember) {
+      setPenaltyForm((prev) => ({
+        ...prev,
+        department: selectedMember.department || prev.department || ''
+      }));
+    }
+  }, [selectedMember]);
 
   // Save to localStorage
   useEffect(() => {
@@ -260,6 +287,8 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       return;
     }
 
+    const resolvedDept = String(penaltyForm.department || '').trim() || selectedMember.department || 'مديرية أمن أوباري';
+
     const newPenalty = {
       PenaltyID: Date.now(),
       FullName: selectedMember.name,
@@ -267,6 +296,8 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       NationalNumber: selectedMember.national_id || selectedMember.id || '---',
       MilitaryNumber: selectedMember.military_number || null,
       JobNumber: selectedMember.financial_number || selectedMember.job_number || '---',
+      DepartmentName: resolvedDept,
+      department: resolvedDept,
       EmployeeCategory: selectedMember.type || (selectedMember.rank?.includes('موظف') ? 'مدني' : 'نظامي'),
       PenaltyType: penaltyForm.penalty_type,
       Reason: penaltyForm.reason.trim(),
@@ -303,6 +334,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       penalty_type: 'لفت نظر (إنذار)',
       deduction_days: 0,
       penalty_date: new Date().toISOString().slice(0, 10),
+      department: '',
       reason: '',
       decision_number: '2026/ق.ت/' + Math.floor(100 + Math.random() * 900),
       is_applied: false
@@ -856,7 +888,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
               type="button"
               onClick={() => handleOpenIndictmentForMember(selectedMember)}
               style={{ padding: '8px 12px', borderRadius: '6px', border: '1.5px solid #b91c1c', background: '#fef2f2', color: '#b91c1c', fontWeight: 900, fontSize: '11.5px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
-              title="إصدار وطباعة صحيفة اتهام للحالات الموجزة لهذا المنتسب"
+              title="إصدار وطباعة صحيفة اتهام للمحاكمات الموجزة لهذا المنتسب"
             >
               <FileText size={14} />
               <span>صحيفة اتهام</span>
@@ -1056,7 +1088,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
                         type="button"
                         onClick={() => handleOpenIndictment(pen)}
                         style={{ padding: '4px 10px', borderRadius: '6px', border: '1.5px solid #b91c1c', background: '#ffffff', color: '#b91c1c', fontSize: '11px', fontWeight: 900, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 1px 3px rgba(185,28,28,0.1)' }}
-                        title="عرض وطباعة صحيفة الاتهام للحالات الموجزة"
+                        title="عرض وطباعة صحيفة الاتهام للمحاكمات الموجزة"
                       >
                         <FileText size={13} />
                         <span>صحيفة اتهام</span>
@@ -1136,6 +1168,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
                         key={m.id}
                         onClick={() => {
                           setSelectedMember(m);
+                          setPenaltyForm((prev) => ({ ...prev, department: m.department || prev.department || '' }));
                           setModalMemberSearch('');
                         }}
                         style={{ padding: '8px 12px', borderBottom: '1px solid #f1f5f9', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
@@ -1206,6 +1239,23 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
                   onChange={(e) => setPenaltyForm({ ...penaltyForm, decision_number: e.target.value })}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box', fontWeight: 800, fontFamily: 'monospace' }}
                 />
+              </div>
+
+              <div style={{ gridColumn: 'span 2' }}>
+                <label style={{ fontWeight: 800, color: '#1e3a8a', display: 'block', marginBottom: '4px' }}>جهة العمل:</label>
+                <input
+                  type="text"
+                  list="penalties-departments-datalist"
+                  placeholder="اختر أو اكتب جهة العمل (القسم / المركز / الإدارة)..."
+                  value={penaltyForm.department}
+                  onChange={(e) => setPenaltyForm({ ...penaltyForm, department: e.target.value })}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #93c5fd', boxSizing: 'border-box', fontWeight: 800, color: '#0f172a', background: '#f8fafc' }}
+                />
+                <datalist id="penalties-departments-datalist">
+                  {departmentsList.map((deptName, idx) => (
+                    <option key={idx} value={deptName} />
+                  ))}
+                </datalist>
               </div>
 
               <div style={{ gridColumn: 'span 2' }}>

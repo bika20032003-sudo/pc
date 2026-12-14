@@ -2,7 +2,7 @@ import { MOI_LOGO_BASE64 } from './logoBase64';
 import { printDocumentInIframe } from './printHelper';
 
 /**
- * Creates the exact HTML for "صحيفة اتهام للحالات الموجزة" matching the sovereign MOI template.
+ * Creates the exact HTML for "صحيفة اتهام للمحاكمات الموجزة" matching the sovereign MOI template.
  * Designed strictly for A4 Landscape printing with zero header overlap and perfect column alignment.
  * 
  * @param {Object} params
@@ -21,7 +21,7 @@ export function createIndictmentSheetHtml({
   const number = penalty.MilitaryNumber || member.military_number || penalty.JobNumber || member.financial_number || member.job_number || member.national_id || '---';
   const rank = member.rank || penalty.EmployeeCategory || member.type || 'غير محدد';
   const accusedName = penalty.FullName || member.name || '---';
-  const workEntity = customFields.workEntity || member.department || penalty.DepartmentName || penalty.department || 'مديرية أمن أوباري';
+  const workEntity = customFields.workEntity || penalty.DepartmentName || penalty.department || member.department || 'مديرية أمن أوباري';
   const incidentDate = penalty.PenaltyDate || penalty.penalty_date || customFields.incidentDate || new Date().toISOString().slice(0, 10);
   const incidentLocation = customFields.incidentLocation || 'أوباري';
   const chargeAndArticle = customFields.charge || penalty.Reason || 'غياب عن العمل';
@@ -62,7 +62,7 @@ export function createIndictmentSheetHtml({
           <td style="text-align: center; vertical-align: middle; padding: 0 4px; border: none;">
             <div style="display: inline-block; border: 2.5px solid #b91c1c; border-radius: 10px; padding: 7px 22px; background: #ffffff; box-shadow: 0 1px 4px rgba(185, 28, 28, 0.08);">
               <h1 style="margin: 0; font-size: 19px; font-weight: 900; color: #b91c1c; letter-spacing: 0.5px; white-space: nowrap; line-height: 1.25;">
-                صحـيـفـة اتـهـام لـلـحـالات الـمـوجـزة
+                صحـيـفـة اتـهـام لـلـمـحـاكـمـات الـمـوجـزة
               </h1>
             </div>
           </td>

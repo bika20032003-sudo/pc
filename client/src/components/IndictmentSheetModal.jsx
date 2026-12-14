@@ -51,10 +51,10 @@ export default function IndictmentSheetModal({
     '---';
   const officerRank = matchedMember?.rank || matchedMember?.job_title || member?.rank || penalty?.EmployeeCategory || matchedMember?.type || member?.type || 'غير محدد';
   const defaultWorkEntity =
-    matchedMember?.department ||
-    member?.department ||
     penalty?.DepartmentName ||
     penalty?.department ||
+    matchedMember?.department ||
+    member?.department ||
     'مديرية أمن أوباري';
   const resolvedMemberId = matchedMember?.id || member?.id || null;
 
@@ -125,7 +125,7 @@ export default function IndictmentSheetModal({
 
   // Generate QR Code for verification
   useEffect(() => {
-    const qrData = `وزارة الداخلية - مديرية أمن أوباري\nصحيفة اتهام للحالات الموجزة\nالمتهم: ${accusedName}\nالرقم: ${militaryId}\nجهة العمل: ${workEntity}\nالتهمة: ${charge}\nالحكم: ${verdict}\nالتاريخ: ${incidentDate}`;
+    const qrData = `وزارة الداخلية - مديرية أمن أوباري\nصحيفة اتهام للمحاكمات الموجزة\nالمتهم: ${accusedName}\nالرقم: ${militaryId}\nجهة العمل: ${workEntity}\nالتهمة: ${charge}\nالحكم: ${verdict}\nالتاريخ: ${incidentDate}`;
     QRCode.toDataURL(qrData, { width: 140, margin: 1 })
       .then(url => setQrCodeUrl(url))
       .catch(err => console.error('QR generation error:', err));
@@ -227,7 +227,7 @@ export default function IndictmentSheetModal({
             </div>
             <div>
               <div style={{ fontSize: '16px', fontWeight: 900 }}>
-                صحيفة اتهام للحالات الموجزة
+                صحيفة اتهام للمحاكمات الموجزة
               </div>
               <div style={{ fontSize: '11.5px', color: '#93c5fd', fontWeight: 600 }}>
                 المتهم: {accusedName} | الرقم: {militaryId} | مديرية أمن أوباري
@@ -467,7 +467,7 @@ export default function IndictmentSheetModal({
                       }}
                     >
                       <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 900, color: '#b91c1c', letterSpacing: '0.5px', whiteSpace: 'nowrap', lineHeight: 1.25 }}>
-                        صحـيـفـة اتـهـام لـلـحـالات الـمـوجـزة
+                        صحـيـفـة اتـهـام لـلـمـحـاكـمـات الـمـوجـزة
                       </h2>
                     </div>
                   </td>
@@ -669,7 +669,7 @@ export default function IndictmentSheetModal({
           }}
         >
           <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>
-            معتمدة رسمياً وفق نموذج صحائف الاتهام للحالات الموجزة - وزارة الداخلية دولة ليبيا
+            معتمدة رسمياً وفق نموذج صحائف الاتهام للمحاكمات الموجزة - وزارة الداخلية دولة ليبيا
           </div>
 
           <div style={{ display: 'flex', gap: '10px' }}>

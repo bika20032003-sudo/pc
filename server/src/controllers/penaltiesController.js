@@ -24,6 +24,8 @@ async function syncPenaltiesJson(db) {
       NationalNumber: r.national_id || '',
       MilitaryNumber: r.job_number || null,
       JobNumber: r.job_number || null,
+      DepartmentName: r.department || '',
+      department: r.department || '',
       EmployeeCategory: r.employee_category || 'نظامي',
       PenaltyType: r.penalty_type,
       Reason: r.reason,
@@ -52,6 +54,8 @@ export async function getPenalties(req, res) {
       NationalNumber: r.national_id || '',
       MilitaryNumber: r.job_number || null,
       JobNumber: r.job_number || null,
+      DepartmentName: r.department || '',
+      department: r.department || '',
       EmployeeCategory: r.employee_category || 'نظامي',
       PenaltyType: r.penalty_type,
       Reason: r.reason,
@@ -103,16 +107,18 @@ export async function createPenalty(req, res) {
     const maxRow = await db.get('SELECT MAX(id) as maxId FROM penalties');
     const nextSeq = (maxRow?.maxId || 0) + 1;
     const newId = p.PenaltyID || Date.now();
+    const deptValue = String(p.DepartmentName || p.department || '').trim();
     await db.run(`
       INSERT INTO penalties (
-        penalty_id, full_name, national_id, job_number, employee_category,
+        penalty_id, full_name, national_id, job_number, department, employee_category,
         penalty_type, reason, penalty_date, deduction_days, decision_number, is_applied
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       newId,
       p.FullName.trim(),
       p.NationalNumber || '',
       p.JobNumber || p.MilitaryNumber || '',
+      deptValue,
       p.EmployeeCategory || 'نظامي',
       p.PenaltyType || 'لفت نظر (إنذار)',
       p.Reason.trim(),
@@ -123,12 +129,12 @@ export async function createPenalty(req, res) {
     ]);
 
     await syncPenaltiesJson(db);
-    await logActorChange(db, req, 'تقييد جزاء تأديبي', `${p.FullName.trim()} — ${p.PenaltyType || 'جزاء'}`);
+    await logActorChange(db, req, 'تقييد جزاء تأديبي', `${p.FullName.trim()} (${deptValue || 'غير محدد'}) — ${p.PenaltyType || 'جزاء'}`);
 
     return res.status(201).json({
       success: true,
       message: 'تم تقييد الجزاء التأديبي بنجاح في قاعدة البيانات',
-      penalty: { ...p, PenaltyID: newId }
+      penalty: { ...p, PenaltyID: newId, DepartmentName: deptValue, department: deptValue }
     });
   } catch (error) {
     console.error('Error creating penalty:', error);

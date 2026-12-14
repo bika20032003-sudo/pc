@@ -352,6 +352,12 @@ export async function initDatabase() {
       await dbInstance.exec("ALTER TABLE force_members ADD COLUMN email TEXT DEFAULT '';");
     }
 
+    // 10c. إضافة عمود جهة العمل لجدول الجزاءات إن لم يكن موجوداً
+    const penaltiesCols = await dbInstance.all('PRAGMA table_info(penalties)');
+    if (penaltiesCols && !penaltiesCols.some(c => c.name === 'department')) {
+      await dbInstance.exec("ALTER TABLE penalties ADD COLUMN department TEXT DEFAULT '';");
+    }
+
     // 11. جدول الأقسام والمراكز المعتمدة
     await dbInstance.exec(`
       CREATE TABLE IF NOT EXISTS departments (

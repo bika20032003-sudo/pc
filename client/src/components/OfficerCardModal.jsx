@@ -2026,7 +2026,7 @@ export default function OfficerCardModal({
                           gap: '5px',
                           boxShadow: '0 2px 6px rgba(185, 28, 28, 0.25)'
                         }}
-                        title="فتح وإصدار صحيفة اتهام للحالات الموجزة"
+                        title="فتح وإصدار صحيفة اتهام للمحاكمات الموجزة"
                       >
                         <FileText size={13} />
                         <span>صحيفة اتهام للمنتسب</span>
@@ -2200,7 +2200,7 @@ export default function OfficerCardModal({
                               fontWeight: 900,
                               cursor: 'pointer'
                             }}
-                            title="عرض وطباعة صحيفة اتهام للحالات الموجزة"
+                            title="عرض وطباعة صحيفة اتهام للمحاكمات الموجزة"
                           >
                             <FileText size={13} />
                             <span>صحيفة اتهام</span>
