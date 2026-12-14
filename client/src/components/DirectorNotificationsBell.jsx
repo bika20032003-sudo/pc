@@ -18,7 +18,7 @@ import {
   markLocalNotificationsRead
 } from '../utils/clientAudit';
 
-const POLL_INTERVAL_MS = 15000;
+const POLL_INTERVAL_MS = 30000;
 
 export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNavigateSection }) {
   const isDirector = isSecurityDirector(user);
@@ -62,7 +62,9 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
   useEffect(() => {
     if (!isDirector) return undefined;
     fetchNotifications(true);
-    const timer = setInterval(() => fetchNotifications(true), POLL_INTERVAL_MS);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) fetchNotifications(true);
+    }, POLL_INTERVAL_MS);
     const onExternalRefresh = () => fetchNotifications(true);
     window.addEventListener('moi-monitoring-refresh', onExternalRefresh);
     return () => {

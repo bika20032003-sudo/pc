@@ -27,7 +27,6 @@ import {
   Scale
 } from 'lucide-react';
 import './FinanceDashboard.css';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch } from '../utils/apiClient';
 import initialVehiclesData from '../data/vehicles_data.json';
 import initialPenaltiesData from '../data/penalties_data.json';
@@ -199,7 +198,12 @@ export default function DashboardSection({
             <div className="moi-banner-logo-box">
               <img
                 src="./moi-logo.png"
-                onError={(e) => { e.currentTarget.src = MOI_LOGO_BASE64; }}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.fb) return;
+                  img.dataset.fb = '1';
+                  import('../utils/logoBase64').then((m) => { if (m?.MOI_LOGO_BASE64) img.src = m.MOI_LOGO_BASE64; }).catch(() => {});
+                }}
                 alt="شعار وزارة الداخلية"
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />

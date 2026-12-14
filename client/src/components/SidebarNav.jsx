@@ -17,7 +17,6 @@ import {
   UserCheck
 } from 'lucide-react';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
 // Official Directorate Operational Divisions
 export const SECTION_DIVISIONS = [
@@ -121,7 +120,10 @@ export default function SidebarNav({
               <img
                 src="./moi-logo.png"
                 onError={(e) => {
-                  e.currentTarget.src = MOI_LOGO_BASE64;
+                  const img = e.currentTarget;
+                  if (img.dataset.fb) return;
+                  img.dataset.fb = '1';
+                  import('../utils/logoBase64').then((m) => { if (m?.MOI_LOGO_BASE64) img.src = m.MOI_LOGO_BASE64; }).catch(() => {});
                 }}
                 alt="وزارة الداخلية"
               />

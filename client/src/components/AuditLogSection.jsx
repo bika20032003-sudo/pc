@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { History, Search, Filter, Shield, User, Clock, CheckCircle2, ChevronRight, ChevronLeft, Download } from 'lucide-react';
 import initialAudit from '../data/audit_data.json';
-import * as XLSX from 'xlsx';
 
 export default function AuditLogSection({ user = {} }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -33,7 +32,8 @@ export default function AuditLogSection({ user = {} }) {
   }, [filteredLogs, currentPage]);
 
   // Export to Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const exportRows = filteredLogs.map((log, idx) => ({
       'ر.م': idx + 1,
       'التاريخ والوقت': log.timestamp || log.created_at || log.Date || '---',

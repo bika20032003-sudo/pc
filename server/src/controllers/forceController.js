@@ -159,20 +159,38 @@ export async function getForceList(req, res) {
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
+    const { lite, excludePhoto, version } = req.query;
+    const isLite = lite === '1' || lite === 'true' || excludePhoto === '1';
+    const pag = parsePagination(req.query);
+
+    const versionRow = await db.get(
+      "SELECT COUNT(*) as total, COALESCE(MAX(id), 0) as maxId, COALESCE(MAX(updated_at), '') as maxUpd FROM force_members"
+    );
+    const currentVersion = `${versionRow?.total || 0}:${versionRow?.maxId || 0}:${versionRow?.maxUpd || ''}`;
+
+    if (isLite && !search && !type && !pag.enabled && version && String(version) === currentVersion) {
+      return res.status(200).json({
+        success: true,
+        unchanged: true,
+        version: currentVersion,
+        total: versionRow?.total || 0
+      });
+    }
+
     // Total counts
-    const countRow = await db.get(`SELECT COUNT(*) as total FROM force_members ${whereSql}`, params);
+    const countRow = whereClauses.length > 0
+      ? await db.get(`SELECT COUNT(*) as total FROM force_members ${whereSql}`, params)
+      : { total: versionRow?.total || 0 };
     const total = countRow ? countRow.total : 0;
 
-    const policeCountRow = await db.get("SELECT COUNT(*) as c FROM force_members WHERE type = 'شرطي'");
-    const civilCountRow = await db.get("SELECT COUNT(*) as c FROM force_members WHERE type = 'مدني'");
-    const policeCount = policeCountRow ? policeCountRow.c : 0;
-    const civilCount = civilCountRow ? civilCountRow.c : 0;
+    const typeCountsRow = await db.get(
+      "SELECT SUM(CASE WHEN type = 'شرطي' THEN 1 ELSE 0 END) as policeCount, SUM(CASE WHEN type = 'مدني' THEN 1 ELSE 0 END) as civilCount FROM force_members"
+    );
+    const policeCount = typeCountsRow?.policeCount || 0;
+    const civilCount = typeCountsRow?.civilCount || 0;
 
     let data = [];
-    const { lite, excludePhoto } = req.query;
-    const isLite = lite === '1' || lite === 'true' || excludePhoto === '1';
     const selectCols = isLite ? FORCE_LITE_COLUMNS : '*';
-    const pag = parsePagination(req.query);
     const totalPages = pag.enabled ? (Math.ceil(total / pag.limit) || 1) : 1;
 
     if (pag.enabled) {
@@ -186,6 +204,7 @@ export async function getForceList(req, res) {
 
     return res.status(200).json({
       success: true,
+      version: currentVersion,
       total,
       policeCount,
       civilCount,

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Printer,
   FileSpreadsheet,
@@ -22,7 +21,6 @@ import {
   Check
 } from 'lucide-react';
 import { printDocumentInIframe } from '../utils/printHelper';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import initialWeaponsData from '../data/weapons_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
@@ -499,6 +497,7 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
     const reader = new FileReader();
     reader.onload = async (evt) => {
       try {
+        const XLSX = await import('xlsx');
         const bstr = evt.target.result;
         const wb = XLSX.read(bstr, { type: 'binary' });
         const wsName = wb.SheetNames[0];
@@ -637,7 +636,7 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
                 <div style="font-size: 10px; font-weight: 700; color: #475569;">قسم الأسلحة والذخائر والعهد المستديمة</div>
               </td>
               <td style="text-align: center; vertical-align: middle; width: 36%;">
-                <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 58px; height: 58px; object-fit: contain; margin: 0 auto 2px; display: block;" />
+                <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width: 58px; height: 58px; object-fit: contain; margin: 0 auto 2px; display: block;" />
                 <div style="display: inline-block; background: linear-gradient(135deg, #0a192f 0%, #1e3a8a 100%); color: #ffffff; padding: 3px 16px; border-radius: 6px; font-size: 13.5px; font-weight: 900; letter-spacing: 0.5px; border: 1px solid #d4af37;">
                   كشف حصر الأسلحة والذخائر والعهد المعتمد
                 </div>
@@ -782,7 +781,7 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
               <div style="font-size: 11px; font-weight: 700; color: #475569;">قسم الأسلحة والذخائر والعهد</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 30%;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 72px; height: 72px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width: 72px; height: 72px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: rtl; vertical-align: middle; width: 35%;">
               <div style="font-size: 12px; font-weight: 800; color: #0a192f;">الرقم الإشاري: م أ أ / س ذ / ${w.id || 1}</div>

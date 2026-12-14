@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import QRCode from 'qrcode';
 import {
   Fuel,
   Plus,
@@ -23,11 +22,9 @@ import {
 import initialFuelData from '../data/fuel_data.json';
 import vehiclesData from '../data/vehicles_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
-import * as XLSX from 'xlsx';
 
 const EMPTY_FUEL_STATE = {
   main_balance: 0,
@@ -99,7 +96,8 @@ export default function FuelSection({ user, forceMembers = [] }) {
       `الكمية: ${voucherModalTx.liters} لتر (${voucherModalTx.fuel_type || 'بنزين'})`,
       `المحطة: ${voucherModalTx.station}`
     ].join('\n');
-    QRCode.toDataURL(qrPayload, { width: 120, margin: 1 })
+    import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(qrPayload, { width: 120, margin: 1 }))
       .then(setVoucherQrUrl)
       .catch(() => setVoucherQrUrl(''));
   }, [voucherModalTx]);
@@ -519,12 +517,14 @@ export default function FuelSection({ user, forceMembers = [] }) {
     });
   }, [fuelData.transactions, searchTerm, filterStation, filterDateRange]);
 
-  // Export to Excel
-  const handleExportExcel = () => {
+  // Export to Excel (lazy loads xlsx library only when exporting)
+  const handleExportExcel = async () => {
     if (!filteredTransactions || filteredTransactions.length === 0) {
       alert('لا توجد بيانات لتصديرها.');
       return;
     }
+
+    const XLSX = await import('xlsx');
 
     const rows = filteredTransactions.map((tx, idx) => ({
       'م': idx + 1,
@@ -563,6 +563,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
     ].join('\n');
     let qrDataUrl = '';
     try {
+      const { default: QRCode } = await import('qrcode');
       qrDataUrl = await QRCode.toDataURL(qrPayload, { width: 100, margin: 1 });
     } catch (_) {}
 
@@ -589,7 +590,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
               <div style="font-size: 11px; font-weight: 700; color: #64748b;">قسم الآليات والمحروقات</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 70px;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار الوزارة" style="width: 60px; height: 60px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار الوزارة" style="width: 60px; height: 60px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: ltr; vertical-align: middle;">
               <div style="font-size: 11px; font-weight: 800; color: #1e3a8a;">Ministry of Interior</div>
@@ -696,7 +697,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
               <div style="font-size: 11px; font-weight: 700; color: #64748b;">لجنة إدارة ومتابعة المحروقات</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 70px;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار الوزارة" style="width: 60px; height: 60px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار الوزارة" style="width: 60px; height: 60px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: ltr; vertical-align: middle;">
               <div style="font-size: 11px; font-weight: 800; color: #1e3a8a;">Ministry of Interior</div>
@@ -1473,7 +1474,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #1e3a8a', paddingBottom: '12px', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <img src={MOI_LOGO_BASE64} alt="شعار الوزارة" style={{ width: '48px', height: '48px', objectFit: 'contain' }} />
+                <img src="./moi-logo.png" alt="شعار الوزارة" style={{ width: '48px', height: '48px', objectFit: 'contain' }} />
                 <div>
                   <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 900, color: '#1e3a8a' }}>
                     واصل صرف محروقات رسمي ({voucherModalTx.voucher_no || `FUEL-${voucherModalTx.id}`})

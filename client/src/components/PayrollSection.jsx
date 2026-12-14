@@ -1,8 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { CreditCard, Search, Download, Printer, Filter, DollarSign, Building, CheckCircle2, ChevronRight, ChevronLeft, Eye, FileText, X } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { printDocumentInIframe } from '../utils/printHelper';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64.js';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate.js';
 
 export default function PayrollSection({ forceMembers = [], user = {} }) {
@@ -82,7 +80,8 @@ export default function PayrollSection({ forceMembers = [], user = {} }) {
   }, [filteredData, currentPage]);
 
   // Export to Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const exportRows = filteredData.map((row, idx) => ({
       'ر.م': idx + 1,
       'الاسم الرباعي': row.name,
@@ -128,7 +127,7 @@ export default function PayrollSection({ forceMembers = [], user = {} }) {
               <div style="font-size: 12px; color: #475569; font-weight: 700;">الشؤون المالية والميزانية | قسم المرتبات</div>
             </td>
             <td style="text-align: center; width: 24%; vertical-align: middle;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 68px; height: 68px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width: 68px; height: 68px; object-fit: contain; margin: 0 auto; display: block;" />
               <div style="font-size: 9.5px; font-weight: 800; color: #d4af37; margin-top: 2px;">مديرية أمن أوباري</div>
             </td>
             <td style="text-align: left; width: 38%; vertical-align: middle; font-size: 12px;">
@@ -238,7 +237,7 @@ export default function PayrollSection({ forceMembers = [], user = {} }) {
               <div style="font-size: 12px; color: #475569;">قسم الشؤون المالية | قسيمة راتب معتمدة</div>
             </td>
             <td style="text-align: center; width: 20%; vertical-align: middle;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 65px; height: 65px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width: 65px; height: 65px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; width: 40%; vertical-align: middle; font-size: 12px;">
               <div><strong>رقم القسيمة:</strong> SLIP-${member.job_number}</div>
@@ -628,7 +627,7 @@ export default function PayrollSection({ forceMembers = [], user = {} }) {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <img src={MOI_LOGO_BASE64} alt="شعار وزارة الداخلية" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
+                <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style={{ width: '42px', height: '42px', objectFit: 'contain' }} />
                 <div>
                   <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 900, color: '#1e3a8a' }}>معاينة قسيمة الراتب الرسمية</h3>
                   <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>مديرية أمن أوباري | الشؤون المالية</p>

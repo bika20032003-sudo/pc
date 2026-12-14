@@ -415,6 +415,10 @@ export default function App() {
   // Global Notification Banner State
   const [notificationMsg, setNotificationMsg] = useState('');
   const lastForceSyncRef = useRef(0);
+  const lastForceVersionRef = useRef((() => {
+    try { return localStorage.getItem('ubari_force_version') || ''; } catch (_) { return ''; }
+  })());
+  const forceCountRef = useRef(0);
 
   // General Force: Start lightweight from cache or sync from live SQLite API; static bundle loads lazily offline
   const [forceMembers, setForceMembers] = useState(() => {
@@ -449,14 +453,15 @@ export default function App() {
     const activeToken = getAuthToken();
     if (!activeToken) return false;
     const nowMs = Date.now();
-    if (silent && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 2500) {
+    if (silent && forceCountRef.current > 0 && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 30000) {
       return true;
     }
     lastForceSyncRef.current = nowMs;
 
     try {
-      // Support lightweight SQLite endpoint (?lite=1 omits bulky base64 photos) and fallback PHP endpoints
-      const endpoints = ['api/force?lite=1', '/api/force?lite=1', 'api/get-force.php', '/api/get-force.php'];
+      // Support lightweight SQLite endpoint (?lite=1 + version fingerprint for 90-byte 0-lag no-op polls)
+      const curVer = (silent && forceCountRef.current > 0 && lastForceVersionRef.current) ? `&version=${encodeURIComponent(lastForceVersionRef.current)}` : '';
+      const endpoints = [`api/force?lite=1${curVer}`, `/api/force?lite=1${curVer}`, 'api/get-force.php', '/api/get-force.php'];
       let res = null;
       for (const ep of endpoints) {
         try {
@@ -470,8 +475,32 @@ export default function App() {
       }
       if (!res) return false;
       const json = await res.json();
+      if (json?.unchanged && forceCountRef.current > 0) {
+        if (json.version) {
+          lastForceVersionRef.current = json.version;
+          try { localStorage.setItem('ubari_force_version', json.version); } catch (_) {}
+        }
+        return true;
+      }
       const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : null);
       if (list && list.length > 0) {
+        if (json?.version) {
+          lastForceVersionRef.current = json.version;
+          try { localStorage.setItem('ubari_force_version', json.version); } catch (_) {}
+        }
+        forceCountRef.current = list.length;
+
+        const localPhotoMap = new Map();
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('ubari_officer_photo_')) {
+              const val = localStorage.getItem(k);
+              if (val) localPhotoMap.set(k.slice('ubari_officer_photo_'.length), val);
+            }
+          }
+        } catch (_) {}
+
         setForceMembers((prevMembers) => {
           const prevPhotos = new Map();
           for (const pm of prevMembers) {
@@ -490,10 +519,8 @@ export default function App() {
             const sFin = serverMember.financial_number ? String(serverMember.financial_number).replace(/\D/g, '') : '';
             const regUpdate = registry[String(serverMember.id)] || (sNat && registry[sNat]) || (sFin && registry[sFin]);
 
-            const localPhoto = (() => {
-              try { return localStorage.getItem(`ubari_officer_photo_${serverMember.id}`) || ''; } catch (_) { return ''; }
-            })();
-            const resolvedPhoto = serverMember.photo || prevPhotos.get(String(serverMember.id)) || (serverMember.has_photo ? localPhoto : '') || '';
+            const sid = String(serverMember.id);
+            const resolvedPhoto = serverMember.photo || prevPhotos.get(sid) || (serverMember.has_photo ? (localPhotoMap.get(sid) || '') : '') || '';
 
             let mergedItem = {
               ...serverMember,
@@ -935,7 +962,12 @@ export default function App() {
   });
 
 
-  // Fetch sync users from API (only when authenticated & authorized; re-sync on focus/user_management)
+  useEffect(() => {
+    forceCountRef.current = Array.isArray(forceMembers) ? forceMembers.length : 0;
+  }, [forceMembers]);
+
+  // Fetch sync users from API (only when authenticated & authorized; throttled on focus)
+  const lastUsersSyncRef = useRef(0);
   useEffect(() => {
     if (!user || !token) return;
     const isAdminOrDirector =
@@ -950,7 +982,10 @@ export default function App() {
     if (!isAdminOrDirector) return;
 
     let cancelled = false;
-    const syncUsers = () => {
+    const syncUsers = (forceNow = false) => {
+      const now = Date.now();
+      if (!forceNow && lastUsersSyncRef.current && (now - lastUsersSyncRef.current) < 30000) return;
+      lastUsersSyncRef.current = now;
       apiFetch('/api/users')
         .then(res => (res.ok ? res.json() : null))
         .then(json => {
@@ -977,18 +1012,18 @@ export default function App() {
         .catch(() => { });
     };
 
-    syncUsers();
+    syncUsers(true);
     const handleFocus = () => {
-      if (document.visibilityState === 'visible') syncUsers();
+      if (document.visibilityState === 'visible') syncUsers(false);
     };
-    window.addEventListener('focus', syncUsers);
+    window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleFocus);
     return () => {
       cancelled = true;
-      window.removeEventListener('focus', syncUsers);
+      window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleFocus);
     };
-  }, [user, token, activeSection]);
+  }, [user, token]);
 
   // Fetch sync force from API only when authenticated, loading static bundle lazily ONLY if offline & uncached
   useEffect(() => {
@@ -1005,7 +1040,7 @@ export default function App() {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchForceFromServer(true);
       }
-    }, 20000);
+    }, 60000);
     const handleTabResumeSync = () => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchForceFromServer(true);
@@ -3943,24 +3978,26 @@ export default function App() {
           </Suspense>
         )}
 
-        {/* Global Command Palette / Quick Search (Ctrl + K) */}
-        <Suspense fallback={null}>
-          <CommandPaletteModal
-            isOpen={isCommandPaletteOpen}
-            onClose={() => setIsCommandPaletteOpen(false)}
-            sections={userAllowedSections}
-            forceMembers={forceMembers}
-            onSelectSection={(secId) => {
-              setActiveSection(secId);
-              setIsCommandPaletteOpen(false);
-            }}
-            onViewOfficer={(member) => {
-              setPreviewMember(member);
-              setShowPreviewModal(true);
-              setIsCommandPaletteOpen(false);
-            }}
-          />
-        </Suspense>
+        {/* Global Command Palette / Quick Search (Ctrl + K) - lazy loaded only when opened */}
+        {isCommandPaletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPaletteModal
+              isOpen={isCommandPaletteOpen}
+              onClose={() => setIsCommandPaletteOpen(false)}
+              sections={userAllowedSections}
+              forceMembers={forceMembers}
+              onSelectSection={(secId) => {
+                setActiveSection(secId);
+                setIsCommandPaletteOpen(false);
+              }}
+              onViewOfficer={(member) => {
+                setPreviewMember(member);
+                setShowPreviewModal(true);
+                setIsCommandPaletteOpen(false);
+              }}
+            />
+          </Suspense>
+        )}
 
         {/* Global Sovereign Toast Notification */}
         <GlobalToast

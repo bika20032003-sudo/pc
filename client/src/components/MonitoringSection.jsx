@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Activity,
   ShieldAlert,
@@ -25,7 +24,6 @@ import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { isSecurityDirector } from '../utils/directorAccess';
 import { printDocumentInIframe } from '../utils/printHelper';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import {
   ROLE_LABELS_AR,
   buildLocalMonitoringSnapshot,
@@ -33,7 +31,7 @@ import {
   markLocalNotificationsRead
 } from '../utils/clientAudit';
 
-const REFRESH_INTERVAL_MS = 15000;
+const REFRESH_INTERVAL_MS = 30000;
 
 function formatUptimeArabic(totalSeconds) {
   const sec = Math.max(0, Number(totalSeconds) || 0);
@@ -96,7 +94,9 @@ export default function MonitoringSection({ user, onNavigateSection }) {
 
   useEffect(() => {
     if (!isDirector || !autoRefresh) return undefined;
-    const timer = setInterval(() => loadOverview(true), REFRESH_INTERVAL_MS);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) loadOverview(true);
+    }, REFRESH_INTERVAL_MS);
     const onRefresh = () => loadOverview(true);
     window.addEventListener('moi-monitoring-refresh', onRefresh);
     return () => {
@@ -182,7 +182,8 @@ export default function MonitoringSection({ user, onNavigateSection }) {
     loadOverview(true);
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const rows = filteredLogs.map((l) => ({
       'رقم الحركة': l.id,
       'التوقيت': formatArabicDateTime(l.created_at),
@@ -222,7 +223,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
             <div style="font-size:18px;font-weight:900;color:#0a192f;">تقرير مراقبة المنظومة المركزي (مدير الأمن)</div>
             <div style="font-size:12px;color:#64748b;">تاريخ الاستخراج: ${new Date().toLocaleString('ar-LY')}</div>
           </div>
-          <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width:68px;height:68px;object-fit:contain;" />
+          <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width:68px;height:68px;object-fit:contain;" />
         </div>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11px;text-align:right;">
           <thead style="background:#0a192f;color:#ffffff;">

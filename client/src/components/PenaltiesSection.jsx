@@ -19,11 +19,9 @@ import {
   UserCheck,
   FileSpreadsheet
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import initialPenalties from '../data/penalties_data.json';
 import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
@@ -473,11 +471,13 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   }, [penalties]);
 
   // Export to Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (displayedPenalties.length === 0) {
       alert('لا توجد بيانات لتصديرها');
       return;
     }
+
+    const XLSX = await import('xlsx');
 
     const rows = displayedPenalties.map((p, idx) => ({
       'ت': idx + 1,
@@ -518,7 +518,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
               <div style="font-size: 11px; font-weight: 700; color: #64748b;">قسم التفتيش والمتابعة والانضباط</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 80px;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار الوزارة" style="width: 65px; height: 65px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار الوزارة" style="width: 65px; height: 65px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: ltr; vertical-align: middle;">
               <div style="font-size: 11px; font-weight: 800; color: #1e3a8a;">State of Libya • Ministry of Interior</div>
@@ -629,7 +629,7 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
               <div style="font-size: 11px; font-weight: 700; color: #64748b;">قسم التفتيش والمتابعة والانضباط</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 70px;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار الوزارة" style="width: 55px; height: 55px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار الوزارة" style="width: 55px; height: 55px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: ltr; vertical-align: middle;">
               <div style="font-size: 11px; font-weight: 800; color: #1e3a8a;">Ubari Security Directorate</div>

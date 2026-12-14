@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import QRCode from 'qrcode';
-import * as XLSX from 'xlsx';
 import { printDocumentInIframe } from '../utils/printHelper';
-import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import {
   Car,
@@ -113,14 +110,17 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
     }
   };
 
-  // Generate QR Code when a vehicle is selected for viewing
+  // Generate QR Code lazily when a vehicle is selected for viewing
   useEffect(() => {
+    let active = true;
     if (selectedVehicleForView) {
       const qrData = `وزارة الداخلية - دولة ليبيا\nمديرية أمن أوباري | القوة الآلية\nرقم اللوحة: ${selectedVehicleForView.plate_number}\nنوع المركبة: ${selectedVehicleForView.vehicle_type}\nرقم الهيكل: ${selectedVehicleForView.chassis_number}\nالمستلم/الجهة: ${selectedVehicleForView.custodian_name || selectedVehicleForView.department}`;
-      QRCode.toDataURL(qrData, { width: 140, margin: 1 }, (err, url) => {
-        if (!err) setQrCodeUrl(url);
-      });
+      import('qrcode')
+        .then(({ default: QRCode }) => QRCode.toDataURL(qrData, { width: 140, margin: 1 }))
+        .then((url) => { if (active && url) setQrCodeUrl(url); })
+        .catch(() => {});
     }
+    return () => { active = false; };
   }, [selectedVehicleForView]);
 
   // Extract unique departments for filter
@@ -208,7 +208,7 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
               <div style="font-size: 11px; font-weight: 700; color: #64748b;">قسم الخدمات والمركبات والآليات</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 70px;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 55px; height: 55px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width: 55px; height: 55px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: ltr; vertical-align: middle;">
               <div style="font-size: 11px; font-weight: 800; color: #1e3a8a;">Ministry of Interior</div>
@@ -295,7 +295,7 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
               <div style="font-size: 11px; font-weight: 700; color: #64748b;">قسم الخدمات والمركبات والآليات</div>
             </td>
             <td style="text-align: center; vertical-align: middle; width: 70px;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 55px; height: 55px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style="width: 55px; height: 55px; object-fit: contain; margin: 0 auto; display: block;" />
             </td>
             <td style="text-align: left; direction: ltr; vertical-align: middle;">
               <div style="font-size: 11px; font-weight: 800; color: #1e3a8a;">Ministry of Interior</div>
@@ -462,8 +462,9 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
     }
   };
 
-  // Export to Excel
-  const handleExportExcel = () => {
+  // Export to Excel (lazy loads xlsx library only on export)
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const exportData = filteredVehicles.map((v, i) => ({
       'ت': i + 1,
       'ر.م': v.record_no || i + 1,
@@ -1866,7 +1867,7 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
                       <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>قسم الخدمات والمركبات والآليات</div>
                     </td>
                     <td style={{ textAlign: 'center', verticalAlign: 'middle', width: '24%' }}>
-                      <img src={MOI_LOGO_BASE64} alt="شعار وزارة الداخلية" style={{ width: '65px', height: '65px', objectFit: 'contain', margin: '0 auto', display: 'block' }} />
+                      <img src="./moi-logo.png" alt="شعار وزارة الداخلية" style={{ width: '65px', height: '65px', objectFit: 'contain', margin: '0 auto', display: 'block' }} />
                     </td>
                     <td style={{ textAlign: 'left', direction: 'ltr', verticalAlign: 'middle', width: '38%' }}>
                       <div style={{ fontSize: '11px', fontWeight: 800, color: '#1e3a8a' }}>State of Libya • Ministry of Interior</div>

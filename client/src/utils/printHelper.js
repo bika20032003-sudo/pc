@@ -3,13 +3,29 @@
 // Completely decouples print rendering from main app DOM (#root, tables, sidebars)
 // Prevents browser multi-page spill, ghost margins, or blank page bugs.
 
-import { MOI_LOGO_BASE64 } from './logoBase64.js';
+let cachedLogoBase64 = '';
+async function getLogoBase64Lazy() {
+  if (cachedLogoBase64) return cachedLogoBase64;
+  try {
+    const mod = await import('./logoBase64.js');
+    cachedLogoBase64 = mod?.MOI_LOGO_BASE64 || '';
+  } catch (_) {}
+  return cachedLogoBase64;
+}
 
-export const printDocumentInIframe = (contentHtml, documentTitle = 'وثيقة رسمية') => {
+export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثيقة رسمية') => {
   try {
     const existing = document.getElementById('moi-print-isolated-iframe');
     if (existing) {
       existing.remove();
+    }
+
+    let sanitizedHtml = contentHtml;
+    if (sanitizedHtml.includes('moi-logo.png')) {
+      const logoB64 = await getLogoBase64Lazy();
+      if (logoB64) {
+        sanitizedHtml = sanitizedHtml.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi, `src="${logoB64}"`);
+      }
     }
 
     const iframe = document.createElement('iframe');
@@ -33,13 +49,6 @@ export const printDocumentInIframe = (contentHtml, documentTitle = 'وثيقة �
       baseHref = urlWithoutQuery.endsWith('/')
         ? urlWithoutQuery
         : urlWithoutQuery.substring(0, urlWithoutQuery.lastIndexOf('/') + 1);
-    }
-
-    // Replace any relative or broken logo references with direct Base64 Data URI
-    // This guarantees 100% reliable logo display across localhost, GitHub Pages (/pc/), and offline printing
-    let sanitizedHtml = contentHtml;
-    if (sanitizedHtml.includes('moi-logo.png')) {
-      sanitizedHtml = sanitizedHtml.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi, `src="${MOI_LOGO_BASE64}"`);
     }
 
     // Collect all stylesheets and style tags from current document to preserve design fidelity
