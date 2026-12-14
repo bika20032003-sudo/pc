@@ -235,6 +235,7 @@ export default function ReferredMailSection({ user = {} }) {
   // Live Interactive Status Update directly from table dropdown (تحت الإجراء / قيد المتابعة / تم التنفيذ)
   const handleStatusChange = async (item, nextStatus) => {
     const targetId = item.id || item.ReferralID;
+    const prevList = referredList;
     setReferredList((prev) =>
       prev.map((r) =>
         String(r.id || r.ReferralID) === String(targetId)
@@ -243,17 +244,19 @@ export default function ReferredMailSection({ user = {} }) {
       )
     );
 
-    try {
-      const res = await apiFetch(`/api/mail/${targetId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ status: nextStatus })
-      });
-      if (res.ok) {
-        showNotice('success', `✅ تم تحديث حالة المعاملة (${item.MailNumber || 'بدون رقم'}) إلى "${nextStatus}"`);
-      }
-    } catch (err) {
-      console.warn('Status update offline note:', err.message);
+    const mut = await executeApiMutation(`/api/mail/${targetId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: nextStatus })
+    });
+    if (!mut.offline && !mut.ok) {
+      setReferredList(prevList);
+      showNotice('error', mut.message || 'تعذر تحديث حالة المعاملة في قاعدة البيانات');
+      return;
     }
+    showNotice('success', mut.offline
+      ? `✅ تم تحديث حالة المعاملة (${item.MailNumber || 'بدون رقم'}) محلياً إلى "${nextStatus}"`
+      : `✅ تم تحديث حالة المعاملة (${item.MailNumber || 'بدون رقم'}) إلى "${nextStatus}" في قاعدة البيانات`
+    );
   };
 
   // Delete Referral from SQLite & State

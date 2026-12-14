@@ -390,17 +390,17 @@ export default function MailSection({ user, forceMembers = [] }) {
     };
 
     // حفظ حقيقي في خادم وقاعدة بيانات المنظومة المركزية
-    try {
-      const res = await apiFetch('/api/mail', {
-        method: 'POST',
-        body: JSON.stringify(newRecord)
-      });
-      const data = await res.json();
-      if (data.success && data.mail) {
-        newRecord = { ...newRecord, ...data.mail };
-      }
-    } catch (err) {
-      console.warn('تم الحفظ بالذاكرة المحلية (الخادم غير متصل):', err.message);
+    const mut = await executeApiMutation('/api/mail', {
+      method: 'POST',
+      body: JSON.stringify(newRecord)
+    });
+    if (!mut.offline && !mut.ok) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ البريد الصادر في قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return null;
+    }
+    if (!mut.offline && mut.json?.success && mut.json.mail) {
+      newRecord = { ...newRecord, ...mut.json.mail };
     }
 
     const updatedList = [newRecord, ...outgoingList.filter(o => o.id !== newRecord.id)];
@@ -453,17 +453,17 @@ export default function MailSection({ user, forceMembers = [] }) {
     };
 
     // حفظ حقيقي في خادم وقاعدة بيانات SQLite
-    try {
-      const res = await apiFetch('/api/mail', {
-        method: 'POST',
-        body: JSON.stringify(newRecord)
-      });
-      const data = await res.json();
-      if (data.success && data.mail) {
-        newRecord = { ...newRecord, ...data.mail };
-      }
-    } catch (err) {
-      console.warn('تم حفظ الوارد محلياً:', err.message);
+    const mut = await executeApiMutation('/api/mail', {
+      method: 'POST',
+      body: JSON.stringify(newRecord)
+    });
+    if (!mut.offline && !mut.ok) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر توثيق البريد الوارد في قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
+    }
+    if (!mut.offline && mut.json?.success && mut.json.mail) {
+      newRecord = { ...newRecord, ...mut.json.mail };
     }
 
     const updatedList = [newRecord, ...incomingList.filter(i => i.id !== newRecord.id)];
@@ -538,6 +538,18 @@ export default function MailSection({ user, forceMembers = [] }) {
   // Save Letter Edits to Outgoing List & SQLite Database
   const handleSaveLetterEdits = async () => {
     if (!previewLetter) return;
+    if (previewLetter.id) {
+      const mut = await executeApiMutation(`/api/mail/${previewLetter.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(previewLetter)
+      });
+      if (!mut.offline && !mut.ok) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر تحديث بيانات الرسالة في قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+        return;
+      }
+    }
+
     const existingIndex = outgoingList.findIndex(o => o.id === previewLetter.id);
     let updatedList;
     if (existingIndex >= 0) {
@@ -548,18 +560,6 @@ export default function MailSection({ user, forceMembers = [] }) {
     }
     setOutgoingList(updatedList);
     localStorage.setItem('ubari_outgoing_mail', JSON.stringify(updatedList));
-
-    // تحديث حقيقي في قاعدة بيانات SQLite
-    try {
-      if (previewLetter.id) {
-        await apiFetch(`/api/mail/${previewLetter.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(previewLetter)
-        });
-      }
-    } catch (err) {
-      console.warn('تم تحديث الرسالة محلياً:', err.message);
-    }
 
     setNotificationMsg(`تم حفظ وتحديث بيانات الرسالة الرسمية برقم (${previewLetter.reference || previewLetter.code_no}) بنجاح في قاعدة البيانات`);
     setTimeout(() => setNotificationMsg(''), 4500);
@@ -2582,6 +2582,7 @@ export default function MailSection({ user, forceMembers = [] }) {
                           onChange={async (e) => {
                             const nextStatus = e.target.value;
                             const targetId = item.id || item.ReferralID;
+                            const prevList = referredList;
                             const updated = referredList.map(r =>
                               String(r.id || r.ReferralID) === String(targetId)
                                 ? { ...r, Status: nextStatus, status: nextStatus }
@@ -2589,14 +2590,19 @@ export default function MailSection({ user, forceMembers = [] }) {
                             );
                             setReferredList(updated);
                             localStorage.setItem('ubari_referred_mail', JSON.stringify(updated));
-                            try {
-                              await apiFetch(`/api/mail/${targetId}`, {
-                                method: 'PUT',
-                                body: JSON.stringify({ status: nextStatus })
-                              });
-                              setNotificationMsg(`تم تحديث حالة الإحالة إلى "${nextStatus}"`);
-                              setTimeout(() => setNotificationMsg(''), 3500);
-                            } catch (_) {}
+                            const mut = await executeApiMutation(`/api/mail/${targetId}`, {
+                              method: 'PUT',
+                              body: JSON.stringify({ status: nextStatus })
+                            });
+                            if (!mut.offline && !mut.ok) {
+                              setReferredList(prevList);
+                              localStorage.setItem('ubari_referred_mail', JSON.stringify(prevList));
+                              setNotificationMsg(`⚠️ ${mut.message || 'تعذر تحديث حالة الإحالة في قاعدة البيانات'}`);
+                              setTimeout(() => setNotificationMsg(''), 4500);
+                              return;
+                            }
+                            setNotificationMsg(`تم تحديث حالة الإحالة إلى "${nextStatus}"`);
+                            setTimeout(() => setNotificationMsg(''), 3500);
                           }}
                           style={{
                             padding: '4px 8px',

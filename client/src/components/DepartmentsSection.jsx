@@ -126,39 +126,40 @@ export default function DepartmentsSection({ forceMembers = [] }) {
 
     if (editingDept) {
       const targetId = editingDept.DepartmentID;
+      const mut = await executeApiMutation(`/api/departments/${targetId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ DepartmentName: cleanName, HeadName: cleanHead })
+      });
+      if (!mut.offline && !mut.ok) {
+        alert(mut.message || 'تعذر تحديث بيانات القسم في قاعدة البيانات');
+        return;
+      }
+      const updatedRecord = (!mut.offline && mut.json?.data) ? mut.json.data : { ...editingDept, DepartmentName: cleanName, HeadName: cleanHead };
       setDepartments((prev) =>
         prev.map((d) =>
           d.DepartmentID === targetId
-            ? { ...d, DepartmentName: cleanName, HeadName: cleanHead }
+            ? { ...d, ...updatedRecord }
             : d
         )
       );
-      try {
-        await apiFetch(`/api/departments/${targetId}`, {
-          method: 'PUT',
-          body: JSON.stringify({ DepartmentName: cleanName, HeadName: cleanHead })
-        });
-      } catch (_) {}
     } else {
       const tempId =
         departments.reduce((max, d) => Math.max(max, Number(d.DepartmentID) || 0), 0) + 1;
-      let createdRecord = {
-        DepartmentID: tempId,
-        DepartmentName: cleanName,
-        HeadName: cleanHead
-      };
-      try {
-        const res = await apiFetch('/api/departments', {
-          method: 'POST',
-          body: JSON.stringify({ DepartmentName: cleanName, HeadName: cleanHead })
-        });
-        if (res.ok) {
-          const json = await res.json();
-          if (json?.success && json.data) {
-            createdRecord = json.data;
-          }
-        }
-      } catch (_) {}
+      const mut = await executeApiMutation('/api/departments', {
+        method: 'POST',
+        body: JSON.stringify({ DepartmentName: cleanName, HeadName: cleanHead })
+      });
+      if (!mut.offline && !mut.ok) {
+        alert(mut.message || 'تعذر إضافة القسم في قاعدة البيانات');
+        return;
+      }
+      const createdRecord = (!mut.offline && mut.json?.data)
+        ? mut.json.data
+        : {
+            DepartmentID: tempId,
+            DepartmentName: cleanName,
+            HeadName: cleanHead
+          };
       setDepartments((prev) => [...prev, createdRecord]);
     }
     setIsModalOpen(false);

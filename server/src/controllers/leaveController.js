@@ -64,6 +64,7 @@ export async function getLeaves(req, res) {
 
       return {
         ...leave,
+        LeaveID: leave.LeaveID || leave.id,
         computed_diff_days: diffDays,
         alert_status: alertStatus,
         is_overdue: leave.Status !== 'باشر العمل' && diffDays < 0,
@@ -160,7 +161,7 @@ export async function createLeave(req, res) {
     return res.status(201).json({
       success: true,
       message: 'تم تسجيل الإجازة ومزامنة حالة المنتسب في SQLite بنجاح',
-      leave: created
+      leave: created ? { ...created, LeaveID: created.LeaveID || created.id } : created
     });
   } catch (error) {
     const { db } = getDb();
@@ -204,7 +205,7 @@ export async function resumeDuty(req, res) {
     return res.status(200).json({
       success: true,
       message: 'تم تسجيل مباشرة العمل بنجاح وتحديث جاهزية المنتسب في SQLite',
-      leave: updated
+      leave: updated ? { ...updated, LeaveID: updated.LeaveID || updated.id } : updated
     });
   } catch (error) {
     const { db } = getDb();
@@ -263,7 +264,7 @@ export async function updateLeave(req, res) {
     return res.status(200).json({
       success: true,
       message: 'تم تحديث بيانات الإجازة في SQLite بنجاح',
-      leave: updated
+      leave: updated ? { ...updated, LeaveID: updated.LeaveID || updated.id } : updated
     });
   } catch (error) {
     console.error('Error updating leave in SQLite:', error);

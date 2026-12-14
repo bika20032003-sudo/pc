@@ -276,8 +276,24 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       CreatedAt: new Date().toISOString()
     };
 
-    // Optimistic UI update
-    setPenalties(prev => [newPenalty, ...prev]);
+    // Sync to backend using unified executeApiMutation before mutating local state
+    const mut = await executeApiMutation('/api/penalties', {
+      method: 'POST',
+      body: JSON.stringify(newPenalty)
+    });
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر تقييد الجزاء التأديبي في قاعدة البيانات');
+      return;
+    }
+    if (mut.offline) {
+      await apiFetch('api/penalties-update.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'add', penalty: newPenalty })
+      }).catch(err => console.warn('PHP sync notice:', err));
+    }
+
+    const savedPenalty = (!mut.offline && mut.json?.penalty) ? mut.json.penalty : newPenalty;
+    setPenalties(prev => [savedPenalty, ...prev]);
     setIsAddModalOpen(false);
     setSelectedMember(null);
     setModalMemberSearch('');
@@ -290,28 +306,11 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       decision_number: '2026/ق.ت/' + Math.floor(100 + Math.random() * 900),
       is_applied: false
     });
-
-    // Sync to backend and PHP API using unified authenticated moi_token
-    try {
-      const res = await apiFetch('/api/penalties', {
-        method: 'POST',
-        body: JSON.stringify(newPenalty)
-      }).catch(() => null);
-
-      if (!res || !res.ok) {
-        // Fallback to PHP script
-        await apiFetch('api/penalties-update.php', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'add', penalty: newPenalty })
-        }).catch(err => console.warn('PHP sync notice:', err));
-      }
-    } catch (err) {
-      console.warn('Network sync notice on save penalty:', err);
-    }
   };
 
   // Toggle IsApplied
   const handleToggleApplied = async (id) => {
+    const prevList = penalties;
     setPenalties(prev => prev.map(p => {
       if (p.PenaltyID === id) {
         return { ...p, IsApplied: !p.IsApplied };
@@ -319,19 +318,19 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       return p;
     }));
 
-    try {
-      const res = await apiFetch(`/api/penalties/${id}/toggle-applied`, {
-        method: 'POST'
-      }).catch(() => null);
-
-      if (!res || !res.ok) {
-        await apiFetch('api/penalties-update.php', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'toggle_applied', penalty_id: id })
-        }).catch(err => console.warn('PHP toggle notice:', err));
-      }
-    } catch (err) {
-      console.warn('Network sync notice on toggle applied:', err);
+    const mut = await executeApiMutation(`/api/penalties/${id}/toggle-applied`, {
+      method: 'POST'
+    });
+    if (!mut.offline && !mut.ok) {
+      setPenalties(prevList);
+      alert(mut.message || 'تعذر تحديث حالة تنفيذ العقوبة في قاعدة البيانات');
+      return;
+    }
+    if (mut.offline) {
+      await apiFetch('api/penalties-update.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'toggle_applied', penalty_id: id })
+      }).catch(err => console.warn('PHP toggle notice:', err));
     }
   };
 

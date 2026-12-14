@@ -344,31 +344,35 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
 
     try {
       if (editingId) {
-        // Try backend update
-        apiFetch(`${API_BASE_URL}/${editingId}`, {
+        const mut = await executeApiMutation(`${API_BASE_URL}/${editingId}`, {
           method: 'PUT',
           body: JSON.stringify(payload)
-        }).catch(() => {});
-
-        // Local state update
+        });
+        if (!mut.offline && !mut.ok) {
+          showToast(mut.message || 'تعذر تحديث بيانات السلاح في قاعدة البيانات', 'error');
+          return;
+        }
+        const serverItem = (!mut.offline && mut.json?.data) ? mut.json.data : null;
         const updatedList = weapons.map(w => {
           if ((w.id || w.WeaponID) === editingId) {
-            return { ...w, ...payload };
+            return serverItem ? { ...w, ...serverItem } : { ...w, ...payload };
           }
           return w;
         });
         saveWeaponsState(updatedList);
         showToast('تم تحديث بيانات عهدة السلاح بنجاح 🔄');
       } else {
-        // Try backend create
-        apiFetch(API_BASE_URL, {
+        const mut = await executeApiMutation(API_BASE_URL, {
           method: 'POST',
           body: JSON.stringify(payload)
-        }).catch(() => {});
-
-        // Local state create
-        const newId = Math.max(...weapons.map(w => Number(w.id || w.WeaponID) || 0), 0) + 1;
-        const newRecord = {
+        });
+        if (!mut.offline && !mut.ok) {
+          showToast(mut.message || 'تعذر تسجيل السلاح في قاعدة البيانات', 'error');
+          return;
+        }
+        const serverItem = (!mut.offline && mut.json?.data) ? mut.json.data : null;
+        const newId = serverItem?.id || serverItem?.WeaponID || (Math.max(...weapons.map(w => Number(w.id || w.WeaponID) || 0), 0) + 1);
+        const newRecord = serverItem ? { ...serverItem, WeaponID: serverItem.id || newId } : {
           id: newId,
           WeaponID: newId,
           ...payload
@@ -460,7 +464,7 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
         const bstr = evt.target.result;
         const wb = XLSX.read(bstr, { type: 'binary' });
@@ -519,13 +523,16 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
         });
 
         if (newRecords.length > 0) {
-          const updated = [...newRecords, ...weapons];
-          saveWeaponsState(updated);
-          // Try backend bulk import
-          apiFetch(`${API_BASE_URL}/import`, {
+          const mut = await executeApiMutation(`${API_BASE_URL}/import`, {
             method: 'POST',
             body: JSON.stringify({ weapons: newRecords })
-          }).catch(() => {});
+          });
+          if (!mut.offline && !mut.ok) {
+            showToast(mut.message || 'تعذر استيراد الأسلحة إلى قاعدة البيانات', 'error');
+            return;
+          }
+          const updated = [...newRecords, ...weapons];
+          saveWeaponsState(updated);
           showToast(`تم استيراد ${importedCount} قطعة سلاح بنجاح! (تم تخطي ${skippedCount} مكررة)`);
         } else {
           showToast(`لم يتم إضافة أسلحة جديدة (جميع السجلات البالغ عددها ${skippedCount} مكررة مسبقاً)`, 'info');

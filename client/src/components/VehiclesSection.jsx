@@ -393,17 +393,16 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
           ...editingVehicle,
           ...formData
         };
-        const res = await apiFetch(`${API_BASE_URL}/${editingVehicle.id}`, {
+        const mut = await executeApiMutation(`${API_BASE_URL}/${editingVehicle.id}`, {
           method: 'PUT',
           body: JSON.stringify(updated)
         });
-        if (res.ok) {
-          const json = await res.json();
-          setVehicles(prev => prev.map(v => v.id === editingVehicle.id ? json.data : v));
-        } else {
-          // Local fallback
-          setVehicles(prev => prev.map(v => v.id === editingVehicle.id ? updated : v));
+        if (!mut.offline && !mut.ok) {
+          alert(mut.message || 'تعذر تحديث بيانات الآلية في قاعدة البيانات');
+          return;
         }
+        const savedRecord = (!mut.offline && mut.json?.data) ? mut.json.data : updated;
+        setVehicles(prev => prev.map(v => v.id === editingVehicle.id ? savedRecord : v));
       } else {
         // Create new
         const newVehicle = {
@@ -412,28 +411,21 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
           ...formData,
           created_at: new Date().toISOString()
         };
-        const res = await apiFetch(API_BASE_URL, {
+        const mut = await executeApiMutation(API_BASE_URL, {
           method: 'POST',
           body: JSON.stringify(newVehicle)
         });
-        if (res.ok) {
-          const json = await res.json();
-          setVehicles(prev => [json.data, ...prev]);
-        } else {
-          // Local fallback
-          setVehicles(prev => [newVehicle, ...prev]);
+        if (!mut.offline && !mut.ok) {
+          alert(mut.message || 'تعذر إضافة الآلية في قاعدة البيانات');
+          return;
         }
+        const createdRecord = (!mut.offline && mut.json?.data) ? mut.json.data : newVehicle;
+        setVehicles(prev => [createdRecord, ...prev]);
       }
       setIsAddEditModalOpen(false);
     } catch (err) {
       console.error('Save vehicle error:', err);
-      // Fallback locally
-      if (editingVehicle) {
-        setVehicles(prev => prev.map(v => v.id === editingVehicle.id ? { ...v, ...formData } : v));
-      } else {
-        setVehicles(prev => [{ id: Date.now(), record_no: prev.length + 1, ...formData }, ...prev]);
-      }
-      setIsAddEditModalOpen(false);
+      alert('تعذر حفظ بيانات الآلية: ' + (err?.message || 'خطأ غير متوقع'));
     }
   };
 

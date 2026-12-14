@@ -23,6 +23,7 @@ server/.env
 server/.env.*
 !server/.env.example
 server/src/data/moi_system.db
+server/bin/
 *.db-shm
 *.db-wal
 *.zip

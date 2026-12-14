@@ -502,39 +502,39 @@ const mapMailRecordToTemplateDoc = (m) => ({
     let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
 
     // حفظ حقيقي في خادم وقاعدة بيانات SQLite المركزية
-    try {
-      const res = await apiFetch('/api/mail', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'official_letter',
-          code_no: newDoc.code_no,
-          record_number: newDoc.record_number,
-          reference: newDoc.reference,
-          reply_to_reference: newDoc.employee_job_no,
-          recipient: newDoc.employee_name,
-          recipient_title: newDoc.employee_role,
-          subject: newDoc.subject,
-          letter_body: newDoc.body_text,
-          date: newDoc.date,
-          template_type: newDoc.template_type_id,
-          signer_name: newDoc.signer_name,
-          signer_title: newDoc.signer_title,
-          editor_employee: newDoc.editor,
-          print_employee: newDoc.printer,
-          phone: newDoc.phone,
-          email: newDoc.email,
-          notes: newDoc.template_name,
-          cc_list: JSON.stringify(newDoc.cc_list),
-          status: 'issued'
-        })
-      });
-      const data = await res.json();
-      if (data.success && data.mail && data.mail.id) {
-        newDoc = { ...newDoc, id: data.mail.id, code_no: data.mail.code_no || newDoc.code_no };
-      }
-    } catch (err) {
-      console.warn('تم حفظ النموذج محلياً (الخادم غير متصل):', err.message);
+    const mut = await executeApiMutation('/api/mail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'official_letter',
+        code_no: newDoc.code_no,
+        record_number: newDoc.record_number,
+        reference: newDoc.reference,
+        reply_to_reference: newDoc.employee_job_no,
+        recipient: newDoc.employee_name,
+        recipient_title: newDoc.employee_role,
+        subject: newDoc.subject,
+        letter_body: newDoc.body_text,
+        date: newDoc.date,
+        template_type: newDoc.template_type_id,
+        signer_name: newDoc.signer_name,
+        signer_title: newDoc.signer_title,
+        editor_employee: newDoc.editor,
+        print_employee: newDoc.printer,
+        phone: newDoc.phone,
+        email: newDoc.email,
+        notes: newDoc.template_name,
+        cc_list: JSON.stringify(newDoc.cc_list),
+        status: 'issued'
+      })
+    });
+    if (!mut.offline && !mut.ok) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
+    }
+    if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
+      newDoc = { ...newDoc, id: mut.json.mail.id, code_no: mut.json.mail.code_no || newDoc.code_no };
     }
 
     const updatedList = [newDoc, ...savedTemplates.filter(item => item.id !== newDoc.id)];
@@ -565,39 +565,39 @@ const mapMailRecordToTemplateDoc = (m) => ({
 
     let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
 
-    try {
-      const res = await apiFetch('/api/mail', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'official_letter',
-          code_no: newDoc.code_no,
-          record_number: newDoc.record_number,
-          reference: newDoc.reference,
-          reply_to_reference: newDoc.employee_job_no,
-          recipient: newDoc.employee_name,
-          recipient_title: newDoc.employee_role,
-          subject: newDoc.subject,
-          letter_body: newDoc.body_text,
-          date: newDoc.date,
-          template_type: newDoc.template_type_id,
-          signer_name: newDoc.signer_name,
-          signer_title: newDoc.signer_title,
-          editor_employee: newDoc.editor,
-          print_employee: newDoc.printer,
-          phone: newDoc.phone,
-          email: newDoc.email,
-          notes: newDoc.template_name,
-          cc_list: JSON.stringify(newDoc.cc_list),
-          status: 'issued'
-        })
-      });
-      const data = await res.json();
-      if (data.success && data.mail && data.mail.id) {
-        newDoc = { ...newDoc, id: data.mail.id, code_no: data.mail.code_no || newDoc.code_no };
-      }
-    } catch (err) {
-      console.warn('تم حفظ النموذج محلياً:', err.message);
+    const mut = await executeApiMutation('/api/mail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'official_letter',
+        code_no: newDoc.code_no,
+        record_number: newDoc.record_number,
+        reference: newDoc.reference,
+        reply_to_reference: newDoc.employee_job_no,
+        recipient: newDoc.employee_name,
+        recipient_title: newDoc.employee_role,
+        subject: newDoc.subject,
+        letter_body: newDoc.body_text,
+        date: newDoc.date,
+        template_type: newDoc.template_type_id,
+        signer_name: newDoc.signer_name,
+        signer_title: newDoc.signer_title,
+        editor_employee: newDoc.editor,
+        print_employee: newDoc.printer,
+        phone: newDoc.phone,
+        email: newDoc.email,
+        notes: newDoc.template_name,
+        cc_list: JSON.stringify(newDoc.cc_list),
+        status: 'issued'
+      })
+    });
+    if (!mut.offline && !mut.ok) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+      return;
+    }
+    if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
+      newDoc = { ...newDoc, id: mut.json.mail.id, code_no: mut.json.mail.code_no || newDoc.code_no };
     }
 
     const updatedList = [newDoc, ...savedTemplates.filter(item => item.id !== newDoc.id)];
@@ -751,6 +751,32 @@ const mapMailRecordToTemplateDoc = (m) => ({
   // Save current active document edits to backend SQLite & localStorage archive
   const handleSaveDocEdits = async () => {
     if (!activeDocument) return;
+    // تحديث حقيقي في قاعدة بيانات SQLite
+    if (activeDocument.id) {
+      const mut = await executeApiMutation(`/api/mail/${activeDocument.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subject: activeDocument.subject,
+          recipient: activeDocument.employee_name || activeDocument.recipient,
+          recipient_title: activeDocument.employee_role,
+          reference: activeDocument.reference,
+          letter_body: activeDocument.body_text,
+          signer_name: activeDocument.signer_name,
+          signer_title: activeDocument.signer_title,
+          editor_employee: activeDocument.editor,
+          print_employee: activeDocument.printer,
+          notes: activeDocument.template_name,
+          cc_list: JSON.stringify(activeDocument.cc_list || [])
+        })
+      });
+      if (!mut.offline && !mut.ok) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ تعديلات النموذج في قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+        return;
+      }
+    }
+
     const updatedList = savedTemplates.map(item =>
       item.id === activeDocument.id ? activeDocument : item
     );
@@ -760,31 +786,6 @@ const mapMailRecordToTemplateDoc = (m) => ({
     }
     setSavedTemplates(updatedList);
     localStorage.setItem('ubari_generated_templates', JSON.stringify(updatedList));
-
-    // تحديث حقيقي في قاعدة بيانات SQLite
-    try {
-      if (activeDocument.id) {
-        await apiFetch(`/api/mail/${activeDocument.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subject: activeDocument.subject,
-            recipient: activeDocument.employee_name || activeDocument.recipient,
-            recipient_title: activeDocument.employee_role,
-            reference: activeDocument.reference,
-            letter_body: activeDocument.body_text,
-            signer_name: activeDocument.signer_name,
-            signer_title: activeDocument.signer_title,
-            editor_employee: activeDocument.editor,
-            print_employee: activeDocument.printer,
-            notes: activeDocument.template_name,
-            cc_list: JSON.stringify(activeDocument.cc_list || [])
-          })
-        });
-      }
-    } catch (err) {
-      console.warn('تم حفظ التعديلات محلياً:', err.message);
-    }
 
     setNotificationMsg('✅ تم حفظ وتحديث كافة تعديلات النموذج في قاعدة البيانات المركزية');
     setTimeout(() => setNotificationMsg(''), 4000);

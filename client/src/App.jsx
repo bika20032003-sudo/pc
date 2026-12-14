@@ -828,6 +828,8 @@ export default function App() {
     if (
       directorAccess ||
       user.role === 'super_admin' ||
+      user.role === 'admin' ||
+      user.role === 'director' ||
       user.username === 'admin' ||
       user.id === 1 ||
       (Array.isArray(user.allowed_sections) && user.allowed_sections.includes('all'))
@@ -891,33 +893,60 @@ export default function App() {
   });
 
 
-  // Fetch sync users from API (only when authenticated)
+  // Fetch sync users from API (only when authenticated & authorized; re-sync on focus/user_management)
   useEffect(() => {
     if (!user || !token) return;
-    apiFetch('/api/users')
-      .then(res => (res.ok ? res.json() : null))
-      .then(json => {
-        const usersList = json && (json.users || json.data);
-        if (json?.success && Array.isArray(usersList) && usersList.length > 0) {
-          setSystemUsers(prev => {
-            const digestByKey = new Map();
-            [...DEFAULT_SYSTEM_USERS, ...(Array.isArray(prev) ? prev : [])].forEach(u => {
-              if (u?.password_sha256) {
-                if (u.id !== undefined) digestByKey.set(`id:${u.id}`, u.password_sha256);
-                if (u.username) digestByKey.set(`u:${normalizeArabicText(u.username)}`, u.password_sha256);
-              }
+    const isAdminOrDirector =
+      isSecurityDirector(user) ||
+      user.role === 'super_admin' ||
+      user.role === 'admin' ||
+      user.role === 'director' ||
+      user.username === 'admin' ||
+      user.id === 1 ||
+      (Array.isArray(user.allowed_sections) &&
+        (user.allowed_sections.includes('all') || user.allowed_sections.includes('user_management')));
+    if (!isAdminOrDirector) return;
+
+    let cancelled = false;
+    const syncUsers = () => {
+      apiFetch('/api/users')
+        .then(res => (res.ok ? res.json() : null))
+        .then(json => {
+          if (cancelled) return;
+          const usersList = json && (json.users || json.data);
+          if (json?.success && Array.isArray(usersList) && usersList.length > 0) {
+            setSystemUsers(prev => {
+              const digestByKey = new Map();
+              [...DEFAULT_SYSTEM_USERS, ...(Array.isArray(prev) ? prev : [])].forEach(u => {
+                if (u?.password_sha256) {
+                  if (u.id !== undefined) digestByKey.set(`id:${u.id}`, u.password_sha256);
+                  if (u.username) digestByKey.set(`u:${normalizeArabicText(u.username)}`, u.password_sha256);
+                }
+              });
+              const merged = usersList.map(u => {
+                const cachedDigest = digestByKey.get(`id:${u.id}`) || digestByKey.get(`u:${normalizeArabicText(u.username || '')}`);
+                return cachedDigest ? { ...u, password_sha256: cachedDigest } : u;
+              });
+              try { localStorage.setItem('ubari_system_users', JSON.stringify(merged)); } catch (_) { }
+              return merged;
             });
-            const merged = usersList.map(u => {
-              const cachedDigest = digestByKey.get(`id:${u.id}`) || digestByKey.get(`u:${normalizeArabicText(u.username || '')}`);
-              return cachedDigest ? { ...u, password_sha256: cachedDigest } : u;
-            });
-            try { localStorage.setItem('ubari_system_users', JSON.stringify(merged)); } catch (_) { }
-            return merged;
-          });
-        }
-      })
-      .catch(() => { });
-  }, [user, token]);
+          }
+        })
+        .catch(() => { });
+    };
+
+    syncUsers();
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') syncUsers();
+    };
+    window.addEventListener('focus', syncUsers);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', syncUsers);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, [user, token, activeSection]);
 
   // Fetch sync force from API only when authenticated, loading static bundle lazily ONLY if offline & uncached
   useEffect(() => {
@@ -2044,7 +2073,7 @@ export default function App() {
   // Render Module Content Based on Active Section
   const renderContent = () => {
     // Access permission guard
-    const isSuper = user?.role === 'super_admin' || user?.username === 'admin' || user?.id === 1;
+    const isSuper = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'director' || isSecurityDirector(user) || user?.username === 'admin' || user?.id === 1 || (Array.isArray(user?.allowed_sections) && user.allowed_sections.includes('all'));
     const isAllowed = isSuper || activeSection === 'profile' || userAllowedSections.some(s => s.id === activeSection);
     if (!isAllowed) {
       return (

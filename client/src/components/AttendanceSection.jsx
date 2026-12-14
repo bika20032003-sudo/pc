@@ -25,7 +25,7 @@ import {
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 // Libyan Police Ranks Hierarchy for ordering
 const getMilitaryRankScore = (rawRank, type) => {
@@ -264,20 +264,27 @@ export default function AttendanceSection({ forceMembers = [], user = {} }) {
       [selectedDate]: dateRecords
     };
 
+    const prevMap = attendanceMap;
     setAttendanceMap(updatedMap);
     try {
       localStorage.setItem('ubari_attendance_map', JSON.stringify(updatedMap));
     } catch {}
 
     // Sync to backend
-    apiFetch('/api/attendance', {
+    const mut = await executeApiMutation('/api/attendance', {
       method: 'POST',
       body: JSON.stringify({
         date: selectedDate,
         member_id: memberKey,
         ...dateRecords[memberKey]
       })
-    }).catch(() => {});
+    });
+    if (!mut.offline && !mut.ok) {
+      setAttendanceMap(prevMap);
+      try { localStorage.setItem('ubari_attendance_map', JSON.stringify(prevMap)); } catch {}
+      setNotification({ type: 'error', text: `⚠️ ${mut.message || 'تعذر تسجيل تمام الحضور في قاعدة البيانات'}` });
+      setTimeout(() => setNotification(null), 4000);
+    }
   };
 
   // Instant Quick Check-in by Financial Number / National ID Scanner
@@ -406,18 +413,23 @@ export default function AttendanceSection({ forceMembers = [], user = {} }) {
         [selectedDate]: currentDayRecords
       };
 
-      setAttendanceMap(updatedMap);
-      try {
-        localStorage.setItem('ubari_attendance_map', JSON.stringify(updatedMap));
-      } catch {}
-
-      apiFetch('/api/attendance/bulk', {
+      const mut = await executeApiMutation('/api/attendance/bulk', {
         method: 'POST',
         body: JSON.stringify({
           date: selectedDate,
           records: batchToSend
         })
-      }).catch(() => {});
+      });
+      if (!mut.offline && !mut.ok) {
+        setNotification({ type: 'error', text: `⚠️ ${mut.message || 'تعذر تسجيل الحضور الجماعي في قاعدة البيانات'}` });
+        setTimeout(() => setNotification(null), 4500);
+        return;
+      }
+
+      setAttendanceMap(updatedMap);
+      try {
+        localStorage.setItem('ubari_attendance_map', JSON.stringify(updatedMap));
+      } catch {}
 
       setNotification({
         type: 'success',

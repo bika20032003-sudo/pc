@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
-import { apiFetch } from '../utils/apiClient';
+import { apiFetch, executeApiMutation } from '../utils/apiClient';
 
 // Ubari valley tactical locations & checkpoints with verified coordinates
 const UBRI_LOCATIONS = [
@@ -669,18 +669,18 @@ export default function OperationsSection() {
     const timeStr = now.toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' });
     let createdEntry = { id: Date.now(), time: timeStr, text: cleanText, tag: 'إشارة لاسلكية' };
 
-    try {
-      const res = await apiFetch('/api/operations/logs', {
-        method: 'POST',
-        body: JSON.stringify({ text: cleanText, tag: 'إشارة لاسلكية', time: timeStr })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.data) {
-          createdEntry = data.data;
-        }
-      }
-    } catch (err) {}
+    const mut = await executeApiMutation('/api/operations/logs', {
+      method: 'POST',
+      body: JSON.stringify({ text: cleanText, tag: 'إشارة لاسلكية', time: timeStr })
+    });
+    if (!mut.offline && !mut.ok) {
+      setOpsStatusFeedback(`⚠️ ${mut.message || 'تعذر تسجيل البلاغ الميداني في قاعدة البيانات'}`);
+      setTimeout(() => setOpsStatusFeedback(''), 4000);
+      return;
+    }
+    if (!mut.offline && mut.json?.success && mut.json.data) {
+      createdEntry = mut.json.data;
+    }
 
     setLiveLog(prev => {
       const nextLogs = [createdEntry, ...prev];
@@ -695,6 +695,8 @@ export default function OperationsSection() {
     const statusColor = nextStatus.includes('مفعل') ? '#dc2626' : nextStatus.includes('استنفار') ? '#d97706' : '#64748b';
     const updatedLoc = { ...loc, status: nextStatus, color: statusColor };
 
+    const prevLocations = locations;
+    const prevSelected = selectedLocation;
     setLocations(prev => {
       const next = prev.map(item => (item.id === loc.id ? updatedLoc : item));
       try { localStorage.setItem('ubari_ops_locations', JSON.stringify(next)); } catch (e) {}
@@ -702,16 +704,22 @@ export default function OperationsSection() {
     });
     setSelectedLocation(updatedLoc);
 
-    try {
-      const res = await apiFetch(`/api/operations/${loc.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ status: nextStatus, color: statusColor })
-      });
-      if (res.ok) {
-        setOpsStatusFeedback(`تم تحديث حالة (${loc.name}) في قاعدة البيانات`);
-        setTimeout(() => setOpsStatusFeedback(''), 3000);
-      }
-    } catch (err) {}
+    const mut = await executeApiMutation(`/api/operations/${loc.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: nextStatus, color: statusColor })
+    });
+    if (!mut.offline && !mut.ok) {
+      setLocations(prevLocations);
+      setSelectedLocation(prevSelected);
+      try { localStorage.setItem('ubari_ops_locations', JSON.stringify(prevLocations)); } catch (e) {}
+      setOpsStatusFeedback(`⚠️ ${mut.message || 'تعذر تحديث حالة النقطة في قاعدة البيانات'}`);
+      setTimeout(() => setOpsStatusFeedback(''), 4000);
+      return;
+    }
+    if (!mut.offline && mut.ok) {
+      setOpsStatusFeedback(`تم تحديث حالة (${loc.name}) في قاعدة البيانات`);
+      setTimeout(() => setOpsStatusFeedback(''), 3000);
+    }
   };
 
   const handlePrintOperationsBrief = () => {

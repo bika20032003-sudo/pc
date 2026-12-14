@@ -202,8 +202,13 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
         const data = await res.json();
         const list = Array.isArray(data?.leaves) ? data.leaves : (Array.isArray(data?.data) ? data.data : null);
         if (list) {
-          setLeaves(list);
-          localStorage.setItem('ubari_leaves', JSON.stringify(list));
+          const normalizedList = list.map((item) => ({
+            ...item,
+            LeaveID: item.LeaveID || item.id,
+            id: item.id || item.LeaveID
+          }));
+          setLeaves(normalizedList);
+          localStorage.setItem('ubari_leaves', JSON.stringify(normalizedList));
           return;
         }
       }
@@ -459,8 +464,24 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
       resumption_signature: leaveForm.resumption_signature
     };
 
-    // تحديث الحالة محلياً
-    setLeaves(prev => [newLeave, ...prev]);
+    // إرسال للخادم بالمصادقة الموحدة مع التحقق الصارم قبل تحديث الحالة
+    const mut = await executeApiMutation('/api/leaves', {
+      method: 'POST',
+      body: JSON.stringify(newLeave)
+    });
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر تسجيل الإجازة في قاعدة البيانات');
+      return;
+    }
+    if (mut.offline) {
+      await apiFetch('api/leaves-update.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'add', leave: newLeave })
+      }).catch(() => {});
+    }
+
+    const savedLeave = (!mut.offline && mut.json?.leave) ? mut.json.leave : newLeave;
+    setLeaves(prev => [savedLeave, ...prev]);
 
     // تحديث حالة المنتسب في القوة المركزية إلى إجازة رسمية
     if (setForceMembers && (targetMember.id || targetMember.national_id)) {
@@ -472,22 +493,6 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
       }));
     }
 
-    // إرسال للخادم بالمصادقة الموحدة مع دعم بوابة cPanel البديلة
-    try {
-      const res = await apiFetch('/api/leaves', {
-        method: 'POST',
-        body: JSON.stringify(newLeave)
-      }).catch(() => null);
-      if (!res || !res.ok) {
-        await apiFetch('api/leaves-update.php', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'add', leave: newLeave })
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.warn('تم الحفظ محلياً فقط:', err.message);
-    }
-
     setIsNewLeaveModalOpen(false);
     setModalSelectedMember(null);
     setModalMemberSearch('');
@@ -497,11 +502,30 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
   const handleConfirmResumption = async () => {
     if (!activeLeaveForResumption) return;
 
-    const leaveId = activeLeaveForResumption.LeaveID;
+    const leaveId = activeLeaveForResumption.LeaveID || activeLeaveForResumption.id;
+
+    // إرسال للخادم بالمصادقة الموحدة مع التحقق الصارم قبل تحديث الحالة
+    const mut = await executeApiMutation(`/api/leaves/${leaveId}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({
+        resumptionDate,
+        resumptionNotes
+      })
+    });
+    if (!mut.offline && !mut.ok) {
+      alert(mut.message || 'تعذر تسجيل مباشرة العمل في قاعدة البيانات');
+      return;
+    }
+    if (mut.offline) {
+      await apiFetch('api/leaves-update.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'resume', leave_id: leaveId, resumption_date: resumptionDate })
+      }).catch(() => {});
+    }
 
     // تحديث سجل الإجازات محلياً
     setLeaves(prev => prev.map(l => {
-      if (l.LeaveID === leaveId) {
+      if ((l.LeaveID || l.id) === leaveId) {
         return {
           ...l,
           Status: 'باشر العمل',
@@ -527,25 +551,6 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
       }));
     }
 
-    // إرسال للخادم بالمصادقة الموحدة
-    try {
-      const res = await apiFetch(`/api/leaves/${leaveId}/resume`, {
-        method: 'POST',
-        body: JSON.stringify({
-          resumptionDate,
-          resumptionNotes
-        })
-      }).catch(() => null);
-      if (!res || !res.ok) {
-        await apiFetch('api/leaves-update.php', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'resume', leave_id: leaveId, resumption_date: resumptionDate })
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.warn('تم حفظ المباشرة محلياً:', err.message);
-    }
-
     setIsResumeModalOpen(false);
     setActiveLeaveForResumption(null);
   };
@@ -564,7 +569,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           body: JSON.stringify({ action: 'delete', leave_id: id })
         }).catch(() => {});
       }
-      setLeaves(prev => prev.filter(l => l.LeaveID !== id));
+      setLeaves(prev => prev.filter(l => (l.LeaveID || l.id) !== id));
     }
   };
 
@@ -1641,7 +1646,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
                         </button>
 
                         <button
-                          onClick={() => handleDeleteLeave(leave.LeaveID)}
+                          onClick={() => handleDeleteLeave(leave.LeaveID || leave.id)}
                           title="حذف القيد"
                           style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}
                         >

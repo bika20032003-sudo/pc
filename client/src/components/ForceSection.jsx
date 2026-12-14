@@ -212,7 +212,7 @@ export default function ForceSection({
   };
 
   // Instant Live Status Change for Member
-  const handleQuickStatusChange = (id, newStatus) => {
+  const handleQuickStatusChange = async (id, newStatus) => {
     let memberName = '';
     const updated = forceMembers.map((m) => {
       if (m.id === id) {
@@ -222,15 +222,27 @@ export default function ForceSection({
       return m;
     });
 
+    const prevMembers = forceMembers;
     if (setForceMembers) setForceMembers(updated);
     try {
       localStorage.setItem('ubari_force_members', JSON.stringify(updated));
     } catch (e) {}
 
-    apiFetch(`/api/force/${id}`, {
+    const mut = await executeApiMutation(`/api/force/${id}`, {
       method: 'PUT',
       body: JSON.stringify({ job_status: newStatus, status: newStatus })
-    }).catch(() => {});
+    });
+    if (!mut.offline && !mut.ok) {
+      if (setForceMembers) setForceMembers(prevMembers);
+      try {
+        localStorage.setItem('ubari_force_members', JSON.stringify(prevMembers));
+      } catch (e) {}
+      if (setNotificationMsg) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر تحديث الوضع الوظيفي في قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+      }
+      return;
+    }
 
     if (setNotificationMsg) {
       setNotificationMsg(`✅ تم تحديث الوضع الوظيفي لـ (${memberName}) إلى: [${newStatus}] بنجاح`);
