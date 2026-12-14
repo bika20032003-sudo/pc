@@ -36,7 +36,7 @@ const EMPTY_WEAPON_FORM = {
   caliber: '7.62x39 ملم',
   ammo_count: 20,
   magazines_count: 1,
-  receiving_entity: 'مركز شرطة أوباري المدينة',
+  receiving_entity: 'مركز شرطة أوباري',
   receiver_name: '',
   status: 'صالح للعمل ومصروف',
   issue_date: new Date().toISOString().split('T')[0],
@@ -55,14 +55,16 @@ const WEAPON_TYPES = [
 ];
 
 const KNOWN_ENTITIES = [
-  'مركز شرطة أوباري المدينة',
+  'مركز شرطة أوباري',
   'مركز شرطة الغريفة',
-  'مركز شرطة بنت بية',
+  'مركز شرطة بنت بيه',
   'مركز شرطة جرمة',
   'مركز شرطة الفجيج',
   'مركز شرطة قراقرة',
   'مركز شرطة المشروع',
   'مركز شرطة الحطية',
+  'مركز شرطة الرقيبة',
+  'مركز شرطة الأبيض',
   'قسم البحث الجنائي',
   'قسم المرور والتراخيص أوباري',
   'قسم شرطة النجدة أوباري',
@@ -72,15 +74,20 @@ const KNOWN_ENTITIES = [
   'أخرى (عهدة شخصية للضباط)'
 ];
 
+const WEAPONS_DATA_REVISION = '2026-12-14-pdf-audit-70';
+
 export default function WeaponsSection({ user, forceMembers = [] }) {
   // Local state with localStorage persistence and initial data fallback
   const [weapons, setWeapons] = useState(() => {
     try {
+      const savedRev = localStorage.getItem('ubari_weapons_data_rev');
       const saved = localStorage.getItem('ubari_weapons_data');
-      if (saved) {
+      if (savedRev === WEAPONS_DATA_REVISION && saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
+      localStorage.setItem('ubari_weapons_data_rev', WEAPONS_DATA_REVISION);
+      localStorage.setItem('ubari_weapons_data', JSON.stringify(initialWeaponsData || []));
     } catch (e) {}
     return initialWeaponsData || [];
   });

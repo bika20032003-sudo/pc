@@ -273,7 +273,7 @@ export async function initDatabase() {
       CREATE TABLE IF NOT EXISTS weapons (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         weapon_type TEXT NOT NULL,
-        weapon_number TEXT NOT NULL UNIQUE,
+        weapon_number TEXT NOT NULL,
         serial_number TEXT,
         caliber TEXT,
         ammo_count INTEGER DEFAULT 0,
@@ -287,6 +287,38 @@ export async function initDatabase() {
         updated_at TEXT DEFAULT (datetime('now', 'localtime'))
       );
     `);
+
+    // ترقية جدول الأسلحة لإزالة قيد UNIQUE عن weapon_number عند الحاجة (لتطابق السجل الورقي الرسمي)
+    try {
+      const wMaster = await dbInstance.get("SELECT sql FROM sqlite_master WHERE type='table' AND name='weapons'");
+      if (wMaster && wMaster.sql && wMaster.sql.toUpperCase().includes('UNIQUE')) {
+        await dbInstance.exec(`
+          BEGIN TRANSACTION;
+          CREATE TABLE weapons_upgraded (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            weapon_type TEXT NOT NULL,
+            weapon_number TEXT NOT NULL,
+            serial_number TEXT,
+            caliber TEXT,
+            ammo_count INTEGER DEFAULT 0,
+            magazines_count INTEGER DEFAULT 0,
+            receiving_entity TEXT NOT NULL,
+            receiver_name TEXT,
+            status TEXT DEFAULT 'صالح للعمل ومصروف',
+            issue_date TEXT,
+            notes TEXT,
+            created_at TEXT DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+          );
+          INSERT INTO weapons_upgraded SELECT * FROM weapons;
+          DROP TABLE weapons;
+          ALTER TABLE weapons_upgraded RENAME TO weapons;
+          COMMIT;
+        `);
+      }
+    } catch (e) {
+      console.warn('تنبيه أثناء فحص ترقية جدول الأسلحة:', e.message);
+    }
 
     // 9. إنشاء الفهارس الذكية لسرعة البحث الفوري بالاسم والرقم الوطني
     await dbInstance.exec(`
