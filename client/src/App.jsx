@@ -210,6 +210,13 @@ const EMPTY_USER_FORM = {
 
 const SLIDES = [
   {
+    image: './director-ubari.jpg',
+    bgPosition: 'center 18%',
+    badge: 'كلمة وتوجيه السيد مدير الأمن',
+    title: 'لواء / موسى سعد محمد البدين\nمدير أمن أوباري',
+    desc: '«وفقكم الله لما فيه الخير للوطن والمواطن» — عملٌ دؤوب وانضباط أمني راسخ لخدمة المواطن وحماية أمن واستقرار المنطقة.'
+  },
+  {
     image: './slide2.jpg',
     badge: 'السيادة والأمن الوطني',
     title: 'منظومة مركزية متكاملة.\nلحماية الوطن وخدمة المواطن.',
@@ -984,7 +991,7 @@ export default function App() {
   useEffect(() => {
     if (user) return;
     const interval = setInterval(() => {
-      setActiveSlide((prev) => (prev === 0 ? 1 : 0));
+      setActiveSlide((prev) => (prev + 1) % SLIDES.length);
     }, 6000);
     return () => clearInterval(interval);
   }, [user]);
@@ -3963,6 +3970,7 @@ export default function App() {
             className="visual-slide-bg"
             style={{
               backgroundImage: `url(${currentSlide.image})`,
+              backgroundPosition: currentSlide.bgPosition || 'center',
               transform: 'scale(1.02)'
             }}
           />
