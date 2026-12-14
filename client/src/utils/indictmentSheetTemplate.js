@@ -21,6 +21,7 @@ export function createIndictmentSheetHtml({
   const number = penalty.MilitaryNumber || member.military_number || penalty.JobNumber || member.financial_number || member.job_number || member.national_id || '---';
   const rank = member.rank || penalty.EmployeeCategory || member.type || 'غير محدد';
   const accusedName = penalty.FullName || member.name || '---';
+  const workEntity = customFields.workEntity || member.department || penalty.DepartmentName || penalty.department || 'مديرية أمن أوباري';
   const incidentDate = penalty.PenaltyDate || penalty.penalty_date || customFields.incidentDate || new Date().toISOString().slice(0, 10);
   const incidentLocation = customFields.incidentLocation || 'أوباري';
   const chargeAndArticle = customFields.charge || penalty.Reason || 'غياب عن العمل';
@@ -108,12 +109,13 @@ export function createIndictmentSheetHtml({
       <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000000; margin-bottom: 45px; table-layout: fixed;">
         <thead>
           <tr style="background: #cbd5e1; color: #0f172a;">
-            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13.5px; font-weight: 900; text-align: center; width: 12%;">الرقم</th>
-            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13.5px; font-weight: 900; text-align: center; width: 14%;">الرتبة / الصفة</th>
-            <th style="border: 1.5px solid #000000; padding: 10px 6px; font-size: 14px; font-weight: 900; text-align: center; width: 24%;">اسم المتهم</th>
-            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13.5px; font-weight: 900; text-align: center; width: 18%;">تاريخ ومكان الواقعة</th>
-            <th style="border: 1.5px solid #000000; padding: 10px 6px; font-size: 13.5px; font-weight: 900; text-align: center; width: 18%;">التهمة والمادة القانونية</th>
-            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13.5px; font-weight: 900; text-align: center; width: 14%;">الحكم / الإجراء</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13px; font-weight: 900; text-align: center; width: 10%;">الرقم</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13px; font-weight: 900; text-align: center; width: 12%;">الرتبة / الصفة</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 6px; font-size: 13.5px; font-weight: 900; text-align: center; width: 20%;">اسم المتهم</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13px; font-weight: 900; text-align: center; width: 14%;">جهة العمل</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13px; font-weight: 900; text-align: center; width: 15%;">تاريخ ومكان الواقعة</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 6px; font-size: 13px; font-weight: 900; text-align: center; width: 16%;">التهمة والمادة القانونية</th>
+            <th style="border: 1.5px solid #000000; padding: 10px 4px; font-size: 13px; font-weight: 900; text-align: center; width: 13%;">الحكم / الإجراء</th>
           </tr>
         </thead>
         <tbody>
@@ -126,6 +128,9 @@ export function createIndictmentSheetHtml({
             </td>
             <td style="border: 1.5px solid #000000; padding: 20px 8px; text-align: center; font-size: 15.5px; font-weight: 900; color: #b91c1c;">
               ${accusedName}
+            </td>
+            <td style="border: 1.5px solid #000000; padding: 20px 6px; text-align: center; font-size: 12.5px; font-weight: 800; color: #1e3a8a;">
+              ${workEntity}
             </td>
             <td style="border: 1.5px solid #000000; padding: 20px 6px; text-align: center; font-size: 13px; font-weight: 800;">
               ${incidentLocation} - ${incidentDate}

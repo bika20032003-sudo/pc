@@ -50,6 +50,12 @@ export default function IndictmentSheetModal({
     member?.national_id ||
     '---';
   const officerRank = matchedMember?.rank || matchedMember?.job_title || member?.rank || penalty?.EmployeeCategory || matchedMember?.type || member?.type || 'غير محدد';
+  const defaultWorkEntity =
+    matchedMember?.department ||
+    member?.department ||
+    penalty?.DepartmentName ||
+    penalty?.department ||
+    'مديرية أمن أوباري';
   const resolvedMemberId = matchedMember?.id || member?.id || null;
 
   const [officerPhoto, setOfficerPhoto] = useState(() =>
@@ -92,6 +98,10 @@ export default function IndictmentSheetModal({
   const [incidentDate, setIncidentDate] = useState(
     penalty?.PenaltyDate || penalty?.penalty_date || new Date().toISOString().slice(0, 10)
   );
+  const [workEntity, setWorkEntity] = useState(defaultWorkEntity);
+  useEffect(() => {
+    setWorkEntity(defaultWorkEntity);
+  }, [defaultWorkEntity]);
   const [incidentLocation, setIncidentLocation] = useState('أوباري');
   const [charge, setCharge] = useState(
     penalty?.Reason || 'غياب عن العمل'
@@ -115,11 +125,11 @@ export default function IndictmentSheetModal({
 
   // Generate QR Code for verification
   useEffect(() => {
-    const qrData = `وزارة الداخلية - مديرية أمن أوباري\nصحيفة اتهام للحالات الموجزة\nالمتهم: ${accusedName}\nالرقم: ${militaryId}\nالتهمة: ${charge}\nالحكم: ${verdict}\nالتاريخ: ${incidentDate}`;
+    const qrData = `وزارة الداخلية - مديرية أمن أوباري\nصحيفة اتهام للحالات الموجزة\nالمتهم: ${accusedName}\nالرقم: ${militaryId}\nجهة العمل: ${workEntity}\nالتهمة: ${charge}\nالحكم: ${verdict}\nالتاريخ: ${incidentDate}`;
     QRCode.toDataURL(qrData, { width: 140, margin: 1 })
       .then(url => setQrCodeUrl(url))
       .catch(err => console.error('QR generation error:', err));
-  }, [accusedName, militaryId, charge, verdict, incidentDate]);
+  }, [accusedName, militaryId, workEntity, charge, verdict, incidentDate]);
 
   // Dedicated Print Trigger
   const handlePrint = () => {
@@ -127,17 +137,20 @@ export default function IndictmentSheetModal({
       member: {
         ...(matchedMember || member || {}),
         rank: officerRank,
+        department: workEntity,
         photo: officerPhoto
       },
       penalty: penalty || {
         FullName: accusedName,
         MilitaryNumber: militaryId,
+        DepartmentName: workEntity,
         Reason: charge,
         PenaltyType: verdict,
         PenaltyDate: incidentDate
       },
       qrCodeUrl,
       customFields: {
+        workEntity,
         incidentDate,
         incidentLocation,
         charge,
@@ -309,6 +322,15 @@ export default function IndictmentSheetModal({
                 <span>تخصيص بنود ومحاكمة صحيفة الاتهام:</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>جهة العمل</label>
+                  <input
+                    type="text"
+                    value={workEntity}
+                    onChange={(e) => setWorkEntity(e.target.value)}
+                    style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: 700 }}
+                  />
+                </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '4px' }}>مكان الواقعة</label>
                   <input
@@ -521,12 +543,13 @@ export default function IndictmentSheetModal({
             <table style={{ width: '100%', borderCollapse: 'collapse', border: '1.5px solid #000000', marginBottom: '45px', tableLayout: 'fixed' }}>
               <thead>
                 <tr style={{ background: '#cbd5e1', color: '#0f172a' }}>
-                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '12%' }}>الرقم</th>
-                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '14%' }}>الرتبة / الصفة</th>
-                  <th style={{ border: '1.5px solid #000000', padding: '9px 6px', fontSize: '14px', fontWeight: 900, textAlign: 'center', width: '24%' }}>اسم المتهم</th>
-                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '18%' }}>تاريخ ومكان الواقعة</th>
-                  <th style={{ border: '1.5px solid #000000', padding: '9px 6px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '18%' }}>التهمة والمادة القانونية</th>
-                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '14%' }}>الحكم / الإجراء</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '10%' }}>الرقم</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '12%' }}>الرتبة / الصفة</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 6px', fontSize: '14px', fontWeight: 900, textAlign: 'center', width: '20%' }}>اسم المتهم</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '14%' }}>جهة العمل</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '15%' }}>تاريخ ومكان الواقعة</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 6px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '16%' }}>التهمة والمادة القانونية</th>
+                  <th style={{ border: '1.5px solid #000000', padding: '9px 4px', fontSize: '13px', fontWeight: 900, textAlign: 'center', width: '13%' }}>الحكم / الإجراء</th>
                 </tr>
               </thead>
               <tbody>
@@ -539,6 +562,9 @@ export default function IndictmentSheetModal({
                   </td>
                   <td style={{ border: '1.5px solid #000000', padding: '20px 8px', textAlign: 'center', fontSize: '15.5px', fontWeight: 900, color: '#dc2626' }}>
                     {accusedName}
+                  </td>
+                  <td style={{ border: '1.5px solid #000000', padding: '20px 6px', textAlign: 'center', fontSize: '12.5px', fontWeight: 800, color: '#1e3a8a' }}>
+                    {workEntity}
                   </td>
                   <td style={{ border: '1.5px solid #000000', padding: '20px 6px', textAlign: 'center', fontSize: '13px', fontWeight: 700 }}>
                     {incidentLocation} - {incidentDate}
