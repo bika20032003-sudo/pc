@@ -317,8 +317,9 @@ export default function App() {
           parsed.full_name = parsed.full_name || 'سيادة اللواء / موسى سعد محمد البدين';
           parsed.rank_title = parsed.rank_title || 'لواء شرطة / رئيس مركز العمليات والتحكم';
           parsed.badge_number = parsed.badge_number || 'MOI-10492';
-          if (generalAvatar && !parsed.avatar) {
-            parsed.avatar = generalAvatar;
+          const dirCleared = localStorage.getItem('ubari_director_avatar_cleared') === '1';
+          if (!parsed.avatar) {
+            parsed.avatar = generalAvatar || (dirCleared ? '' : './director-ubari.jpg');
           }
         } else {
           // Strict avatar isolation: Non-admin users NEVER get the general's photo!
@@ -1136,6 +1137,76 @@ export default function App() {
     };
   }, [fetchForceFromServer, user, token]);
 
+  // Synchronize current user profile (avatar, name, rank, permissions) with central server across all devices
+  const lastProfileSyncRef = useRef(0);
+  useEffect(() => {
+    if (!user || !token || !String(token).startsWith('eyJ')) return;
+    let cancelled = false;
+    const syncCurrentProfile = (forceNow = false) => {
+      const now = Date.now();
+      if (!forceNow && lastProfileSyncRef.current && (now - lastProfileSyncRef.current) < 20000) return;
+      lastProfileSyncRef.current = now;
+      apiFetch('/api/auth/me')
+        .then(async (res) => {
+          if (cancelled) return;
+          if (res.status === 401 || res.status === 404) return;
+          if (!res.ok) return;
+          const json = await res.json().catch(() => null);
+          const srv = json?.user;
+          if (!srv) return;
+          const isSuper = srv.username === 'admin' || Number(srv.id) === 1 || srv.is_director;
+          const resolvedAvatar = srv.avatar || (isSuper ? './director-ubari.jpg' : '');
+          const merged = {
+            ...user,
+            ...srv,
+            avatar: resolvedAvatar,
+            allowed_sections: Array.isArray(srv.allowed_sections) && srv.allowed_sections.length > 0
+              ? srv.allowed_sections
+              : user.allowed_sections
+          };
+          setUser((prev) => {
+            if (!prev) return merged;
+            if (
+              prev.avatar === merged.avatar &&
+              prev.full_name === merged.full_name &&
+              prev.rank_title === merged.rank_title &&
+              prev.department === merged.department &&
+              JSON.stringify(prev.allowed_sections) === JSON.stringify(merged.allowed_sections)
+            ) {
+              return prev;
+            }
+            return merged;
+          });
+          try {
+            localStorage.setItem('moi_user', JSON.stringify(merged));
+            if (isSuper && merged.avatar) {
+              localStorage.setItem('ubari_user_avatar', merged.avatar);
+              localStorage.removeItem('ubari_director_avatar_cleared');
+            } else if (!isSuper && merged.avatar) {
+              localStorage.setItem(`ubari_avatar_${merged.id || merged.username}`, merged.avatar);
+            }
+          } catch (_) {}
+        })
+        .catch(() => {});
+    };
+
+    syncCurrentProfile(true);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) syncCurrentProfile(false);
+    }, 45000);
+    const onResume = () => {
+      if (typeof document === 'undefined' || !document.hidden) syncCurrentProfile(false);
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
+    };
+  }, [user?.id, token]);
+
   // Fetch sync force from API only when authenticated, loading static bundle lazily ONLY if offline & uncached
   useEffect(() => {
     if (!user || !token) return;
@@ -1276,9 +1347,13 @@ export default function App() {
             }
           } else {
             if (userAvatar) {
-              try { localStorage.setItem('ubari_user_avatar', userAvatar); } catch (_) { }
-            } else if (generalAvatar) {
-              userAvatar = generalAvatar;
+              try {
+                localStorage.setItem('ubari_user_avatar', userAvatar);
+                localStorage.removeItem('ubari_director_avatar_cleared');
+              } catch (_) { }
+            } else {
+              const dirCleared = localStorage.getItem('ubari_director_avatar_cleared') === '1';
+              userAvatar = generalAvatar || (dirCleared ? '' : './director-ubari.jpg');
             }
           }
 
@@ -1406,7 +1481,8 @@ export default function App() {
           const privateAvatar = localStorage.getItem(userKey);
           if (privateAvatar) userAvatar = privateAvatar;
         } else {
-          if (generalAvatar && !userAvatar) userAvatar = generalAvatar;
+          const dirCleared = localStorage.getItem('ubari_director_avatar_cleared') === '1';
+          if (!userAvatar) userAvatar = generalAvatar || (dirCleared ? '' : './director-ubari.jpg');
         }
 
         const isAbdulSamad =
@@ -1899,29 +1975,51 @@ export default function App() {
     setShowProfileModal(true);
   };
 
-  // Avatar file upload handler
+  // Avatar file upload handler (auto-resized for reliable cross-device SQLite & mobile sync)
   const handleAvatarFileChange = (e) => {
     const file = e.target.files && e.target.files[0];
-    if (file) {
-      if (file.size > 8 * 1024 * 1024) {
-        alert('حجم الصورة كبير، يرجى اختيار صورة أقل من 8 ميجابايت');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const base64 = event.target.result;
-        setProfileFormData(prev => ({ ...prev, avatar: base64 }));
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      alert('حجم الصورة كبير، يرجى اختيار صورة أقل من 10 ميجابايت');
+      return;
     }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const rawDataUrl = event.target?.result;
+      if (!rawDataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 360;
+          const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            const compressed = canvas.toDataURL('image/jpeg', 0.84);
+            setProfileFormData(prev => ({ ...prev, avatar: compressed || rawDataUrl }));
+            return;
+          }
+        } catch (_) {}
+        setProfileFormData(prev => ({ ...prev, avatar: rawDataUrl }));
+      };
+      img.onerror = () => setProfileFormData(prev => ({ ...prev, avatar: rawDataUrl }));
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
   };
 
-  const handleRemoveAvatar = () => {
+  const handleRemoveAvatar = async () => {
     setProfileFormData(prev => ({ ...prev, avatar: '' }));
     if (user) {
       const isSuper = user.username === 'admin' || user.id === 1;
       if (isSuper) {
         localStorage.removeItem('ubari_user_avatar');
+        localStorage.setItem('ubari_director_avatar_cleared', '1');
       } else {
         localStorage.removeItem(`ubari_avatar_${user.id || user.username}`);
       }
@@ -1933,6 +2031,10 @@ export default function App() {
         localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
         return nextUsers;
       });
+      await executeApiMutation('/api/users/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ id: user.id, avatar: '' })
+      }).catch(() => {});
     }
   };
 
@@ -1955,35 +2057,11 @@ export default function App() {
       avatar: profileFormData.avatar || ''
     };
 
-    setUser(updatedUser);
-    localStorage.setItem('moi_user', JSON.stringify(updatedUser));
-
-    const isSuper = user.username === 'admin' || user.id === 1;
-    if (isSuper) {
-      if (profileFormData.avatar) {
-        localStorage.setItem('ubari_user_avatar', profileFormData.avatar);
-      } else {
-        localStorage.removeItem('ubari_user_avatar');
-      }
-    } else {
-      const userKey = `ubari_avatar_${user.id || user.username}`;
-      if (profileFormData.avatar) {
-        localStorage.setItem(userKey, profileFormData.avatar);
-      } else {
-        localStorage.removeItem(userKey);
-      }
-    }
-
-    setSystemUsers(prev => {
-      const nextUsers = prev.map(u => (u.id === user.id || u.username === user.username) ? { ...u, ...updatedUser } : u);
-      localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers));
-      return nextUsers;
-    });
-
     const mut = await executeApiMutation('/api/users/profile', {
       method: 'PUT',
       body: JSON.stringify({
         ...profileFormData,
+        id: user.id,
         userId: user.id
       })
     });
@@ -1991,6 +2069,39 @@ export default function App() {
       alert(mut.message || 'تعذر حفظ تحديثات الملف الشخصي والصورة في قاعدة البيانات');
       return;
     }
+
+    const finalUser = (!mut.offline && mut.json?.user)
+      ? { ...updatedUser, ...mut.json.user, avatar: mut.json.user.avatar !== undefined ? mut.json.user.avatar : updatedUser.avatar }
+      : updatedUser;
+
+    setUser(finalUser);
+    try { localStorage.setItem('moi_user', JSON.stringify(finalUser)); } catch (_) {}
+
+    const isSuper = finalUser.username === 'admin' || finalUser.id === 1;
+    if (isSuper) {
+      if (finalUser.avatar) {
+        try {
+          localStorage.setItem('ubari_user_avatar', finalUser.avatar);
+          localStorage.removeItem('ubari_director_avatar_cleared');
+        } catch (_) {}
+      } else {
+        localStorage.removeItem('ubari_user_avatar');
+        localStorage.setItem('ubari_director_avatar_cleared', '1');
+      }
+    } else {
+      const userKey = `ubari_avatar_${finalUser.id || finalUser.username}`;
+      if (finalUser.avatar) {
+        try { localStorage.setItem(userKey, finalUser.avatar); } catch (_) {}
+      } else {
+        localStorage.removeItem(userKey);
+      }
+    }
+
+    setSystemUsers(prev => {
+      const nextUsers = prev.map(u => (u.id === finalUser.id || u.username === finalUser.username) ? { ...u, ...finalUser } : u);
+      try { localStorage.setItem('ubari_system_users', JSON.stringify(nextUsers)); } catch (_) {}
+      return nextUsers;
+    });
 
     setShowProfileModal(false);
     setNotificationMsg(

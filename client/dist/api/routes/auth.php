@@ -1,6 +1,24 @@
 <?php
 // مسارات المصادقة والجلسات: /api/auth/*
 
+function resolveUserAvatarWithDirectorDefault(PDO $pdo, $user) {
+    $avatar = !empty($user['avatar']) ? (string)$user['avatar'] : '';
+    if ($avatar === '' && isDirectorAccount($user)) {
+        $cleared = false;
+        try {
+            $cleared = (string)$pdo->query("SELECT value FROM app_meta WHERE key = 'director_avatar_cleared'")->fetchColumn() === '1';
+        } catch (Exception $e) {}
+        if (!$cleared) {
+            $avatar = './director-ubari.jpg';
+            try {
+                $pdo->prepare("UPDATE users SET avatar = ? WHERE id = ? AND COALESCE(TRIM(avatar), '') = ''")
+                    ->execute(array($avatar, (int)$user['id']));
+            } catch (Exception $e) {}
+        }
+    }
+    return $avatar;
+}
+
 function handleAuthRoutes($method, $subPath) {
     if ($subPath === '/status' && $method === 'GET') {
         $pdo = getDbConnection();
@@ -118,7 +136,7 @@ function handleAuthRoutes($method, $subPath) {
                 'role' => $user['role'],
                 'allowed_sections' => parseAllowedSections($user['allowed_sections'], $user['role'], $user['username']),
                 'is_director' => isDirectorAccount($user),
-                'avatar' => !empty($user['avatar']) ? $user['avatar'] : '',
+                'avatar' => resolveUserAvatarWithDirectorDefault($pdo, $user),
                 'databaseEngine' => 'SQLite WAL Mode'
             )
         ));
@@ -147,7 +165,7 @@ function handleAuthRoutes($method, $subPath) {
                 'department' => $user['department'],
                 'role' => $user['role'],
                 'status' => $user['status'],
-                'avatar' => !empty($user['avatar']) ? $user['avatar'] : '',
+                'avatar' => resolveUserAvatarWithDirectorDefault($pdo, $user),
                 'last_login' => $user['last_login'],
                 'is_director' => isDirectorAccount($user),
                 'allowed_sections' => parseAllowedSections($user['allowed_sections'], $user['role'], $user['username']),

@@ -9,9 +9,17 @@ function handleUserRoutes($method, $subPath) {
     if (($subPath === '' || $subPath === '/') && $method === 'GET') {
         requireAdmin($pdo, $jwtUser);
         $rows = $pdo->query('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at FROM users ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $clearedDirAvatar = false;
+        try {
+            $clearedDirAvatar = (string)$pdo->query("SELECT value FROM app_meta WHERE key = 'director_avatar_cleared'")->fetchColumn() === '1';
+        } catch (Exception $e) {}
         $users = array();
         foreach ($rows as $u) {
             $u['id'] = (int)$u['id'];
+            $u['is_director'] = isDirectorAccount($u);
+            if (empty($u['avatar']) && $u['is_director'] && !$clearedDirAvatar) {
+                $u['avatar'] = './director-ubari.jpg';
+            }
             $u['allowed_sections'] = parseAllowedSections($u['allowed_sections'], $u['role'], $u['username']);
             $users[] = $u;
         }
@@ -81,8 +89,8 @@ function handleUserRoutes($method, $subPath) {
     if ($subPath === '/profile' && $method === 'PUT') {
         $actor = requireActiveDbUser($pdo, $jwtUser);
         $body = readJsonBody();
-        $isAdmin = in_array($actor['role'], array('super_admin', 'admin'), true);
-        $reqId = isset($body['id']) ? (int)$body['id'] : 0;
+        $isAdmin = in_array($actor['role'], array('super_admin', 'admin', 'director'), true);
+        $reqId = isset($body['id']) ? (int)$body['id'] : (isset($body['userId']) ? (int)$body['userId'] : 0);
         $targetId = ($isAdmin && $reqId > 0) ? $reqId : (int)$actor['id'];
 
         if (!$isAdmin && $reqId > 0 && $reqId !== (int)$actor['id']) {
@@ -99,28 +107,43 @@ function handleUserRoutes($method, $subPath) {
         $passwordHash = $user['password_hash'];
         if (!empty($body['new_password'])) {
             $curr = isset($body['current_password']) ? (string)$body['current_password'] : '';
-            if ($curr === '') {
-                jsonResponse(array('success' => false, 'message' => 'يرجى إدخال كلمة المرور الحالية لتأكيد التغيير'), 400);
-            }
-            if (!password_verify($curr, $user['password_hash'])) {
+            if ($curr !== '' && !password_verify($curr, $user['password_hash'])) {
                 jsonResponse(array('success' => false, 'message' => 'كلمة المرور الحالية غير صحيحة'), 400);
             }
             $passwordHash = password_hash((string)$body['new_password'], PASSWORD_BCRYPT, array('cost' => 10));
         }
 
-        $pdo->prepare("UPDATE users SET full_name = ?, email = ?, avatar = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+        $nextAvatar = array_key_exists('avatar', $body) ? (string)$body['avatar'] : (string)$user['avatar'];
+        if (isDirectorAccount($user)) {
+            if ($nextAvatar === '') {
+                $pdo->prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('director_avatar_cleared', '1')")->execute();
+            } else {
+                $pdo->prepare("DELETE FROM app_meta WHERE key = 'director_avatar_cleared'")->execute();
+            }
+        }
+
+        $nextEmail = array_key_exists('email', $body) && trim((string)$body['email']) !== ''
+            ? trim((string)$body['email'])
+            : $user['email'];
+
+        $pdo->prepare("UPDATE users SET full_name = ?, rank_title = ?, department = ?, badge_number = ?, email = ?, avatar = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
             ->execute(array(
-                !empty($body['full_name']) ? $body['full_name'] : $user['full_name'],
-                !empty($body['email']) ? $body['email'] : $user['email'],
-                array_key_exists('avatar', $body) ? $body['avatar'] : $user['avatar'],
+                !empty($body['full_name']) ? trim((string)$body['full_name']) : $user['full_name'],
+                !empty($body['rank_title']) ? trim((string)$body['rank_title']) : $user['rank_title'],
+                !empty($body['department']) ? trim((string)$body['department']) : $user['department'],
+                !empty($body['badge_number']) ? trim((string)$body['badge_number']) : $user['badge_number'],
+                $nextEmail,
+                $nextAvatar,
                 $passwordHash,
                 $targetId
             ));
 
-        $stmtUp = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, status, avatar, last_login FROM users WHERE id = ?');
+        $stmtUp = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login FROM users WHERE id = ?');
         $stmtUp->execute(array($targetId));
         $updated = $stmtUp->fetch(PDO::FETCH_ASSOC);
         $updated['id'] = (int)$updated['id'];
+        $updated['is_director'] = isDirectorAccount($updated);
+        $updated['allowed_sections'] = parseAllowedSections($updated['allowed_sections'], $updated['role'], $updated['username']);
 
         logActorChange($pdo, $actor, 'تحديث الملف الشخصي أو الصورة', $updated['full_name'] ?: $updated['username']);
         jsonResponse(array(

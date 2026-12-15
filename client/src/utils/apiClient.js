@@ -4,6 +4,7 @@
  */
 
 const SERVER_URL_STORAGE_KEY = 'ubari_api_base_url';
+const DEFAULT_PRODUCTION_API_URL = 'https://ubarighatroad.ly';
 
 function normalizeServerUrl(raw) {
   const s = String(raw || '').trim().replace(/\/+$/, '');
@@ -21,7 +22,7 @@ export function getServerBaseUrl() {
         const lower = paramServer.trim().toLowerCase();
         if (lower === 'clear' || lower === 'none' || lower === 'off') {
           localStorage.removeItem(SERVER_URL_STORAGE_KEY);
-          return '';
+          return isStaticPagesHost() ? DEFAULT_PRODUCTION_API_URL : '';
         }
         const cleaned = normalizeServerUrl(paramServer);
         if (cleaned) {
@@ -47,9 +48,14 @@ export function getServerBaseUrl() {
       }
     }
     const envBase = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_BASE_URL : '';
-    return normalizeServerUrl(envBase);
-  } catch (_) {
+    const normEnv = normalizeServerUrl(envBase);
+    if (normEnv) return normEnv;
+    if (isStaticPagesHost()) {
+      return DEFAULT_PRODUCTION_API_URL;
+    }
     return '';
+  } catch (_) {
+    return isStaticPagesHost() ? DEFAULT_PRODUCTION_API_URL : '';
   }
 }
 

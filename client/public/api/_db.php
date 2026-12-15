@@ -443,7 +443,7 @@ function initializeDatabaseAndSeed(PDO $pdo, $dataDir, $schemaMarker) {
             // 1. حساب المدير الأعلى الافتراضي
             if ((int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0) {
                 $defaultHash = password_hash('admin1234', PASSWORD_BCRYPT, array('cost' => 10));
-                $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                 $stmt->execute(array(
                     'admin',
                     'director@ubari.moi.gov.ly',
@@ -454,7 +454,8 @@ function initializeDatabaseAndSeed(PDO $pdo, $dataDir, $schemaMarker) {
                     'مديرية أمن أوباري',
                     'super_admin',
                     '["all"]',
-                    'active'
+                    'active',
+                    './director-ubari.jpg'
                 ));
             }
 
