@@ -123,17 +123,25 @@ export default function PushNotificationsPanel() {
   }, [fetchStatus]);
 
   const handleSubscribeThisDevice = async () => {
+    setBanner(null);
     if (!pushSupported) {
       showBanner('error', 'هذا المتصفح لا يدعم إشعارات الدفع (Web Push).');
       return;
     }
+    if (statusData && statusData.capabilities && !statusData.capabilities.web_push_ready) {
+      const caps = statusData.capabilities;
+      showBanner(
+        'error',
+        `خادم الاستضافة لم يستوفِ شروط التشفير بعد (EC:${caps.openssl_ec ? 'OK' : 'NO'}, Derive:${caps.openssl_derive ? 'OK' : 'NO'}, GCM:${caps.aes_128_gcm ? 'OK' : 'NO'}, cURL:${caps.curl ? 'OK' : 'NO'}). استخدم قناة تيليجرام مؤقتاً أو راجع دعم OpenSSL/cURL.`
+      );
+      return;
+    }
     if (!statusData?.publicKey) {
-      showBanner('error', 'الخادم لم يوفّر مفتاح التشفير (VAPID) بعد.');
+      showBanner('error', 'الخادم لم يوفّر مفتاح التشفير (VAPID Public Key) بعد — يرجى الضغط على تحديث والمحاولة مجدداً.');
       return;
     }
 
     setBusy('subscribe');
-    setBanner(null);
     try {
       const perm = await Notification.requestPermission();
       setPermissionState(perm);
@@ -354,7 +362,7 @@ export default function PushNotificationsPanel() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
           <button
             type="button"
-            disabled={!!busy || !statusData?.capabilities?.web_push_ready}
+            disabled={!!busy || loading}
             onClick={handleSubscribeThisDevice}
             style={{
               display: 'inline-flex',
@@ -367,11 +375,12 @@ export default function PushNotificationsPanel() {
               color: '#ffffff',
               fontWeight: 800,
               fontSize: '13px',
-              cursor: 'pointer'
+              opacity: (!!busy || loading) ? 0.65 : 1,
+              cursor: (!!busy || loading) ? 'not-allowed' : 'pointer'
             }}
           >
             <Bell size={16} />
-            <span>{busy === 'subscribe' ? 'جاري التفعيل...' : currentEndpoint ? 'إعادة مزامنة هذا الجهاز' : 'تفعيل إشعارات هذا الجهاز الآن'}</span>
+            <span>{busy === 'subscribe' ? 'جاري التفعيل...' : loading ? 'جاري التحميل...' : currentEndpoint ? 'إعادة مزامنة هذا الجهاز' : 'تفعيل إشعارات هذا الجهاز الآن'}</span>
           </button>
 
           {subs.length > 0 && (

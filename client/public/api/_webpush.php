@@ -44,15 +44,43 @@ function setPushMetaValue(PDO $pdo, $key, $value) {
 function getPushCapabilities() {
     $hasEc = function_exists('openssl_pkey_new') && defined('OPENSSL_KEYTYPE_EC');
     $hasDerive = function_exists('openssl_pkey_derive');
-    $hasGcm = function_exists('openssl_encrypt') && in_array('aes-128-gcm', openssl_get_cipher_methods(true), true);
-    $hasCurl = function_exists('curl_init') && function_exists('curl_multi_init');
+    $hasGcm = function_exists('openssl_encrypt') && (
+        (@openssl_cipher_iv_length('aes-128-gcm') === 12) ||
+        in_array('aes-128-gcm', array_map('strtolower', openssl_get_cipher_methods(true)), true)
+    );
+    $hasCurl = function_exists('curl_init') && function_exists('curl_exec');
+    $hasCurlMulti = function_exists('curl_multi_init');
     return array(
         'openssl_ec' => $hasEc,
         'openssl_derive' => $hasDerive,
         'aes_128_gcm' => $hasGcm,
-        'curl_multi' => $hasCurl,
+        'curl' => $hasCurl,
+        'curl_multi' => $hasCurlMulti,
         'web_push_ready' => ($hasEc && $hasDerive && $hasGcm && $hasCurl)
     );
+}
+
+function createP256EcKeyPair() {
+    $opts = array(
+        'curve_name' => 'prime256v1',
+        'private_key_type' => OPENSSL_KEYTYPE_EC
+    );
+    $res = @openssl_pkey_new($opts);
+    if ($res) {
+        return array('key' => $res, 'config' => null);
+    }
+    $cnfPath = sys_get_temp_dir() . '/moi_ubari_openssl.cnf';
+    if (!is_file($cnfPath)) {
+        @file_put_contents($cnfPath, "[req]\ndistinguished_name = dn\n[dn]\n");
+    }
+    if (is_file($cnfPath)) {
+        $opts['config'] = $cnfPath;
+        $res = @openssl_pkey_new($opts);
+        if ($res) {
+            return array('key' => $res, 'config' => $cnfPath);
+        }
+    }
+    return array('key' => false, 'config' => null);
 }
 
 function getOrCreateVapidKeys(PDO $pdo) {
@@ -66,10 +94,8 @@ function getOrCreateVapidKeys(PDO $pdo) {
         return array('publicKey' => '', 'privatePem' => '');
     }
 
-    $res = @openssl_pkey_new(array(
-        'curve_name' => 'prime256v1',
-        'private_key_type' => OPENSSL_KEYTYPE_EC
-    ));
+    $created = createP256EcKeyPair();
+    $res = $created['key'];
     if (!$res) {
         return array('publicKey' => '', 'privatePem' => '');
     }
@@ -84,7 +110,8 @@ function getOrCreateVapidKeys(PDO $pdo) {
     $rawPub = "\x04" . substr($x, -32) . substr($y, -32);
 
     $privPem = '';
-    if (!@openssl_pkey_export($res, $privPem) || $privPem === '') {
+    $exportArgs = $created['config'] ? array('config' => $created['config']) : array();
+    if (!@openssl_pkey_export($res, $privPem, null, $exportArgs) || $privPem === '') {
         return array('publicKey' => '', 'privatePem' => '');
     }
 
@@ -177,10 +204,8 @@ function encryptWebPushAes128Gcm($payloadJson, $p256dhB64, $authB64) {
         return null;
     }
 
-    $localKey = @openssl_pkey_new(array(
-        'curve_name' => 'prime256v1',
-        'private_key_type' => OPENSSL_KEYTYPE_EC
-    ));
+    $createdLocal = createP256EcKeyPair();
+    $localKey = $createdLocal['key'];
     if (!$localKey) {
         return null;
     }
@@ -263,7 +288,8 @@ function dispatchWebPushBatch(PDO $pdo, array $subscriptions, array $payload) {
     }
 
     $jsonBody = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $mh = curl_multi_init();
+    $useMulti = !empty($caps['curl_multi']);
+    $mh = $useMulti ? curl_multi_init() : null;
     $handles = array();
 
     foreach ($subscriptions as $sub) {
@@ -290,17 +316,21 @@ function dispatchWebPushBatch(PDO $pdo, array $subscriptions, array $payload) {
             'TTL: 86400',
             'Urgency: high'
         ));
-        curl_multi_add_handle($mh, $ch);
+        if ($useMulti) {
+            curl_multi_add_handle($mh, $ch);
+        }
         $handles[] = array('ch' => $ch, 'id' => isset($sub['id']) ? (int)$sub['id'] : 0);
     }
 
-    $running = null;
-    do {
-        curl_multi_exec($mh, $running);
-        if ($running > 0) {
-            curl_multi_select($mh, 0.05);
-        }
-    } while ($running > 0);
+    if ($useMulti && !empty($handles)) {
+        $running = null;
+        do {
+            curl_multi_exec($mh, $running);
+            if ($running > 0) {
+                curl_multi_select($mh, 0.05);
+            }
+        } while ($running > 0);
+    }
 
     $delivered = 0;
     $failed = 0;
@@ -309,9 +339,14 @@ function dispatchWebPushBatch(PDO $pdo, array $subscriptions, array $payload) {
 
     foreach ($handles as $item) {
         $ch = $item['ch'];
-        $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if ($useMulti) {
+            $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_multi_remove_handle($mh, $ch);
+        } else {
+            curl_exec($ch);
+            $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        }
         $lastHttp = $http;
-        curl_multi_remove_handle($mh, $ch);
         curl_close($ch);
 
         if ($http >= 200 && $http < 300) {
@@ -327,7 +362,9 @@ function dispatchWebPushBatch(PDO $pdo, array $subscriptions, array $payload) {
             }
         }
     }
-    curl_multi_close($mh);
+    if ($useMulti) {
+        curl_multi_close($mh);
+    }
 
     $summary = array(
         'sent_at' => date('Y-m-d H:i:s'),
