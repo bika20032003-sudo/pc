@@ -130,9 +130,10 @@ export default function PushNotificationsPanel() {
     }
     if (statusData && statusData.capabilities && !statusData.capabilities.web_push_ready) {
       const caps = statusData.capabilities;
+      const transportOk = caps.http_transport ?? caps.curl;
       showBanner(
         'error',
-        `خادم الاستضافة لم يستوفِ شروط التشفير بعد (EC:${caps.openssl_ec ? 'OK' : 'NO'}, Derive:${caps.openssl_derive ? 'OK' : 'NO'}, GCM:${caps.aes_128_gcm ? 'OK' : 'NO'}, cURL:${caps.curl ? 'OK' : 'NO'}). استخدم قناة تيليجرام مؤقتاً أو راجع دعم OpenSSL/cURL.`
+        `خادم الاستضافة لم يستوفِ شروط التشفير/الإرسال بعد (EC:${caps.openssl_ec ? 'OK' : 'NO'}, Derive:${caps.openssl_derive ? 'OK' : 'NO'}, GCM:${caps.aes_128_gcm ? 'OK' : 'NO'}, HTTPS:${transportOk ? 'OK' : 'NO'}). استخدم قناة تيليجرام مؤقتاً أو راجع دعم OpenSSL/HTTPS.`
       );
       return;
     }
