@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
-import { isSecurityDirector } from '../utils/directorAccess';
+import { isSystemEngineer } from '../utils/directorAccess';
 import { printDocumentInIframe } from '../utils/printHelper';
 import PushNotificationsPanel from './PushNotificationsPanel';
 import {
@@ -49,7 +49,7 @@ function formatUptimeArabic(totalSeconds) {
 }
 
 export default function MonitoringSection({ user, onNavigateSection }) {
-  const isDirector = isSecurityDirector(user);
+  const isEngineer = isSystemEngineer(user);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const saved = sessionStorage.getItem('moi_monitoring_tab');
@@ -76,7 +76,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
   const [inspectedLog, setInspectedLog] = useState(null);
 
   const loadOverview = useCallback(async (silent = false) => {
-    if (!isDirector) return;
+    if (!isEngineer) return;
     if (!silent) setLoading(true);
     setErrorMsg('');
     try {
@@ -103,15 +103,15 @@ export default function MonitoringSection({ user, onNavigateSection }) {
     } finally {
       setLoading(false);
     }
-  }, [isDirector]);
+  }, [isEngineer]);
 
   useEffect(() => {
-    if (!isDirector) return undefined;
+    if (!isEngineer) return undefined;
     loadOverview(false);
-  }, [isDirector, loadOverview]);
+  }, [isEngineer, loadOverview]);
 
   useEffect(() => {
-    if (!isDirector || !autoRefresh) return undefined;
+    if (!isEngineer || !autoRefresh) return undefined;
     const timer = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) loadOverview(true);
     }, REFRESH_INTERVAL_MS);
@@ -121,7 +121,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
       clearInterval(timer);
       window.removeEventListener('moi-monitoring-refresh', onRefresh);
     };
-  }, [isDirector, autoRefresh, loadOverview]);
+  }, [isEngineer, autoRefresh, loadOverview]);
 
   const distinctLogUsers = useMemo(() => {
     const logs = overview?.logs || [];
@@ -164,7 +164,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
     });
   }, [overview, category, selectedUsername, searchQuery]);
 
-  if (!isDirector) {
+  if (!isEngineer) {
     return (
       <div
         dir="rtl"
@@ -181,7 +181,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
       >
         <Lock size={44} color="#dc2626" style={{ margin: '0 auto 12px' }} />
         <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#991b1b', marginBottom: '8px' }}>
-          منطقة مراقبة محظورة — خاصة بمدير الأمن فقط
+          منطقة مراقبة محظورة — خاصة بمهندس المنظومة فقط
         </h2>
         <p style={{ fontSize: '14px', color: '#475569', lineHeight: 1.7 }}>
           لا يملك حسابك صلاحية الاطلاع على إشعارات المراقبة المركزية أو سجل حركات النظام السيادي. هذه الصلاحية مقصورة حصرياً على مدير أمن أوباري.
@@ -277,7 +277,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
           <div className="title-gold-bar" />
           <div>
             <h1>مركز مراقبة المنظومة والإشعارات الأمنية</h1>
-            <span>مديرية أمن أوباري | صلاحية قيادية حصرية لسيادة مدير الأمن لمتابعة كافة الأحداث لحظياً</span>
+            <span>مديرية أمن أوباري | صلاحية تقنية حصرية لمهندس المنظومة لمتابعة كافة الأحداث والنسخ الاحتياطي</span>
           </div>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>

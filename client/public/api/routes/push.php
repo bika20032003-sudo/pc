@@ -38,11 +38,13 @@ function buildPushStatusPayload(PDO $pdo) {
 function handlePushRoutes($method, $subPath) {
     $jwtUser = requireApiAuth();
     $pdo = getDbConnection();
-    $director = requireDirectorOnly($pdo, $jwtUser);
+    $actor = requireDirectorOrEngineer($pdo, $jwtUser);
+    $isEngineer = isSystemEngineerAccount($actor);
     ensurePushSchema($pdo);
 
-    // GET /api/push/status
+    // GET /api/push/status (مركز الإشعارات: مهندس المنظومة فقط)
     if ($subPath === '/status' && $method === 'GET') {
+        requireEngineerOnly($pdo, $jwtUser);
         jsonResponse(array('success' => true, 'data' => buildPushStatusPayload($pdo)));
     }
 
@@ -87,21 +89,25 @@ function handlePushRoutes($method, $subPath) {
                 updated_at = datetime('now', 'localtime')
         ");
         $stmt->execute(array(
-            (int)$director['id'],
-            (string)$director['username'],
+            (int)$actor['id'],
+            (string)$actor['username'],
             $endpoint,
             $p256dh,
             $auth,
             $ua,
-            $deviceLabel !== '' ? $deviceLabel : 'جهاز مدير الأمن'
+            $deviceLabel !== '' ? $deviceLabel : ($isEngineer ? 'جهاز مهندس المنظومة' : 'جهاز مدير الأمن')
         ));
 
-        logActorChange($pdo, $director, 'تسجيل اشتراك جهاز للإشعارات', $deviceLabel !== '' ? $deviceLabel : parse_url($endpoint, PHP_URL_HOST));
-        jsonResponse(array(
+        logActorChange($pdo, $actor, 'تسجيل اشتراك جهاز للإشعارات', $deviceLabel !== '' ? $deviceLabel : parse_url($endpoint, PHP_URL_HOST));
+        $payloadOut = array(
             'success' => true,
             'message' => 'تم تفعيل وربط هذا الجهاز باستلام الإشعارات الفورية بنجاح',
-            'data' => buildPushStatusPayload($pdo)
-        ), 201);
+            'subscribed' => true
+        );
+        if ($isEngineer) {
+            $payloadOut['data'] = buildPushStatusPayload($pdo);
+        }
+        jsonResponse($payloadOut, 201);
     }
 
     // POST /api/push/unsubscribe
@@ -109,15 +115,21 @@ function handlePushRoutes($method, $subPath) {
         $b = readJsonBody();
         $endpoint = isset($b['endpoint']) ? trim((string)$b['endpoint']) : '';
         if ($endpoint !== '') {
-            $del = $pdo->prepare('DELETE FROM push_subscriptions WHERE endpoint = ?');
-            $del->execute(array($endpoint));
+            $del = $pdo->prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?');
+            $del->execute(array($endpoint, (int)$actor['id']));
         }
-        jsonResponse(array(
+        $payloadOut = array(
             'success' => true,
-            'message' => 'تم إلغاء اشتراك هذا الجهاز',
-            'data' => buildPushStatusPayload($pdo)
-        ));
+            'message' => 'تم إلغاء اشتراك هذا الجهاز'
+        );
+        if ($isEngineer) {
+            $payloadOut['data'] = buildPushStatusPayload($pdo);
+        }
+        jsonResponse($payloadOut);
     }
+
+    // بقية إدارة مركز الإشعارات مقتصرة على مهندس المنظومة فقط
+    requireEngineerOnly($pdo, $jwtUser);
 
     // DELETE /api/push/subscription/:id
     if (preg_match('#^/subscription/(\d+)$#', $subPath, $m) && $method === 'DELETE') {

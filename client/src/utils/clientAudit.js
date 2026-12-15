@@ -10,8 +10,9 @@ export function getCurrentActorName(user) {
 }
 
 export const ROLE_LABELS_AR = {
+  system_engineer: 'مهندس المنظومة (تحكم تقني ومراقبة ونسخ احتياطي)',
   super_admin: 'مدير عام المنظومة',
-  director: 'مدير الأمن (مراقبة وإشعارات)',
+  director: 'مدير الأمن (إشعارات وصلاحيات إدارية)',
   admin: 'مدير نظام',
   force_manager: 'مسؤول القوة العمومية',
   vehicles_manager: 'مسؤول الآليات والمركبات',

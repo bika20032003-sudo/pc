@@ -18,7 +18,7 @@ import {
   Lock
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
-import { isSecurityDirector } from '../utils/directorAccess';
+import { isSystemEngineer } from '../utils/directorAccess';
 
 const SNAPSHOT_KIND_META = {
   manual: { label: 'يدوية (فورية)', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
@@ -65,7 +65,7 @@ function arrayBufferToBase64(buffer) {
 }
 
 export default function BackupSection({ user }) {
-  const canRestore = isSecurityDirector(user) || user?.role === 'super_admin';
+  const canRestore = isSystemEngineer(user);
   const [statusData, setStatusData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState('');

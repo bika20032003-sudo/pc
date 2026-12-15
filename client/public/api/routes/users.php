@@ -17,6 +17,7 @@ function handleUserRoutes($method, $subPath) {
         foreach ($rows as $u) {
             $u['id'] = (int)$u['id'];
             $u['is_director'] = isDirectorAccount($u);
+            $u['is_engineer'] = isSystemEngineerAccount($u);
             if (empty($u['avatar']) && $u['is_director'] && !$clearedDirAvatar) {
                 $u['avatar'] = './director-ubari.jpg';
             }
@@ -53,7 +54,7 @@ function handleUserRoutes($method, $subPath) {
         $role = !empty($body['role']) ? (string)$body['role'] : 'officer';
         $allowedSections = isset($body['allowed_sections']) && is_array($body['allowed_sections'])
             ? $body['allowed_sections']
-            : ($role === 'super_admin' ? array('all') : array('dashboard', 'force'));
+            : (($role === 'super_admin' || $role === 'system_engineer') ? array('all') : array('dashboard', 'force'));
         $sectionsJson = json_encode($allowedSections, JSON_UNESCAPED_UNICODE);
 
         $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -89,7 +90,7 @@ function handleUserRoutes($method, $subPath) {
     if ($subPath === '/profile' && $method === 'PUT') {
         $actor = requireActiveDbUser($pdo, $jwtUser);
         $body = readJsonBody();
-        $isAdmin = in_array($actor['role'], array('super_admin', 'admin', 'director'), true);
+        $isAdmin = in_array($actor['role'], array('super_admin', 'admin', 'director', 'system_engineer'), true);
         $reqId = isset($body['id']) ? (int)$body['id'] : (isset($body['userId']) ? (int)$body['userId'] : 0);
         $targetId = ($isAdmin && $reqId > 0) ? $reqId : (int)$actor['id'];
 
@@ -143,6 +144,7 @@ function handleUserRoutes($method, $subPath) {
         $updated = $stmtUp->fetch(PDO::FETCH_ASSOC);
         $updated['id'] = (int)$updated['id'];
         $updated['is_director'] = isDirectorAccount($updated);
+        $updated['is_engineer'] = isSystemEngineerAccount($updated);
         $updated['allowed_sections'] = parseAllowedSections($updated['allowed_sections'], $updated['role'], $updated['username']);
 
         logActorChange($pdo, $actor, 'تحديث الملف الشخصي أو الصورة', $updated['full_name'] ?: $updated['username']);
@@ -166,6 +168,9 @@ function handleUserRoutes($method, $subPath) {
             if (!$user) {
                 jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود'), 404);
             }
+            if (isSystemEngineerAccount($user) && !isSystemEngineerAccount($actor)) {
+                jsonResponse(array('success' => false, 'message' => 'لا يمكن تعديل حساب مهندس المنظومة إلا من خلاله'), 403);
+            }
 
             $passwordHash = $user['password_hash'];
             if (array_key_exists('password', $body)) {
@@ -180,7 +185,7 @@ function handleUserRoutes($method, $subPath) {
                 : $user['email'];
             $nextRole = isset($body['role']) ? $body['role'] : $user['role'];
             $sectionsJson = array_key_exists('allowed_sections', $body)
-                ? json_encode(is_array($body['allowed_sections']) ? $body['allowed_sections'] : ($nextRole === 'super_admin' ? array('all') : array('dashboard', 'force')), JSON_UNESCAPED_UNICODE)
+                ? json_encode(is_array($body['allowed_sections']) ? $body['allowed_sections'] : (($nextRole === 'super_admin' || $nextRole === 'system_engineer') ? array('all') : array('dashboard', 'force')), JSON_UNESCAPED_UNICODE)
                 : $user['allowed_sections'];
 
             $pdo->prepare("UPDATE users SET full_name = ?, badge_number = ?, rank_title = ?, department = ?, role = ?, allowed_sections = ?, status = ?, email = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
@@ -216,11 +221,14 @@ function handleUserRoutes($method, $subPath) {
             if ($userId === 1) {
                 jsonResponse(array('success' => false, 'message' => 'لا يمكن حذف حساب المسؤول الرئيسي للنظام'), 403);
             }
-            $chk = $pdo->prepare('SELECT username, full_name FROM users WHERE id = ?');
+            $chk = $pdo->prepare('SELECT username, full_name, role, status FROM users WHERE id = ?');
             $chk->execute(array($userId));
             $target = $chk->fetch(PDO::FETCH_ASSOC);
             if (!$target) {
                 jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود'), 404);
+            }
+            if (isSystemEngineerAccount($target) && !isSystemEngineerAccount($actor)) {
+                jsonResponse(array('success' => false, 'message' => 'لا يمكن حذف حساب مهندس المنظومة'), 403);
             }
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute(array($userId));
             logActorChange($pdo, $actor, 'حذف حساب مستخدم', $target['full_name'] ?: $target['username']);

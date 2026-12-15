@@ -192,7 +192,7 @@ function buildBackupStatusPayload(PDO $pdo) {
 function handleBackupRoutes($method, $subPath) {
     $jwtUser = requireApiAuth();
     $pdo = getDbConnection();
-    $actor = requireAdmin($pdo, $jwtUser);
+    $actor = requireEngineerOnly($pdo, $jwtUser);
     $info = resolveBackupStorageInfo();
     $dbPath = $info['api_dir'] . '/data/moi_system.db';
 
@@ -322,9 +322,9 @@ function handleBackupRoutes($method, $subPath) {
         ));
     }
 
-    // POST /api/backup/restore (مدير الأمن فقط)
+    // POST /api/backup/restore (مهندس المنظومة فقط)
     if ($subPath === '/restore' && $method === 'POST') {
-        $director = requireDirectorOnly($pdo, $jwtUser);
+        $director = requireEngineerOnly($pdo, $jwtUser);
         $b = readJsonBody();
         $snapName = isset($b['snapshotFilename']) ? trim((string)$b['snapshotFilename']) : '';
         $base64Db = isset($b['base64Db']) ? trim((string)$b['base64Db']) : '';

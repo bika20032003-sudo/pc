@@ -78,7 +78,7 @@ import {
 import SidebarNav from './components/SidebarNav';
 import GlobalToast from './components/GlobalToast';
 import DirectorNotificationsBell from './components/DirectorNotificationsBell';
-import { isSecurityDirector } from './utils/directorAccess';
+import { isSecurityDirector, isSystemEngineer } from './utils/directorAccess';
 import { recordLocalAuditEvent } from './utils/clientAudit';
 
 const handleLogoImgError = (e) => {
@@ -211,12 +211,12 @@ export const SECTIONS = [
   { id: 'mail', name: 'البريد والمراسلات', icon: Mail },
   { id: 'referred', name: 'البريد المحال (تأشيرات)', icon: Share2 },
   { id: 'letters', name: 'النماذج والرسائل', icon: Send },
-  { id: 'monitoring', name: 'مراقبة المنظومة (مدير الأمن)', icon: ShieldCheck, directorOnly: true },
-  { id: 'backup', name: 'النسخ الاحتياطي والاستعادة', icon: HardDrive, directorOnly: true },
+  { id: 'monitoring', name: 'مراقبة المنظومة (مهندس المنظومة)', icon: ShieldCheck, engineerOnly: true },
+  { id: 'backup', name: 'النسخ الاحتياطي والاستعادة', icon: HardDrive, engineerOnly: true },
   { id: 'user_management', name: 'المستخدمين والصلاحيات', icon: UserCheck }
 ];
 
-const ADMIN_ALL_SECTIONS = SECTIONS.filter((s) => !s.directorOnly).map((s) => s.id);
+const ADMIN_ALL_SECTIONS = SECTIONS.filter((s) => !s.engineerOnly).map((s) => s.id);
 
 const DEFAULT_SYSTEM_USERS = [
   {
@@ -914,11 +914,14 @@ export default function App() {
 
   // Permitted Sections Filter based on user permissions
   const userAllowedSections = useMemo(() => {
+    const engineerAccess = isSystemEngineer(user);
     const directorAccess = isSecurityDirector(user);
-    const available = SECTIONS.filter((sec) => !sec.directorOnly || directorAccess);
+    const available = SECTIONS.filter((sec) => !sec.engineerOnly || engineerAccess);
     if (!user) return available;
     if (
+      engineerAccess ||
       directorAccess ||
+      user.role === 'system_engineer' ||
       user.role === 'super_admin' ||
       user.role === 'admin' ||
       user.role === 'director' ||
@@ -1052,7 +1055,9 @@ export default function App() {
   useEffect(() => {
     if (!user || !token) return;
     const isAdminOrDirector =
+      isSystemEngineer(user) ||
       isSecurityDirector(user) ||
+      user.role === 'system_engineer' ||
       user.role === 'super_admin' ||
       user.role === 'admin' ||
       user.role === 'director' ||
@@ -2479,8 +2484,10 @@ export default function App() {
   // Render Module Content Based on Active Section
   const renderContent = () => {
     // Access permission guard
-    const isSuper = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'director' || isSecurityDirector(user) || user?.username === 'admin' || user?.id === 1 || (Array.isArray(user?.allowed_sections) && user.allowed_sections.includes('all'));
-    const isAllowed = isSuper || activeSection === 'profile' || userAllowedSections.some(s => s.id === activeSection);
+    const isSuper = user?.role === 'system_engineer' || user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'director' || isSystemEngineer(user) || isSecurityDirector(user) || user?.username === 'admin' || user?.id === 1 || (Array.isArray(user?.allowed_sections) && user.allowed_sections.includes('all'));
+    const engineerAccess = isSystemEngineer(user);
+    const isRestrictedEngineerSection = activeSection === 'monitoring' || activeSection === 'backup';
+    const isAllowed = (isRestrictedEngineerSection ? engineerAccess : (isSuper || activeSection === 'profile' || userAllowedSections.some(s => s.id === activeSection)));
     if (!isAllowed) {
       return (
         <div style={{ textAlign: 'center', padding: '60px 20px', background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', margin: '20px 0' }}>
@@ -2783,14 +2790,11 @@ export default function App() {
     }
 
     if (activeSection === 'monitoring') {
-      if (!isSecurityDirector(user)) {
-        return <MonitoringSection user={user} onNavigateSection={setActiveSection} />;
-      }
-      return <MonitoringSection user={user} onNavigateSection={setActiveSection} />;
+      return isSystemEngineer(user) ? <MonitoringSection user={user} onNavigateSection={setActiveSection} /> : null;
     }
 
     if (activeSection === 'backup') {
-      return <BackupSection user={user} />;
+      return isSystemEngineer(user) ? <BackupSection user={user} /> : null;
     }
 
     if (activeSection === 'user_management') {
@@ -3732,7 +3736,7 @@ export default function App() {
                       </div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px' }}>
-                      {SECTIONS.filter(s => !s.directorOnly).map(s => {
+                      {SECTIONS.filter(s => !s.engineerOnly).map(s => {
                         const isChecked = newUserFormData.allowed_sections && (newUserFormData.allowed_sections.includes('all') || newUserFormData.allowed_sections.includes(s.id));
                         return (
                           <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', background: isChecked ? '#eff6ff' : '#ffffff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
@@ -3895,7 +3899,7 @@ export default function App() {
                       </div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px' }}>
-                      {SECTIONS.filter(s => !s.directorOnly).map(s => {
+                      {SECTIONS.filter(s => !s.engineerOnly).map(s => {
                         const isChecked = editingUserData.allowed_sections && (editingUserData.allowed_sections.includes('all') || editingUserData.allowed_sections.includes(s.id));
                         return (
                           <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', background: isChecked ? '#eff6ff' : '#ffffff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>

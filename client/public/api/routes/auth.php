@@ -136,6 +136,7 @@ function handleAuthRoutes($method, $subPath) {
                 'role' => $user['role'],
                 'allowed_sections' => parseAllowedSections($user['allowed_sections'], $user['role'], $user['username']),
                 'is_director' => isDirectorAccount($user),
+                'is_engineer' => isSystemEngineerAccount($user),
                 'avatar' => resolveUserAvatarWithDirectorDefault($pdo, $user),
                 'databaseEngine' => 'SQLite WAL Mode'
             )
@@ -168,6 +169,7 @@ function handleAuthRoutes($method, $subPath) {
                 'avatar' => resolveUserAvatarWithDirectorDefault($pdo, $user),
                 'last_login' => $user['last_login'],
                 'is_director' => isDirectorAccount($user),
+                'is_engineer' => isSystemEngineerAccount($user),
                 'allowed_sections' => parseAllowedSections($user['allowed_sections'], $user['role'], $user['username']),
                 'databaseEngine' => 'SQLite WAL Mode'
             )

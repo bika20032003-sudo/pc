@@ -12,7 +12,7 @@ import {
   BellRing
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
-import { isSecurityDirector } from '../utils/directorAccess';
+import { canReceiveDirectorNotifications, isSystemEngineer } from '../utils/directorAccess';
 import {
   buildLocalMonitoringSnapshot,
   formatArabicDateTime,
@@ -21,11 +21,25 @@ import {
 
 const POLL_INTERVAL_MS = 30000;
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNavigateSection }) {
-  const isDirector = isSecurityDirector(user);
+  const canReceive = canReceiveDirectorNotifications(user);
+  const isEngineer = isSystemEngineer(user);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
+  const [subscribingDevice, setSubscribingDevice] = useState(false);
+  const [devicePushMsg, setDevicePushMsg] = useState(null);
   const [isLiveServer, setIsLiveServer] = useState(true);
   const [payload, setPayload] = useState({
     unread_audit_count: 0,
@@ -36,7 +50,7 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
   const dropdownRef = useRef(null);
 
   const fetchNotifications = useCallback(async (silent = true) => {
-    if (!isDirector) return;
+    if (!canReceive) return;
     if (!silent) setLoading(true);
     try {
       const res = await apiFetch('/api/monitoring/notifications');
@@ -58,10 +72,10 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [isDirector]);
+  }, [canReceive]);
 
   useEffect(() => {
-    if (!isDirector) return undefined;
+    if (!canReceive) return undefined;
     fetchNotifications(true);
     const timer = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) fetchNotifications(true);
@@ -72,7 +86,7 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
       clearInterval(timer);
       window.removeEventListener('moi-monitoring-refresh', onExternalRefresh);
     };
-  }, [isDirector, fetchNotifications]);
+  }, [canReceive, fetchNotifications]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -85,7 +99,7 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [open]);
 
-  if (!isDirector) return null;
+  if (!canReceive) return null;
 
   const totalBadge = Number(payload.unread_audit_count || 0) + Number(payload.critical_alerts_count || 0);
   const hasCritical = Number(payload.critical_alerts_count || 0) > 0;
@@ -99,6 +113,59 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
     }
     await fetchNotifications(true);
     setMarkingRead(false);
+  };
+
+  const handleEnableDeviceAlertsDirect = async () => {
+    if (subscribingDevice) return;
+    setDevicePushMsg(null);
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      setDevicePushMsg({ ok: false, text: 'هذا المتصفح لا يدعم إشعارات الخلفية.' });
+      return;
+    }
+    setSubscribingDevice(true);
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setDevicePushMsg({ ok: false, text: 'يرجى السماح بالإشعارات في المتصفح.' });
+        return;
+      }
+      const keyRes = await apiFetch('/api/push/vapid-key');
+      const keyJson = await keyRes.json().catch(() => null);
+      if (!keyRes.ok || !keyJson?.publicKey) {
+        setDevicePushMsg({ ok: false, text: keyJson?.message || 'خدمة الإشعارات غير مهيأة على الخادم حالياً.' });
+        return;
+      }
+      let reg = await navigator.serviceWorker.getRegistration('./');
+      if (!reg) {
+        reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      }
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyJson.publicKey)
+        });
+      }
+      const subJson = sub.toJSON();
+      const saveRes = await executeApiMutation('/api/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({
+          endpoint: subJson.endpoint,
+          keys: subJson.keys,
+          deviceLabel: 'جهاز مدير الأمن'
+        })
+      });
+      if (saveRes.ok && saveRes.json?.success) {
+        setDevicePushMsg({ ok: true, text: 'تم تفعيل وصول الإشعارات لهذا الجهاز بنجاح.' });
+      } else {
+        setDevicePushMsg({ ok: false, text: saveRes.message || 'تعذر حفظ اشتراك الجهاز.' });
+      }
+    } catch (err) {
+      setDevicePushMsg({ ok: false, text: err?.message || 'حدث خطأ أثناء تفعيل الإشعارات.' });
+    } finally {
+      setSubscribingDevice(false);
+    }
   };
 
   const handleToggle = () => {
@@ -373,60 +440,105 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
 
           {/* Footer */}
           <div style={{ padding: '10px 12px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <button
-              type="button"
-              onClick={() => {
-                try {
-                  sessionStorage.setItem('moi_monitoring_tab', 'push');
-                } catch (_) {}
-                window.dispatchEvent(new CustomEvent('moi-open-push-panel'));
-                setOpen(false);
-                onOpenMonitoring?.();
-              }}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px',
-                borderRadius: '9px',
-                border: '1px solid #bfdbfe',
-                background: '#eff6ff',
-                color: '#1e3a8a',
-                fontSize: '12.5px',
-                fontWeight: 800,
-                cursor: 'pointer'
-              }}
-            >
-              <BellRing size={14} />
-              <span>تفعيل إشعارات الهاتف والكمبيوتر (في الخلفية)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onOpenMonitoring?.();
-              }}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '9px',
-                borderRadius: '9px',
-                border: 'none',
-                background: '#0a192f',
-                color: '#d4af37',
-                fontSize: '13px',
-                fontWeight: 800,
-                cursor: 'pointer'
-              }}
-            >
-              <span>فتح لوحة المراقبة المركزية الشاملة</span>
-              <ArrowLeft size={15} />
-            </button>
+            {isEngineer ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      sessionStorage.setItem('moi_monitoring_tab', 'push');
+                    } catch (_) {}
+                    window.dispatchEvent(new CustomEvent('moi-open-push-panel'));
+                    setOpen(false);
+                    onOpenMonitoring?.();
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '8px',
+                    borderRadius: '9px',
+                    border: '1px solid #bfdbfe',
+                    background: '#eff6ff',
+                    color: '#1e3a8a',
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <BellRing size={14} />
+                  <span>فتح مركز الإشعارات الفورية وإعداداتها</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenMonitoring?.();
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '9px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    background: '#0a192f',
+                    color: '#d4af37',
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <span>فتح لوحة المراقبة المركزية الشاملة</span>
+                  <ArrowLeft size={15} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={subscribingDevice}
+                  onClick={handleEnableDeviceAlertsDirect}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '9px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    background: '#0a192f',
+                    color: '#d4af37',
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                    cursor: subscribingDevice ? 'wait' : 'pointer'
+                  }}
+                >
+                  <BellRing size={14} />
+                  <span>{subscribingDevice ? 'جاري التفعيل...' : 'تفعيل استلام الإشعارات على هذا الجهاز'}</span>
+                </button>
+                {devicePushMsg && (
+                  <div
+                    style={{
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      textAlign: 'center',
+                      padding: '5px 8px',
+                      borderRadius: '7px',
+                      background: devicePushMsg.ok ? '#f0fdf4' : '#fef2f2',
+                      color: devicePushMsg.ok ? '#166534' : '#991b1b'
+                    }}
+                  >
+                    {devicePushMsg.text}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
