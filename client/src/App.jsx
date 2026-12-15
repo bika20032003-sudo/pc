@@ -71,7 +71,8 @@ import {
   User,
   Share2,
   Crosshair,
-  Stethoscope
+  Stethoscope,
+  HardDrive
 } from 'lucide-react';
 
 import SidebarNav from './components/SidebarNav';
@@ -192,6 +193,7 @@ const TemplatesSection = lazyWithRetry(() => import('./components/TemplatesSecti
 const CommandPaletteModal = lazyWithRetry(() => import('./components/CommandPaletteModal'));
 const EmployeeInquiryModal = lazyWithRetry(() => import('./components/EmployeeInquiryModal'));
 const MonitoringSection = lazyWithRetry(() => import('./components/MonitoringSection'));
+const BackupSection = lazyWithRetry(() => import('./components/BackupSection'));
 
 // Official Sections of Ubari Security Directorate (مديرية أمن أوباري)
 export const SECTIONS = [
@@ -210,6 +212,7 @@ export const SECTIONS = [
   { id: 'referred', name: 'البريد المحال (تأشيرات)', icon: Share2 },
   { id: 'letters', name: 'النماذج والرسائل', icon: Send },
   { id: 'monitoring', name: 'مراقبة المنظومة (مدير الأمن)', icon: ShieldCheck, directorOnly: true },
+  { id: 'backup', name: 'النسخ الاحتياطي والاستعادة', icon: HardDrive, directorOnly: true },
   { id: 'user_management', name: 'المستخدمين والصلاحيات', icon: UserCheck }
 ];
 
@@ -2784,6 +2787,10 @@ export default function App() {
         return <MonitoringSection user={user} onNavigateSection={setActiveSection} />;
       }
       return <MonitoringSection user={user} onNavigateSection={setActiveSection} />;
+    }
+
+    if (activeSection === 'backup') {
+      return <BackupSection user={user} />;
     }
 
     if (activeSection === 'user_management') {

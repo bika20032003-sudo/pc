@@ -11,7 +11,7 @@
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
   # منع الوصول المباشر للملفات الداخلية أو ملفات البيانات عبر الويب
-  RewriteRule ^api/(_|routes/) - [F,L]
+  RewriteRule ^api/(_|routes/|cron-backup\.php$) - [F,L]
 
   # 1. مسارات خاصة مباشرة (Webhook + Health)
   RewriteRule ^api/webhook-deploy\.php$ api/webhook-deploy.php [QSA,L]

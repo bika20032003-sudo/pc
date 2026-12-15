@@ -18,7 +18,8 @@ import {
   Fuel,
   Car,
   X,
-  Eye
+  Eye,
+  HardDrive
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
@@ -263,6 +264,27 @@ export default function MonitoringSection({ user, onNavigateSection }) {
           </div>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => onNavigateSection && onNavigateSection('backup')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 12px',
+              borderRadius: '999px',
+              fontSize: '12px',
+              fontWeight: 800,
+              background: 'rgba(212, 175, 55, 0.18)',
+              color: '#facc15',
+              border: '1px solid rgba(212, 175, 55, 0.45)',
+              cursor: 'pointer',
+              fontFamily: 'inherit'
+            }}
+          >
+            <HardDrive size={14} />
+            <span>النسخ الاحتياطي والاستعادة</span>
+          </button>
           <span
             style={{
               padding: '6px 12px',
