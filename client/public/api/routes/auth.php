@@ -1,0 +1,173 @@
+<?php
+// مسارات المصادقة والجلسات: /api/auth/*
+
+function handleAuthRoutes($method, $subPath) {
+    if ($subPath === '/status' && $method === 'GET') {
+        $pdo = getDbConnection();
+        $ok = (bool)$pdo->query('SELECT 1')->fetchColumn();
+        jsonResponse(array(
+            'status' => 'online',
+            'systemName' => 'منظومة مديرية أمن أوباري | وزارة الداخلية',
+            'databaseType' => 'SQLite (cPanel PDO_SQLITE High Concurrency)',
+            'databaseStatus' => $ok ? 'قاعدة بيانات SQLite المعتمدة متصلة وتعمل بكفاءة' : 'غير متصل',
+            'timestamp' => gmdate('c')
+        ));
+    }
+
+    if ($subPath === '/login' && $method === 'POST') {
+        $body = readJsonBody();
+        $identifier = isset($body['identifier']) ? trim((string)$body['identifier']) : '';
+        $password = isset($body['password']) ? (string)$body['password'] : '';
+
+        if ($identifier === '' || $password === '') {
+            jsonResponse(array(
+                'success' => false,
+                'message' => 'يرجى إدخال اسم المستخدم / البريد الإلكتروني وكلمة المرور'
+            ), 400);
+        }
+
+        $pdo = getDbConnection();
+        $normId = normalizeArabicText($identifier);
+
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE (username = ? OR email = ? OR badge_number = ? OR full_name = ?) AND status = ? LIMIT 1');
+        $stmt->execute(array($identifier, $identifier, $identifier, $identifier, 'active'));
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$user) {
+            $allUsers = $pdo->query("SELECT * FROM users WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC);
+            $lowerId = strtolower($identifier);
+            foreach ($allUsers as $u) {
+                $uUser = normalizeArabicText(isset($u['username']) ? $u['username'] : '');
+                $uEmail = strtolower(trim(isset($u['email']) ? $u['email'] : ''));
+                $uBadge = trim(isset($u['badge_number']) ? $u['badge_number'] : '');
+                $uName = normalizeArabicText(isset($u['full_name']) ? $u['full_name'] : '');
+                if ($uUser === $normId || ($uEmail !== '' && $uEmail === $lowerId) || ($uBadge !== '' && $uBadge === $identifier) || $uName === $normId) {
+                    $user = $u;
+                    break;
+                }
+            }
+        }
+
+        if (!$user) {
+            writeAuditLog($pdo, array(
+                'userId' => null,
+                'username' => $identifier ?: 'unknown',
+                'action' => 'محاولة دخول فاشلة',
+                'status' => 'failed',
+                'details' => "محاولة تسجيل دخول بحساب غير موجود أو موقوف ($identifier)"
+            ));
+            jsonResponse(array(
+                'success' => false,
+                'message' => 'بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم أو كلمة المرور'
+            ), 401);
+        }
+
+        $trimmedPass = trim($password);
+        $hash = isset($user['password_hash']) ? (string)$user['password_hash'] : '';
+        $matches = false;
+        if ($hash !== '') {
+            $matches = password_verify($trimmedPass, $hash);
+            if (!$matches && $password !== $trimmedPass) {
+                $matches = password_verify($password, $hash);
+            }
+        }
+
+        if (!$matches) {
+            writeAuditLog($pdo, array(
+                'userId' => (int)$user['id'],
+                'username' => $user['username'],
+                'action' => 'محاولة دخول فاشلة',
+                'status' => 'failed',
+                'details' => "كلمة مرور غير صحيحة للحساب ({$user['username']})"
+            ));
+            jsonResponse(array(
+                'success' => false,
+                'message' => 'كلمة المرور غير صحيحة'
+            ), 401);
+        }
+
+        $token = signJwtToken(array(
+            'id' => (int)$user['id'],
+            'username' => $user['username'],
+            'role' => $user['role'],
+            'badge_number' => $user['badge_number']
+        ), 604800);
+
+        $nowIso = gmdate('c');
+        $pdo->prepare('UPDATE users SET last_login = ? WHERE id = ?')->execute(array($nowIso, (int)$user['id']));
+        writeAuditLog($pdo, array(
+            'userId' => (int)$user['id'],
+            'username' => $user['username'],
+            'action' => 'تسجيل دخول',
+            'status' => 'success',
+            'details' => 'تم تسجيل الدخول بنجاح إلى منظومة أوباري'
+        ));
+
+        jsonResponse(array(
+            'success' => true,
+            'message' => 'تم تسجيل الدخول بنجاح',
+            'token' => $token,
+            'user' => array(
+                'id' => (int)$user['id'],
+                'username' => $user['username'],
+                'email' => $user['email'],
+                'full_name' => $user['full_name'],
+                'badge_number' => $user['badge_number'],
+                'rank_title' => $user['rank_title'],
+                'department' => $user['department'],
+                'role' => $user['role'],
+                'allowed_sections' => parseAllowedSections($user['allowed_sections'], $user['role'], $user['username']),
+                'is_director' => isDirectorAccount($user),
+                'avatar' => !empty($user['avatar']) ? $user['avatar'] : '',
+                'databaseEngine' => 'SQLite WAL Mode'
+            )
+        ));
+    }
+
+    if ($subPath === '/me' && $method === 'GET') {
+        $jwtUser = requireApiAuth();
+        $pdo = getDbConnection();
+        $stmt = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute(array((int)$jwtUser['id']));
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$user || $user['status'] !== 'active') {
+            jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود أو غير نشط'), 404);
+        }
+
+        jsonResponse(array(
+            'success' => true,
+            'user' => array(
+                'id' => (int)$user['id'],
+                'username' => $user['username'],
+                'email' => $user['email'],
+                'full_name' => $user['full_name'],
+                'badge_number' => $user['badge_number'],
+                'rank_title' => $user['rank_title'],
+                'department' => $user['department'],
+                'role' => $user['role'],
+                'status' => $user['status'],
+                'avatar' => !empty($user['avatar']) ? $user['avatar'] : '',
+                'last_login' => $user['last_login'],
+                'is_director' => isDirectorAccount($user),
+                'allowed_sections' => parseAllowedSections($user['allowed_sections'], $user['role'], $user['username']),
+                'databaseEngine' => 'SQLite WAL Mode'
+            )
+        ));
+    }
+
+    if ($subPath === '/logout' && $method === 'POST') {
+        $jwtUser = requireApiAuth();
+        $pdo = getDbConnection();
+        writeAuditLog($pdo, array(
+            'userId' => (int)$jwtUser['id'],
+            'username' => isset($jwtUser['username']) ? $jwtUser['username'] : 'system',
+            'action' => 'تسجيل خروج',
+            'status' => 'success',
+            'details' => 'قام المستخدم بتسجيل الخروج من المنظومة'
+        ));
+        jsonResponse(array('success' => true, 'message' => 'تم تسجيل الخروج وتوثيق الجلسة'));
+    }
+
+    jsonResponse(array('success' => false, 'message' => 'نقطة نهاية المصادقة غير معروفة'), 404);
+}

@@ -1,10 +1,14 @@
 <?php
 require_once __DIR__ . '/_security.php';
-sendCorsHeaders('GET, OPTIONS');
+sendCorsHeaders();
 
-echo json_encode([
+$dbAvailable = class_exists('PDO') && in_array('sqlite', PDO::getAvailableDrivers(), true);
+
+jsonResponse(array(
     'status' => 'ok',
     'ministry' => 'وزارة الداخلية - دولة ليبيا | مديرية أمن أوباري',
-    'server' => 'cPanel Production Engine',
-    'time' => date('Y-m-d H:i:s')
-], JSON_UNESCAPED_UNICODE);
+    'server' => 'cPanel Production PHP + SQLite Engine',
+    'sqliteDriver' => $dbAvailable,
+    'phpVersion' => PHP_VERSION,
+    'serverTime' => gmdate('c')
+), 200);

@@ -1,0 +1,22 @@
+# منع الوصول المباشر لملفات قاعدة البيانات والأسرار وسجلات التشغيل
+Options -Indexes
+
+<FilesMatch "\.(db|db-wal|db-shm|sqlite|sqlite3|secret|log|json|lock)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

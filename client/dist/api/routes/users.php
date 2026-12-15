@@ -1,0 +1,209 @@
+<?php
+// مسارات إدارة المستخدمين والملف الشخصي: /api/users/*
+
+function handleUserRoutes($method, $subPath) {
+    $jwtUser = requireApiAuth();
+    $pdo = getDbConnection();
+
+    // GET /api/users
+    if (($subPath === '' || $subPath === '/') && $method === 'GET') {
+        requireAdmin($pdo, $jwtUser);
+        $rows = $pdo->query('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at FROM users ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $users = array();
+        foreach ($rows as $u) {
+            $u['id'] = (int)$u['id'];
+            $u['allowed_sections'] = parseAllowedSections($u['allowed_sections'], $u['role'], $u['username']);
+            $users[] = $u;
+        }
+        jsonResponse(array(
+            'success' => true,
+            'count' => count($users),
+            'users' => $users
+        ));
+    }
+
+    // POST /api/users
+    if (($subPath === '' || $subPath === '/') && $method === 'POST') {
+        $actor = requireAdmin($pdo, $jwtUser);
+        $body = readJsonBody();
+        $cleanUsername = isset($body['username']) ? trim((string)$body['username']) : '';
+        $cleanPass = isset($body['password']) ? trim((string)$body['password']) : '';
+        $cleanFullName = isset($body['full_name']) ? trim((string)$body['full_name']) : '';
+        $cleanEmail = isset($body['email']) && trim((string)$body['email']) !== '' ? trim((string)$body['email']) : null;
+
+        if ($cleanUsername === '' || $cleanPass === '' || $cleanFullName === '') {
+            jsonResponse(array('success' => false, 'message' => 'اسم المستخدم وكلمة المرور والاسم الكامل حقول مطلوبة'), 400);
+        }
+
+        $chk = $pdo->prepare('SELECT id FROM users WHERE username = ? OR (email IS NOT NULL AND email = ?)');
+        $chk->execute(array($cleanUsername, $cleanEmail));
+        if ($chk->fetch()) {
+            jsonResponse(array('success' => false, 'message' => 'اسم المستخدم أو البريد الإلكتروني مسجل مسبقاً'), 400);
+        }
+
+        $hash = password_hash($cleanPass, PASSWORD_BCRYPT, array('cost' => 10));
+        $role = !empty($body['role']) ? (string)$body['role'] : 'officer';
+        $allowedSections = isset($body['allowed_sections']) && is_array($body['allowed_sections'])
+            ? $body['allowed_sections']
+            : ($role === 'super_admin' ? array('all') : array('dashboard', 'force'));
+        $sectionsJson = json_encode($allowedSections, JSON_UNESCAPED_UNICODE);
+
+        $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute(array(
+            $cleanUsername,
+            $cleanEmail,
+            $hash,
+            $cleanFullName,
+            !empty($body['badge_number']) ? trim((string)$body['badge_number']) : 'MOI-001',
+            !empty($body['rank_title']) ? trim((string)$body['rank_title']) : 'موظف تشغيل',
+            !empty($body['department']) ? trim((string)$body['department']) : 'مديرية أمن أوباري',
+            $role,
+            $sectionsJson,
+            !empty($body['status']) ? (string)$body['status'] : 'active'
+        ));
+
+        $newId = (int)$pdo->lastInsertId();
+        $stmtNew = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, created_at FROM users WHERE id = ?');
+        $stmtNew->execute(array($newId));
+        $newUser = $stmtNew->fetch(PDO::FETCH_ASSOC);
+        $newUser['id'] = (int)$newUser['id'];
+        $newUser['allowed_sections'] = parseAllowedSections($newUser['allowed_sections'], $newUser['role'], $newUser['username']);
+
+        logActorChange($pdo, $actor, 'إضافة مستخدم جديد', ($newUser['full_name'] ?: $cleanFullName) . " ($cleanUsername)");
+        jsonResponse(array(
+            'success' => true,
+            'message' => 'تم إضافة المستخدم بنجاح',
+            'user' => $newUser
+        ), 201);
+    }
+
+    // PUT /api/users/profile
+    if ($subPath === '/profile' && $method === 'PUT') {
+        $actor = requireActiveDbUser($pdo, $jwtUser);
+        $body = readJsonBody();
+        $isAdmin = in_array($actor['role'], array('super_admin', 'admin'), true);
+        $reqId = isset($body['id']) ? (int)$body['id'] : 0;
+        $targetId = ($isAdmin && $reqId > 0) ? $reqId : (int)$actor['id'];
+
+        if (!$isAdmin && $reqId > 0 && $reqId !== (int)$actor['id']) {
+            jsonResponse(array('success' => false, 'message' => 'غير مصرح لك بتعديل ملف مستخدم آخر'), 403);
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
+        $stmt->execute(array($targetId));
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) {
+            jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود'), 404);
+        }
+
+        $passwordHash = $user['password_hash'];
+        if (!empty($body['new_password'])) {
+            $curr = isset($body['current_password']) ? (string)$body['current_password'] : '';
+            if ($curr === '') {
+                jsonResponse(array('success' => false, 'message' => 'يرجى إدخال كلمة المرور الحالية لتأكيد التغيير'), 400);
+            }
+            if (!password_verify($curr, $user['password_hash'])) {
+                jsonResponse(array('success' => false, 'message' => 'كلمة المرور الحالية غير صحيحة'), 400);
+            }
+            $passwordHash = password_hash((string)$body['new_password'], PASSWORD_BCRYPT, array('cost' => 10));
+        }
+
+        $pdo->prepare("UPDATE users SET full_name = ?, email = ?, avatar = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+            ->execute(array(
+                !empty($body['full_name']) ? $body['full_name'] : $user['full_name'],
+                !empty($body['email']) ? $body['email'] : $user['email'],
+                array_key_exists('avatar', $body) ? $body['avatar'] : $user['avatar'],
+                $passwordHash,
+                $targetId
+            ));
+
+        $stmtUp = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, status, avatar, last_login FROM users WHERE id = ?');
+        $stmtUp->execute(array($targetId));
+        $updated = $stmtUp->fetch(PDO::FETCH_ASSOC);
+        $updated['id'] = (int)$updated['id'];
+
+        logActorChange($pdo, $actor, 'تحديث الملف الشخصي أو الصورة', $updated['full_name'] ?: $updated['username']);
+        jsonResponse(array(
+            'success' => true,
+            'message' => 'تم تحديث الملف الشخصي بنجاح',
+            'user' => $updated
+        ));
+    }
+
+    // PUT / DELETE /api/users/:id
+    if (preg_match('#^/(\d+)$#', $subPath, $mId)) {
+        $userId = (int)$mId[1];
+
+        if ($method === 'PUT') {
+            $actor = requireAdmin($pdo, $jwtUser);
+            $body = readJsonBody();
+            $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
+            $stmt->execute(array($userId));
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$user) {
+                jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود'), 404);
+            }
+
+            $passwordHash = $user['password_hash'];
+            if (array_key_exists('password', $body)) {
+                $cleanNewPass = trim((string)$body['password']);
+                if ($cleanNewPass !== '') {
+                    $passwordHash = password_hash($cleanNewPass, PASSWORD_BCRYPT, array('cost' => 10));
+                }
+            }
+
+            $nextEmail = array_key_exists('email', $body)
+                ? (trim((string)$body['email']) !== '' ? trim((string)$body['email']) : null)
+                : $user['email'];
+            $nextRole = isset($body['role']) ? $body['role'] : $user['role'];
+            $sectionsJson = array_key_exists('allowed_sections', $body)
+                ? json_encode(is_array($body['allowed_sections']) ? $body['allowed_sections'] : ($nextRole === 'super_admin' ? array('all') : array('dashboard', 'force')), JSON_UNESCAPED_UNICODE)
+                : $user['allowed_sections'];
+
+            $pdo->prepare("UPDATE users SET full_name = ?, badge_number = ?, rank_title = ?, department = ?, role = ?, allowed_sections = ?, status = ?, email = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+                ->execute(array(
+                    array_key_exists('full_name', $body) ? $body['full_name'] : $user['full_name'],
+                    array_key_exists('badge_number', $body) ? $body['badge_number'] : $user['badge_number'],
+                    array_key_exists('rank_title', $body) ? $body['rank_title'] : $user['rank_title'],
+                    array_key_exists('department', $body) ? $body['department'] : $user['department'],
+                    $nextRole,
+                    $sectionsJson,
+                    array_key_exists('status', $body) ? $body['status'] : $user['status'],
+                    $nextEmail,
+                    $passwordHash,
+                    $userId
+                ));
+
+            $stmtUp = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, updated_at FROM users WHERE id = ?');
+            $stmtUp->execute(array($userId));
+            $updated = $stmtUp->fetch(PDO::FETCH_ASSOC);
+            $updated['id'] = (int)$updated['id'];
+            $updated['allowed_sections'] = parseAllowedSections($updated['allowed_sections'], $updated['role'], $updated['username']);
+
+            logActorChange($pdo, $actor, 'تعديل بيانات أو صلاحيات مستخدم', ($updated['full_name'] ?: $updated['username']) . " ({$updated['status']})");
+            jsonResponse(array(
+                'success' => true,
+                'message' => 'تم تحديث بيانات المستخدم بنجاح',
+                'user' => $updated
+            ));
+        }
+
+        if ($method === 'DELETE') {
+            $actor = requireAdmin($pdo, $jwtUser);
+            if ($userId === 1) {
+                jsonResponse(array('success' => false, 'message' => 'لا يمكن حذف حساب المسؤول الرئيسي للنظام'), 403);
+            }
+            $chk = $pdo->prepare('SELECT username, full_name FROM users WHERE id = ?');
+            $chk->execute(array($userId));
+            $target = $chk->fetch(PDO::FETCH_ASSOC);
+            if (!$target) {
+                jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود'), 404);
+            }
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute(array($userId));
+            logActorChange($pdo, $actor, 'حذف حساب مستخدم', $target['full_name'] ?: $target['username']);
+            jsonResponse(array('success' => true, 'message' => 'تم حذف المستخدم بنجاح'));
+        }
+    }
+
+    jsonResponse(array('success' => false, 'message' => 'نقطة نهاية المستخدمين غير معروفة'), 404);
+}

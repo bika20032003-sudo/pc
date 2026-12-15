@@ -24,6 +24,11 @@ server/.env.*
 !server/.env.example
 server/src/data/moi_system.db
 server/bin/
+*.db
+*.sqlite
+*.sqlite3
 *.db-shm
 *.db-wal
+.jwt_secret
+.schema_ready*
 *.zip

@@ -30,10 +30,21 @@ export function getServerBaseUrl() {
         }
       }
     }
+    if (typeof window !== 'undefined' && /^(www\.)?ubarighatroad\.ly$/i.test(window.location?.hostname || '')) {
+      const storedOnHost = typeof localStorage !== 'undefined' ? localStorage.getItem(SERVER_URL_STORAGE_KEY) : '';
+      if (storedOnHost && /\.trycloudflare\.com/i.test(storedOnHost)) {
+        try { localStorage.removeItem(SERVER_URL_STORAGE_KEY); } catch (_) {}
+      }
+      return '';
+    }
     const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(SERVER_URL_STORAGE_KEY) : '';
     if (stored) {
-      const cleaned = normalizeServerUrl(stored);
-      if (cleaned) return cleaned;
+      if (/\.trycloudflare\.com/i.test(stored)) {
+        try { localStorage.removeItem(SERVER_URL_STORAGE_KEY); } catch (_) {}
+      } else {
+        const cleaned = normalizeServerUrl(stored);
+        if (cleaned) return cleaned;
+      }
     }
     const envBase = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_BASE_URL : '';
     return normalizeServerUrl(envBase);
