@@ -48,11 +48,34 @@ function sendCorsHeaders() {
 }
 
 function jsonResponse($payload, $status = 200) {
+    $hasQueuedPush = !empty($GLOBALS['moi_pending_push_alerts']);
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) {
+        $json = '{"success":false,"message":"Encoding error"}';
+    }
     if (!headers_sent()) {
         header('Content-Type: application/json; charset=utf-8');
+        if ($hasQueuedPush) {
+            header('Connection: close');
+            header('Content-Length: ' . strlen($json));
+        }
     }
     http_response_code((int)$status);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    echo $json;
+    if ($hasQueuedPush) {
+        if (ob_get_level() > 0) {
+            @ob_end_flush();
+        }
+        @flush();
+        if (function_exists('litespeed_finish_request')) {
+            @litespeed_finish_request();
+        } elseif (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+        }
+        if (function_exists('flushQueuedPushNotifications')) {
+            flushQueuedPushNotifications();
+        }
+    }
     exit;
 }
 
@@ -351,15 +374,27 @@ function getClientIp() {
 
 function writeAuditLog(PDO $pdo, $opts) {
     try {
+        $username = !empty($opts['username']) ? $opts['username'] : 'system';
+        $action = isset($opts['action']) ? $opts['action'] : '';
+        $details = isset($opts['details']) ? $opts['details'] : '';
+        $status = !empty($opts['status']) ? $opts['status'] : 'success';
+
         $stmt = $pdo->prepare('INSERT INTO audit_logs (user_id, username, action, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?)');
         $stmt->execute(array(
             isset($opts['userId']) ? $opts['userId'] : null,
-            !empty($opts['username']) ? $opts['username'] : 'system',
-            isset($opts['action']) ? $opts['action'] : '',
+            $username,
+            $action,
             !empty($opts['ipAddress']) ? $opts['ipAddress'] : getClientIp(),
-            !empty($opts['status']) ? $opts['status'] : 'success',
-            isset($opts['details']) ? $opts['details'] : ''
+            $status,
+            $details
         ));
+
+        if ($status === 'success' && is_file(__DIR__ . '/_webpush.php')) {
+            require_once __DIR__ . '/_webpush.php';
+            if (function_exists('queueAuditPushNotification')) {
+                queueAuditPushNotification($username, $action, $details);
+            }
+        }
     } catch (Exception $e) {
         // تجاهل صامت لفشل كتابة سجل التدقيق حتى لا تتعطل العملية الأساسية
     }

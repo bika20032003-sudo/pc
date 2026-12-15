@@ -19,12 +19,14 @@ import {
   Car,
   X,
   Eye,
-  HardDrive
+  HardDrive,
+  BellRing
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { isSecurityDirector } from '../utils/directorAccess';
 import { printDocumentInIframe } from '../utils/printHelper';
+import PushNotificationsPanel from './PushNotificationsPanel';
 import {
   ROLE_LABELS_AR,
   buildLocalMonitoringSnapshot,
@@ -48,7 +50,22 @@ function formatUptimeArabic(totalSeconds) {
 
 export default function MonitoringSection({ user, onNavigateSection }) {
   const isDirector = isSecurityDirector(user);
-  const [activeTab, setActiveTab] = useState('logs'); // 'logs' | 'users'
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('moi_monitoring_tab');
+      if (saved) {
+        sessionStorage.removeItem('moi_monitoring_tab');
+        return saved;
+      }
+    } catch (_) {}
+    return 'logs';
+  }); // 'logs' | 'users' | 'push'
+
+  useEffect(() => {
+    const onOpenPush = () => setActiveTab('push');
+    window.addEventListener('moi-open-push-panel', onOpenPush);
+    return () => window.removeEventListener('moi-open-push-panel', onOpenPush);
+  }, []);
   const [category, setCategory] = useState('all'); // 'all' | 'security' | 'writes' | 'failed'
   const [selectedUsername, setSelectedUsername] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -623,6 +640,26 @@ export default function MonitoringSection({ user, onNavigateSection }) {
             >
               نشاط المستخدمين وحالة الحسابات ({usersList.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('push')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 14px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                background: activeTab === 'push' ? '#0a192f' : '#f8fafc',
+                color: activeTab === 'push' ? '#d4af37' : '#334155',
+                fontWeight: 800,
+                fontSize: '13px',
+                cursor: 'pointer'
+              }}
+            >
+              <BellRing size={15} />
+              <span>الإشعارات الفورية للهاتف والكمبيوتر</span>
+            </button>
           </div>
 
           {activeTab === 'logs' && (
@@ -802,7 +839,7 @@ export default function MonitoringSection({ user, onNavigateSection }) {
               </table>
             </div>
           </>
-        ) : (
+        ) : activeTab === 'users' ? (
           /* Users Activity Table */
           <div className="moi-table-container" style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
@@ -855,6 +892,8 @@ export default function MonitoringSection({ user, onNavigateSection }) {
               </tbody>
             </table>
           </div>
+        ) : (
+          <PushNotificationsPanel />
         )}
       </div>
 

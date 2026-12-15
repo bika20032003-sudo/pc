@@ -120,6 +120,11 @@ try {
             handleBackupRoutes($method, $subPath);
             break;
 
+        case 'push':
+            require_once __DIR__ . '/routes/push.php';
+            handlePushRoutes($method, $subPath);
+            break;
+
         case 'dashboard':
             if ($subPath === '/stats' && $method === 'GET') {
                 require_once __DIR__ . '/routes/ops_depts_attendance_monitoring.php';

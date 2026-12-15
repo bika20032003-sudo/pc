@@ -8,7 +8,8 @@ import {
   RefreshCw,
   ArrowLeft,
   ShieldCheck,
-  Clock
+  Clock,
+  BellRing
 } from 'lucide-react';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { isSecurityDirector } from '../utils/directorAccess';
@@ -371,7 +372,36 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
           </div>
 
           {/* Footer */}
-          <div style={{ padding: '10px 12px', borderTop: '1px solid #e2e8f0', background: '#f8fafc' }}>
+          <div style={{ padding: '10px 12px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('moi_monitoring_tab', 'push');
+                } catch (_) {}
+                window.dispatchEvent(new CustomEvent('moi-open-push-panel'));
+                setOpen(false);
+                onOpenMonitoring?.();
+              }}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                padding: '8px',
+                borderRadius: '9px',
+                border: '1px solid #bfdbfe',
+                background: '#eff6ff',
+                color: '#1e3a8a',
+                fontSize: '12.5px',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              <BellRing size={14} />
+              <span>تفعيل إشعارات الهاتف والكمبيوتر (في الخلفية)</span>
+            </button>
             <button
               type="button"
               onClick={() => {
