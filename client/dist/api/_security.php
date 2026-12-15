@@ -398,12 +398,24 @@ function requireEngineerOnly(PDO $pdo, $jwtUser) {
     return $dbUser;
 }
 
+function canReceiveNotificationsAccount($user) {
+    if (!is_array($user)) {
+        return false;
+    }
+    if (isDirectorAccount($user) || isSystemEngineerAccount($user)) {
+        return true;
+    }
+    $role = isset($user['role']) ? strtolower(trim((string)$user['role'])) : '';
+    $username = isset($user['username']) ? strtolower(trim((string)$user['username'])) : '';
+    return ($role === 'super_admin' || $role === 'admin' || $username === 'admin' || (isset($user['id']) && (int)$user['id'] === 1));
+}
+
 function requireDirectorOrEngineer(PDO $pdo, $jwtUser) {
     $dbUser = requireActiveDbUser($pdo, $jwtUser);
-    if (!isDirectorAccount($dbUser) && !isSystemEngineerAccount($dbUser)) {
+    if (!canReceiveNotificationsAccount($dbUser)) {
         jsonResponse(array(
             'success' => false,
-            'message' => 'عذراً، هذا الإجراء مخصص لمدير الأمن ومهندس المنظومة فقط'
+            'message' => 'عذراً، هذا الإجراء مخصص للقيادة والمشرفين المصرح لهم باستلام الإشعارات فقط'
         ), 403);
     }
     return $dbUser;

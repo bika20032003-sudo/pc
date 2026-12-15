@@ -153,7 +153,7 @@ export default function DirectorNotificationsBell({ user, onOpenMonitoring, onNa
         body: JSON.stringify({
           endpoint: subJson.endpoint,
           keys: subJson.keys,
-          deviceLabel: 'جهاز مدير الأمن'
+          deviceLabel: user?.full_name || 'جهاز القيادة والمشرفين'
         })
       });
       if (saveRes.ok && saveRes.json?.success) {

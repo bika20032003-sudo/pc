@@ -40,5 +40,9 @@ export function isReadOnlyDirector(user) {
 }
 
 export function canReceiveDirectorNotifications(user) {
-  return isSecurityDirector(user) || isSystemEngineer(user);
+  if (!user) return false;
+  if (isSecurityDirector(user) || isSystemEngineer(user)) return true;
+  const role = String(user.role || '').trim().toLowerCase();
+  const username = String(user.username || '').trim().toLowerCase();
+  return role === 'super_admin' || role === 'admin' || username === 'admin' || Number(user.id) === 1;
 }
