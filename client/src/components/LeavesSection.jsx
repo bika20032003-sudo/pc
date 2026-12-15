@@ -323,13 +323,14 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     setModalMemberSearch('');
     setLeaveForm(prev => {
       const num = member.job_number || member.financial_number || member.national_id || '---';
-      const rank = member.rank || member.job_title || 'شرطي';
+      const rank = member.job_title || member.rank || 'شرطي';
       const dept = member.department || 'مديرية أمن أوباري';
       return {
         ...prev,
         name: member.name,
         rank: rank,
         military_number: num,
+        national_id: member.national_id || '',
         workplace: dept,
         applicant_signature: member.name
       };
@@ -434,12 +435,14 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
 
     const newLeave = {
       LeaveID: Date.now(),
-      NationalNumber: leaveForm.military_number || targetMember.national_id || targetMember.financial_number || targetMember.job_number || '---',
+      NationalNumber: targetMember.national_id || leaveForm.national_id || leaveForm.military_number || '---',
+      JobNumber: leaveForm.military_number || targetMember.job_number || targetMember.financial_number || '---',
       FullName: name,
-      Rank: leaveForm.rank || targetMember.rank || targetMember.job_title || 'شرطي',
+      Rank: leaveForm.rank || targetMember.job_title || targetMember.rank || 'شرطي',
       DepartmentName: leaveForm.workplace || targetMember.department || 'مديرية أمن أوباري',
       general_dept: leaveForm.general_dept,
       LeaveType: leaveForm.leave_type || 'سنوية',
+      Destination: leaveForm.destination || 'داخل ليبيا',
       StartDate: new Date(leaveForm.start_date).toISOString(),
       EndDate: new Date(leaveForm.end_date).toISOString(),
       TotalDays: leaveForm.total_days,
@@ -651,7 +654,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
   const generateOfficialLeaveFormHtml = (leave) => {
     const name = leave.FullName || leave.name || '';
     const rank = leave.Rank || leave.rank || 'شرطي';
-    const number = leave.NationalNumber || leave.military_number || leave.job_number || leave.financial_number || '';
+    const number = leave.JobNumber || leave.military_number || leave.job_number || leave.financial_number || leave.NationalNumber || '';
     const generalDept = leave.general_dept || leave.DepartmentName || 'مديرية أمن أوباري';
     const workplace = leave.workplace || leave.DepartmentName || 'ديوان مديرية أمن أوباري';
 
@@ -1239,26 +1242,54 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     `;
   };
 
-  // فتح نافذة تصريح الخروج في إجازة (إذن) مع تعبئة البيانات آلياً وتفعيل الطباعة المباشرة
-  const handleOpenExitPermitModal = async (leave, autoPrint = true) => {
+  // استخلاص جهة السفر المعتمدة من سجل الإجازة أو نموذج الطلب (PDF)
+  const resolveDestinationFromLeave = (leaveObj) => {
+    if (!leaveObj) return 'داخل ليبيا';
+    const explicit = String(leaveObj.Destination || leaveObj.destination || '').trim();
+    if (explicit) return explicit;
+    const notesStr = String(leaveObj.Notes || leaveObj.notes || '').trim();
+    if (notesStr) {
+      if (notesStr.includes(' - ')) {
+        const prefix = notesStr.split(' - ')[0].trim();
+        if (prefix && !prefix.includes('إجازة سنوية نظامية معتمدة')) return prefix;
+      }
+      if (/خارجية|داخل ليبيا|محلية|مصر|تونس|طرابلس|بنغازي|سبها/.test(notesStr)) {
+        return notesStr;
+      }
+    }
+    return 'داخل ليبيا';
+  };
+
+  // فتح نافذة تصريح الخروج في إجازة (إذن) مع تعبئة كافة البيانات آلياً من سجل الإجازة أو نموذج ن ش 99
+  const handleOpenExitPermitModal = async (leave, autoPrint = false) => {
+    const rawName = String(leave.FullName || leave.name || '').trim();
+    const rawNat = String(leave.NationalNumber || leave.national_id || '').trim();
+    const rawJob = String(leave.JobNumber || leave.military_number || leave.job_number || leave.financial_number || '').trim();
+    const normRawName = normalizeArabicText(rawName);
+    const isPlaceholder = (v) => !v || v === '---' || v === '-' || v === 'بلا';
+
+    // مطابقة المنتسب بدقة في القوة العمومية
+    const linkedMember = forceMembers.find((m) => {
+      if (!isPlaceholder(rawNat) && (m.national_id === rawNat || m.financial_number === rawNat || m.job_number === rawNat)) return true;
+      if (!isPlaceholder(rawJob) && (m.job_number === rawJob || m.financial_number === rawJob)) return true;
+      if (normRawName && m.name && normalizeArabicText(m.name) === normRawName) return true;
+      return false;
+    }) || forceMembers.find((m) => normRawName && m.name && (normalizeArabicText(m.name).includes(normRawName) || normRawName.includes(normalizeArabicText(m.name))));
+
     const sDate = leave.StartDate ? (leave.StartDate.slice ? leave.StartDate.slice(0, 10) : leave.StartDate) : (leave.start_date || todayStr);
     const eDate = leave.EndDate ? (leave.EndDate.slice ? leave.EndDate.slice(0, 10) : leave.EndDate) : (leave.end_date || '');
     const durationDays = leave.TotalDays || leave.total_days || 30;
 
-    // استخراج بيانات المنتسب المطابقة من القوة العمومية إن وجدت
-    const linkedMember = forceMembers.find(m => 
-      (leave.NationalNumber && (m.national_id === leave.NationalNumber || m.military_number === leave.NationalNumber || m.financial_number === leave.NationalNumber)) ||
-      (m.name && leave.FullName && (m.name === leave.FullName || m.name.includes(leave.FullName) || leave.FullName.includes(m.name)))
-    );
-
-    const nationalId = leave.NationalNumber || leave.national_id || (linkedMember ? linkedMember.national_id : '') || '---';
-    const number = leave.military_number || leave.job_number || leave.financial_number || (linkedMember ? (linkedMember.financial_number || linkedMember.military_number || linkedMember.job_number) : '') || '---';
-    const fullName = leave.FullName || leave.name || (linkedMember ? linkedMember.name : '');
-    const grade = leave.Rank || leave.rank || (linkedMember ? linkedMember.rank : 'شرطي');
-    const leaveType = leave.LeaveType || leave.leave_type || 'اجازة سنوية';
+    const nationalId = (!isPlaceholder(rawNat) ? rawNat : '') || (linkedMember ? linkedMember.national_id : '') || '---';
+    const number = (!isPlaceholder(rawJob) ? rawJob : (rawJob === 'بلا' ? 'بلا' : '')) || (linkedMember ? (linkedMember.job_number || linkedMember.financial_number) : '') || '---';
+    const fullName = rawName || (linkedMember ? linkedMember.name : '');
+    const grade = leave.Rank || leave.rank || (linkedMember ? (linkedMember.job_title || linkedMember.rank) : 'شرطي') || 'شرطي';
+    const leaveType = leave.LeaveType || leave.leave_type || 'سنوية اعتيادية';
+    const destination = resolveDestinationFromLeave(leave);
+    const issuedAt = leave.IssuedAt || leave.issued_at || leave.workplace || leave.DepartmentName || 'ديوان المديرية';
 
     // توليد رمز التحقق QR
-    const qrData = `وزارة الداخلية - مديرية أمن أوباري\nنموذج تصريح الخروج بإجازة\nالاسم: ${fullName}\nالرقم الوطني: ${nationalId}\nالرقم: ${number}\nنوع الإجازة: ${leaveType}\nالمدة: ${durationDays} يوماً\nمن: ${formatPermitDateSlash(sDate)} إلى: ${formatPermitDateSlash(eDate)}`;
+    const qrData = `وزارة الداخلية - مديرية أمن أوباري\nنموذج تصريح الخروج بإجازة\nالاسم: ${fullName}\nالرقم الوطني: ${nationalId}\nالرقم: ${number}\nنوع الإجازة: ${leaveType}\nالوجهة: ${destination}\nالمدة: ${durationDays} يوماً\nمن: ${formatPermitDateSlash(sDate)} إلى: ${formatPermitDateSlash(eDate)}`;
     let qrCodeUrl = '';
     try {
       qrCodeUrl = await QRCode.toDataURL(qrData, { width: 140, margin: 1 });
@@ -1267,12 +1298,12 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     }
 
     const permitData = {
-      leaveId: leave.LeaveID,
+      leaveId: leave.LeaveID || leave.id || null,
       FullName: fullName,
       NationalNumber: nationalId,
       Number: number,
       Grade: grade,
-      Destination: leave.Destination || leave.destination || 'داخل ليبيا',
+      Destination: destination,
       LeaveType: leaveType,
       Duration: `${durationDays} يوماً`,
       DurationDays: durationDays,
@@ -1280,7 +1311,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
       StartHour: leave.start_hour || '08:00',
       EndDate: eDate,
       EndHour: leave.end_hour || '14:00',
-      IssuedAt: leave.IssuedAt || 'ديوان المديرية',
+      IssuedAt: issuedAt,
       IssuedDate: sDate || todayStr,
       SignerRank: 'لواء',
       SignerName: 'موسى سعد البدين',
@@ -1295,19 +1326,43 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     if (autoPrint) {
       setTimeout(() => {
         handlePrintExitPermit(permitData);
-      }, 350);
+      }, 250);
     }
   };
 
-  // طباعة تصريح الخروج في إجازة
-  const handlePrintExitPermit = (permitOverride) => {
-    const permit = permitOverride && permitOverride.FullName ? permitOverride : activeExitPermit;
+  // فتح تصريح الخروج مباشرة بالبيانات المعبأة في نموذج الإجازة الحالي (ن ش 1 / 99)
+  const handleOpenExitPermitFromCurrentForm = () => {
+    const targetMember = modalSelectedMember || selectedMember || {};
+    handleOpenExitPermitModal({
+      FullName: leaveForm.name || targetMember.name || '',
+      Rank: leaveForm.rank || targetMember.job_title || targetMember.rank || 'شرطي',
+      JobNumber: leaveForm.military_number || targetMember.job_number || targetMember.financial_number || '---',
+      NationalNumber: targetMember.national_id || leaveForm.national_id || '',
+      DepartmentName: leaveForm.workplace || targetMember.department || 'ديوان المديرية',
+      LeaveType: leaveForm.leave_type || 'سنوية اعتيادية',
+      Destination: leaveForm.destination || 'داخل ليبيا',
+      TotalDays: leaveForm.total_days || 30,
+      StartDate: leaveForm.start_date,
+      EndDate: leaveForm.end_date,
+      Notes: leaveForm.notes
+    }, false);
+  };
+
+  // طباعة تصريح الخروج في إجازة (مع إعادة توليد رمز QR حسب آخر تعديل)
+  const handlePrintExitPermit = async (permitOverride) => {
+    const basePermit = (permitOverride && permitOverride.FullName !== undefined) ? permitOverride : activeExitPermit;
+    let qrCodeUrl = basePermit.qrCodeUrl || '';
+    try {
+      const durationDays = basePermit.DurationDays || String(basePermit.Duration || '30').replace(/[^\d]/g, '') || '30';
+      const qrData = `وزارة الداخلية - مديرية أمن أوباري\nنموذج تصريح الخروج بإجازة\nالاسم: ${basePermit.FullName || ''}\nالرقم الوطني: ${basePermit.NationalNumber || '---'}\nالرقم: ${basePermit.Number || '---'}\nنوع الإجازة: ${basePermit.LeaveType || ''}\nالوجهة: ${basePermit.Destination || ''}\nالمدة: ${durationDays} يوماً\nمن: ${formatPermitDateSlash(basePermit.StartDate)} إلى: ${formatPermitDateSlash(basePermit.EndDate)}`;
+      qrCodeUrl = await QRCode.toDataURL(qrData, { width: 140, margin: 1 });
+    } catch (_) {}
+    const permit = { ...basePermit, qrCodeUrl };
     try {
       const content = generateExitPermitHtml(permit);
       printDocumentInIframe(content, `تصريح خروج في إجازة - ${permit.FullName || 'إذن إجازة'}`);
     } catch (err) {
-      console.warn('تعذر الطباعة عبر الإطار، جاري التبديل للطباعة المباشرة:', err);
-      window.print();
+      console.warn('تعذر الطباعة عبر الإطار:', err);
     }
   };
 
@@ -2394,7 +2449,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '10px 20px',
+                    padding: '10px 18px',
                     background: '#1e3a8a',
                     color: '#ffffff',
                     border: 'none',
@@ -2407,6 +2462,29 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
                 >
                   <Printer size={18} />
                   <span>طباعة النموذج الرسمي (ن ش 1 / 99)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenExitPermitFromCurrentForm}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '10px 18px',
+                    background: '#0f766e',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: 900,
+                    fontSize: '14px',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 8px rgba(15,118,110,0.25)'
+                  }}
+                  title="تعبئة وفتح تصريح الخروج في إجازة (إذن) من بيانات هذا الطلب مباشرة"
+                >
+                  <FileText size={18} />
+                  <span>إصدار تصريح الخروج (إذن)</span>
                 </button>
               </div>
 
@@ -2610,58 +2688,139 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
               </div>
             </div>
 
-            {/* Quick Edit Controls Strip */}
+            {/* Full Editable Controls Strip (Synced from Leave PDF & 100% Editable) */}
             <div style={{
               background: '#f1f5f9',
               borderBottom: '1px solid #e2e8f0',
-              padding: '10px 22px',
-              display: 'flex',
-              gap: '12px',
-              flexWrap: 'wrap',
+              padding: '10px 18px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+              gap: '8px 12px',
               alignItems: 'center',
-              fontSize: '12px',
+              fontSize: '11.5px',
               flexShrink: 0
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: '220px' }}>
-                <span style={{ fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>مصرح له بالسفر إلى:</span>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>الاسم الكامل</span>
                 <input
                   type="text"
-                  value={activeExitPermit.Destination}
+                  value={activeExitPermit.FullName || ''}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, FullName: e.target.value }))}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>الرتبة</span>
+                <input
+                  type="text"
+                  value={activeExitPermit.Grade || ''}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, Grade: e.target.value }))}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>الرقم (الوظيفي / المالي)</span>
+                <input
+                  type="text"
+                  value={activeExitPermit.Number || ''}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, Number: e.target.value }))}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>الرقم الوطني</span>
+                <input
+                  type="text"
+                  value={activeExitPermit.NationalNumber || ''}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, NationalNumber: e.target.value }))}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>مصرح له بالسفر إلى</span>
+                <input
+                  type="text"
+                  value={activeExitPermit.Destination || ''}
                   onChange={(e) => setActiveExitPermit(prev => ({ ...prev, Destination: e.target.value }))}
-                  placeholder="طرابلس، سبها، داخل وخارج النطاق..."
-                  style={{ flex: 1, padding: '5px 10px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12.5px', fontWeight: 700 }}
+                  placeholder="داخل ليبيا / خارجية (جمهورية مصر العربية)..."
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
                 />
-              </div>
+              </label>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>ساعة الانطلاق:</span>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>نوع الإجازة</span>
                 <input
                   type="text"
-                  value={activeExitPermit.StartHour}
+                  value={activeExitPermit.LeaveType || ''}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, LeaveType: e.target.value }))}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>المدة (يوماً)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={activeExitPermit.DurationDays || 30}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, DurationDays: e.target.value, Duration: `${e.target.value} يوماً` }))}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>الإجازة من تاريخ</span>
+                <input
+                  type="date"
+                  value={(activeExitPermit.StartDate || '').slice(0, 10)}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, StartDate: e.target.value }))}
+                  style={{ padding: '4px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>ساعة الانطلاق</span>
+                <input
+                  type="text"
+                  value={activeExitPermit.StartHour || ''}
                   onChange={(e) => setActiveExitPermit(prev => ({ ...prev, StartHour: e.target.value }))}
-                  style={{ width: '100px', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12.5px', fontWeight: 700 }}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
                 />
-              </div>
+              </label>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>ساعة العودة:</span>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>الإجازة إلى تاريخ</span>
+                <input
+                  type="date"
+                  value={(activeExitPermit.EndDate || '').slice(0, 10)}
+                  onChange={(e) => setActiveExitPermit(prev => ({ ...prev, EndDate: e.target.value }))}
+                  style={{ padding: '4px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>ساعة العودة</span>
                 <input
                   type="text"
-                  value={activeExitPermit.EndHour}
+                  value={activeExitPermit.EndHour || ''}
                   onChange={(e) => setActiveExitPermit(prev => ({ ...prev, EndHour: e.target.value }))}
-                  style={{ width: '100px', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12.5px', fontWeight: 700 }}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
                 />
-              </div>
+              </label>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>جهة التحرير:</span>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontWeight: 800, color: '#334155' }}>
+                <span>أُعطيت له في (جهة التحرير)</span>
                 <input
                   type="text"
-                  value={activeExitPermit.IssuedAt}
+                  value={activeExitPermit.IssuedAt || ''}
                   onChange={(e) => setActiveExitPermit(prev => ({ ...prev, IssuedAt: e.target.value }))}
-                  style={{ width: '130px', padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12.5px', fontWeight: 700 }}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1.5px solid #cbd5e1', fontSize: '12px', fontWeight: 800 }}
                 />
-              </div>
+              </label>
             </div>
 
             {/* Paper Sheet View Container (Scrollable) */}
@@ -2683,52 +2842,52 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
                 direction: 'rtl',
                 boxSizing: 'border-box'
               }}>
-                {/* Top Sovereign Header (3 Columns matching 100% Official Document: Right=Pills, Center=Logo, Left=Badge) */}
-                <table style={{ width: '100%', borderCollapse: 'collapse', border: 'none', marginBottom: '12px' }}>
+                {/* Top Sovereign Header (3 Columns fit cleanly inside A4 margins) */}
+                <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', border: 'none', marginBottom: '10px' }}>
                   <tbody>
                     <tr>
                       {/* Right: Ministry & Directorate Stacked Pills */}
-                      <td style={{ verticalAlign: 'middle', width: '48%', textAlign: 'right', border: 'none', padding: 0 }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxWidth: '305px', marginRight: 0, marginLeft: 'auto' }}>
+                      <td style={{ verticalAlign: 'middle', width: '54%', textAlign: 'right', border: 'none', padding: 0 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '100%', maxWidth: '275px', marginRight: 0, marginLeft: 'auto', boxSizing: 'border-box' }}>
                           {/* Pill 1: وزارة الداخلية | MINISTRY OF THE INTERIOR */}
-                          <div style={{ background: '#e2e8f0', borderRadius: '6px', padding: '5px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div style={{ fontSize: '12px', fontWeight: 900, lineHeight: 1.15, textAlign: 'right', color: '#000000' }}>
+                          <div style={{ background: '#e2e8f0', borderRadius: '5px', padding: '4px 9px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                            <div style={{ fontSize: '11px', fontWeight: 900, lineHeight: 1.15, textAlign: 'right', color: '#000000' }}>
                               <div>وزارة</div>
                               <div>الداخلية</div>
                             </div>
-                            <div style={{ fontSize: '9px', fontWeight: 800, fontFamily: 'Arial, sans-serif', lineHeight: 1.15, textAlign: 'left', letterSpacing: '0.3px', color: '#000000' }}>
+                            <div style={{ fontSize: '8.5px', fontWeight: 800, fontFamily: 'Arial, sans-serif', lineHeight: 1.15, textAlign: 'left', letterSpacing: '0.2px', color: '#000000' }}>
                               <div>MINISTRY OF THE</div>
                               <div>INTERIOR</div>
                             </div>
                           </div>
                           {/* Pill 2: مديرية أمن أوباري | UBARI SECURITY DIRECTORATE */}
-                          <div style={{ background: '#e2e8f0', borderRadius: '6px', padding: '5px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div style={{ fontSize: '12px', fontWeight: 900, lineHeight: 1.15, textAlign: 'right', color: '#000000' }}>
+                          <div style={{ background: '#e2e8f0', borderRadius: '5px', padding: '4px 9px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                            <div style={{ fontSize: '11px', fontWeight: 900, lineHeight: 1.15, textAlign: 'right', color: '#000000' }}>
                               <div>مديرية أمن</div>
                               <div>أوباري</div>
                             </div>
-                            <div style={{ fontSize: '9px', fontWeight: 800, fontFamily: 'Arial, sans-serif', lineHeight: 1.15, textAlign: 'left', letterSpacing: '0.3px', color: '#000000' }}>
+                            <div style={{ fontSize: '8.5px', fontWeight: 800, fontFamily: 'Arial, sans-serif', lineHeight: 1.15, textAlign: 'left', letterSpacing: '0.2px', color: '#000000' }}>
                               <div>UBARI SECURITY</div>
                               <div>DIRECTORATE</div>
                             </div>
                           </div>
                           {/* Line 3: ديوان المديرية | Personnel Affairs */}
-                          <div style={{ padding: '3px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '12px', fontWeight: 800, color: '#000000' }}>ديوان المديرية</span>
-                            <span style={{ fontSize: '10px', fontWeight: 700, fontFamily: 'Arial, sans-serif', color: '#000000' }}>Personnel Affairs</span>
+                          <div style={{ padding: '2px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 800, color: '#000000' }}>ديوان المديرية</span>
+                            <span style={{ fontSize: '9.5px', fontWeight: 700, fontFamily: 'Arial, sans-serif', color: '#000000' }}>Personnel Affairs</span>
                           </div>
                         </div>
                       </td>
 
                       {/* Center: Ministry of Interior Center Crest */}
-                      <td style={{ verticalAlign: 'middle', width: '26%', textAlign: 'center', border: 'none', padding: 0 }}>
-                        <img src={MOI_LOGO_BASE64} alt="شعار وزارة الداخلية" style={{ width: '54px', height: '54px', objectFit: 'contain', display: 'inline-block' }} />
+                      <td style={{ verticalAlign: 'middle', width: '22%', textAlign: 'center', border: 'none', padding: 0 }}>
+                        <img src={MOI_LOGO_BASE64} alt="شعار وزارة الداخلية" style={{ width: '52px', height: '52px', objectFit: 'contain', display: 'inline-block' }} />
                       </td>
 
                       {/* Left: Police Crest in sharp bordered box */}
-                      <td style={{ verticalAlign: 'middle', width: '26%', textAlign: 'left', border: 'none', padding: 0 }}>
-                        <div style={{ border: '1.5px solid #000000', padding: '3px', display: 'inline-block', background: '#ffffff', width: '84px', height: '102px', boxSizing: 'border-box', textAlign: 'center' }}>
-                          <img src={MOI_LOGO_BASE64} alt="شعار الشرطة" style={{ width: '74px', height: '92px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
+                      <td style={{ verticalAlign: 'middle', width: '24%', textAlign: 'left', border: 'none', padding: 0 }}>
+                        <div style={{ border: '1.5px solid #000000', padding: '3px', display: 'inline-block', background: '#ffffff', width: '76px', height: '92px', boxSizing: 'border-box', textAlign: 'center' }}>
+                          <img src={MOI_LOGO_BASE64} alt="شعار الشرطة" style={{ width: '68px', height: '84px', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
                         </div>
                       </td>
                     </tr>
