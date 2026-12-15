@@ -1,4 +1,4 @@
-import{i as Se,r as ze,_ as ke}from"./index-EOKX8j_T.js";import{r as S,j as e}from"./vendor-react-0RU1ubfM.js";import{MOI_LOGO_BASE64 as ue}from"./moi-logo-b64-BrJI_P2u.js";import{p as we}from"./printHelper-mE9zmE3u.js";import{X as Re,j as ie,ay as We,G as fe,i as ce,c as Ce,H as ne,I as be,a9 as oe,g as re,_ as Ie,e as $e,T as Be,Q as Te,h as ge,a6 as Ke,ak as Ae,aK as Ee,aL as Le,aM as Oe,aN as Fe,ad as He,y as De,a0 as Ne}from"./vendor-icons-CLklWD3G.js";function O(h){return h==null?"":String(h).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function x(h,v){if(v)return"";const k=String(h??"").trim();return!k||k==="-"?"":O(k)}function a(h,v,k=1,o="rtl",r="right"){const K=o==="ltr"?"left":r;return`
+import{i as Se,r as ze,_ as ke}from"./index-ciQievQQ.js";import{r as S,j as e}from"./vendor-react-0RU1ubfM.js";import{MOI_LOGO_BASE64 as ue}from"./moi-logo-b64-BrJI_P2u.js";import{p as we}from"./printHelper-oJ26BJpg.js";import{X as Re,j as ie,ay as We,G as fe,i as ce,c as Ce,H as ne,I as be,a9 as oe,g as re,_ as Ie,e as $e,T as Be,Q as Te,h as ge,a6 as Ke,ak as Ae,aK as Ee,aL as Le,aM as Oe,aN as Fe,ad as He,y as De,a0 as Ne}from"./vendor-icons-CLklWD3G.js";function O(h){return h==null?"":String(h).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function x(h,v){if(v)return"";const k=String(h??"").trim();return!k||k==="-"?"":O(k)}function a(h,v,k=1,o="rtl",r="right"){const K=o==="ltr"?"left":r;return`
     <td colspan="${k}" style="padding: 3px 4px; vertical-align: middle;">
       <div style="display: flex; align-items: center; gap: 6px; width: 100%;">
         <span style="font-size: 9.5px; font-weight: 800; color: #1e293b; white-space: nowrap; flex-shrink: 0;">
@@ -58,7 +58,7 @@ import{i as Se,r as ze,_ as ke}from"./index-EOKX8j_T.js";import{r as S,j as e}fr
     <style>
       @page {
         size: A4 portrait;
-        margin: 6mm 8mm;
+        margin: 10mm 12mm;
       }
       @media print {
         body {
@@ -70,9 +70,9 @@ import{i as Se,r as ze,_ as ke}from"./index-EOKX8j_T.js";import{r as S,j as e}fr
     </style>
     <div style="
       width: 100%;
-      max-width: 780px;
+      max-width: 182mm;
       margin: 0 auto;
-      padding: 8px 10px;
+      padding: 6px 8px;
       background: #ffffff;
       color: #0f172a;
       font-family: 'Cairo', Arial, sans-serif;

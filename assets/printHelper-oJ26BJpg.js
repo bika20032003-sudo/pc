@@ -1,15 +1,15 @@
-import{_ as h}from"./index-EOKX8j_T.js";let m="";async function x(){if(m)return m;try{m=(await h(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return m}const w=async(o,f="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();let p=o;if(p.includes("moi-logo.png")){const i=await x();i&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${i}"`))}const t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.right="0",t.style.bottom="0",t.style.width="10px",t.style.height="10px",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0.01",t.style.pointerEvents="none",document.body.appendChild(t);let l="./";if(typeof window<"u"&&window.location){const i=window.location.href.split("#")[0].split("?")[0];l=i.endsWith("/")?i:i.substring(0,i.lastIndexOf("/")+1)}const g=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(i=>i.outerHTML).join(`
+import{_ as x}from"./index-ciQievQQ.js";let l="";async function u(){if(l)return l;try{l=(await x(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return l}const y=async(a,g="وثيقة رسمية")=>{try{const n=document.getElementById("moi-print-isolated-iframe");n&&n.remove();let p=a;if(p.includes("moi-logo.png")){const i=await u();i&&(p=p.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${i}"`))}const m=!!(a&&(a.includes("size: A4 landscape")||a.includes("printable-force-roster")||a.includes("orientation-landscape")||a.includes("indictment-sheet-page"))),t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.style.position="fixed",t.style.left="-12000px",t.style.top="0",t.style.width=m?"297mm":"210mm",t.style.height=m?"210mm":"297mm",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0",t.style.pointerEvents="none",document.body.appendChild(t);let d="./";if(typeof window<"u"&&window.location){const i=window.location.href.split("#")[0].split("?")[0];d=i.endsWith("/")?i:i.substring(0,i.lastIndexOf("/")+1)}const b=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(i=>i.outerHTML).join(`
 `),r=t.contentWindow.document;r.open(),r.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8" />
-        <base href="${l}" />
-        <title>${f}</title>
+        <base href="${d}" />
+        <title>${g}</title>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800;900&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-        ${g}
+        ${b}
         <style>
           * {
             box-sizing: border-box;
@@ -72,18 +72,21 @@ import{_ as h}from"./index-EOKX8j_T.js";let m="";async function x(){if(m)return 
             display: table-footer-group !important;
           }
           @page {
-            size: ${o&&(o.includes("size: A4 landscape")||o.includes("printable-force-roster")||o.includes("orientation-landscape")||o.includes("indictment-sheet-page"))?"A4 landscape":"A4 portrait"};
-            margin: ${o&&(o.includes("size: A4 landscape")||o.includes("printable-force-roster")||o.includes("orientation-landscape")||o.includes("indictment-sheet-page"))?"6mm 8mm":"10mm 12mm"};
+            size: ${m?"A4 landscape":"A4 portrait"} !important;
+            margin: ${m?"8mm 10mm":"12mm 14mm"} !important;
           }
           html, body {
             margin: 0 !important;
             padding: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
             background: #ffffff !important;
             color: #000000 !important;
             font-family: 'Cairo', 'Amiri', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
             direction: rtl !important;
             overflow: visible !important;
             height: auto !important;
+            min-height: 0 !important;
           }
           .sheet-container {
             width: 100%;
@@ -93,49 +96,56 @@ import{_ as h}from"./index-EOKX8j_T.js";let m="";async function x(){if(m)return 
             break-inside: avoid !important;
           }
           #official-letter-to-print,
-          #official-template-to-print,
+          #official-template-to-print {
+            min-height: 262mm !important;
+          }
           .official-a4-letter-sheet {
             position: relative !important;
             box-shadow: none !important;
             border: none !important;
             margin: 0 auto !important;
             width: 100% !important;
-            max-width: 186mm !important;
-            min-height: 273mm !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
             height: auto !important;
-            padding: 3mm 5mm !important;
+            padding: 2mm 4mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
             display: flex !important;
             flex-direction: column !important;
             direction: rtl !important;
+            overflow: visible !important;
           }
-          /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Strict 1-page A4) */
+          /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Clean 1-page A4 within margins) */
           #official-leave-form-99,
           .official-leave-form-sheet {
             display: block !important;
             width: 100% !important;
-            max-width: 186mm !important;
-            min-height: auto !important;
-            max-height: 275mm !important;
+            max-width: 178mm !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            height: auto !important;
             margin: 0 auto !important;
-            padding: 0 !important;
+            padding: 2mm 3mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
             position: relative !important;
             direction: rtl !important;
             font-family: 'Cairo', Arial, sans-serif !important;
-            font-size: 13px !important;
-            line-height: 1.8 !important;
+            font-size: 12px !important;
+            line-height: 1.55 !important;
             box-shadow: none !important;
             border: none !important;
+            overflow: visible !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           #official-leave-form-99 table,
           .official-leave-form-sheet table {
+            width: 100% !important;
+            max-width: 100% !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
@@ -143,11 +153,12 @@ import{_ as h}from"./index-EOKX8j_T.js";let m="";async function x(){if(m)return 
           .official-exit-permit-sheet {
             display: block !important;
             width: 100% !important;
-            max-width: 186mm !important;
-            min-height: auto !important;
-            max-height: 275mm !important;
+            max-width: 178mm !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            height: auto !important;
             margin: 0 auto !important;
-            padding: 0 !important;
+            padding: 2mm 3mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -156,11 +167,14 @@ import{_ as h}from"./index-EOKX8j_T.js";let m="";async function x(){if(m)return 
             font-family: 'Cairo', Arial, sans-serif !important;
             box-shadow: none !important;
             border: none !important;
+            overflow: visible !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           #moi-exit-permit-to-print table,
           .official-exit-permit-sheet table {
+            width: 100% !important;
+            max-width: 100% !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             border-collapse: collapse !important;
@@ -569,4 +583,4 @@ import{_ as h}from"./index-EOKX8j_T.js";let m="";async function x(){if(m)return 
         ${p}
       </body>
       </html>
-    `),r.close();let d=!1;const b=()=>{if(!d){d=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(i){console.warn("Iframe print error, attempting popup print fallback:",i);try{const a=window.open("","_blank");a?(a.document.write(r.documentElement.outerHTML),a.document.close(),a.focus(),setTimeout(()=>{a.print(),a.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},s=async()=>{try{const i=Array.from(r.querySelectorAll("img")).map(e=>e.complete?Promise.resolve():new Promise(c=>{e.addEventListener("load",c,{once:!0}),e.addEventListener("error",c,{once:!0})})),a=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([a,...i]),new Promise(e=>setTimeout(e,650))])}catch{}b()};t.onload=()=>{setTimeout(s,80)},setTimeout(s,500)}catch(n){console.error("Iframe creation error:",n)}};export{w as p};
+    `),r.close();let s=!1;const h=()=>{if(!s){s=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(i){console.warn("Iframe print error, attempting popup print fallback:",i);try{const o=window.open("","_blank");o?(o.document.write(r.documentElement.outerHTML),o.document.close(),o.focus(),setTimeout(()=>{o.print(),o.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},c=async()=>{try{const i=Array.from(r.querySelectorAll("img")).map(e=>e.complete?Promise.resolve():new Promise(f=>{e.addEventListener("load",f,{once:!0}),e.addEventListener("error",f,{once:!0})})),o=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([o,...i]),new Promise(e=>setTimeout(e,650))])}catch{}h()};t.onload=()=>{setTimeout(c,80)},setTimeout(c,500)}catch(n){console.error("Iframe creation error:",n)}};export{y as p};
