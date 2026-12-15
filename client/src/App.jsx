@@ -1102,11 +1102,24 @@ export default function App() {
     };
   }, [user, token]);
 
-  // Auto-discover latest live central server on boot & when new server tunnel is found
+  // Auto-discover latest live central server on boot & upgrade stale local-only tokens cleanly
   useEffect(() => {
     let active = true;
     ensureLiveServerUrl(false).then((info) => {
-      if (active) setServerSyncLive(Boolean(info?.connected));
+      if (!active) return;
+      const connected = Boolean(info?.connected);
+      setServerSyncLive(connected);
+      if (connected && user && token && !String(token).startsWith('eyJ')) {
+        try {
+          sessionStorage.removeItem('moi_session_active');
+          localStorage.removeItem('moi_token');
+          localStorage.removeItem('moi_user');
+        } catch (_) {}
+        setToken('');
+        setUser(null);
+        setShowAdminLogin(true);
+        setErrorMessage('تم ربط الخادم المركزي بنجاح — يرجى تسجيل الدخول الآن لتفعيل المزامنة الكاملة.');
+      }
     });
     const onDiscovered = () => {
       if (!active) return;
@@ -1121,7 +1134,7 @@ export default function App() {
       active = false;
       window.removeEventListener('moi-server-discovered', onDiscovered);
     };
-  }, [fetchForceFromServer]);
+  }, [fetchForceFromServer, user, token]);
 
   // Fetch sync force from API only when authenticated, loading static bundle lazily ONLY if offline & uncached
   useEffect(() => {
@@ -1206,24 +1219,38 @@ export default function App() {
 
     const normId = normalizeArabicText(cleanId);
 
-    // 1. Ensure live central server discovery before login so devices with old cached tunnel URLs reconnect seamlessly
-    await ensureLiveServerUrl(false);
+    // 1. Ensure live central server discovery before login (retry once with forced server-config lookup on hiccup)
+    let discovery = await ensureLiveServerUrl(false);
 
     let backendResponded = false;
+    const attemptServerLogin = async () => {
+      if (isUnlinkedStaticHost()) return null;
+      const response = await fetch(resolveApiUrl('/api/auth/login'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: cleanId, password: cleanPass })
+      });
+      const contentType = response.headers.get('content-type') || '';
+      const isJsonApi = contentType.includes('application/json');
+      if (isJsonApi && response.status !== 404) {
+        return { response, data: await response.json() };
+      }
+      return null;
+    };
+
     if (!isUnlinkedStaticHost()) {
       try {
-        const response = await fetch(resolveApiUrl('/api/auth/login'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: cleanId, password: cleanPass })
-        });
+        let authAttempt = await attemptServerLogin().catch(() => null);
+        if (!authAttempt) {
+          discovery = await ensureLiveServerUrl(true);
+          if (!isUnlinkedStaticHost()) {
+            authAttempt = await attemptServerLogin().catch(() => null);
+          }
+        }
 
-        const contentType = response.headers.get('content-type') || '';
-        const isJsonApi = contentType.includes('application/json');
-
-        if (isJsonApi && response.status !== 404) {
+        if (authAttempt) {
+          const { response, data } = authAttempt;
           backendResponded = true;
-          const data = await response.json();
 
           if (!response.ok || !data.success || !data.user) {
             recordLocalAuditEvent({
@@ -1275,6 +1302,7 @@ export default function App() {
             allowed_sections: userSections,
             avatar: userAvatar
           };
+          setServerSyncLive(true);
           setUser(loggedUser);
           setActiveSection(userSections[0] || 'force');
           const tok = data.token || `moi-token-${loggedUser.id}-${Date.now()}`;
@@ -1298,6 +1326,14 @@ export default function App() {
     }
 
     if (backendResponded) {
+      setIsLoading(false);
+      return;
+    }
+
+    // Never silently fall back to local-token when running on GitHub Pages with an active/configured server link
+    if (isStaticPagesHost() && (discovery?.connected || getServerBaseUrl())) {
+      setServerSyncLive(false);
+      setErrorMessage('تعذر الاتصال بالخادم المركزي حالياً للتحقق من الدخول. يرجى المحاولة مرة أخرى بعد لحظات.');
       setIsLoading(false);
       return;
     }
