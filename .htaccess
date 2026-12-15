@@ -6,14 +6,19 @@
   RewriteEngine On
   RewriteBase /
 
-  # 1. مسارات الـ API المدعومة في بيئة cPanel المشتركة
-  RewriteRule ^api/force/self-update/?$ api/force-update.php [QSA,L]
-  RewriteRule ^api/force/?$ api/get-force.php [QSA,L]
+  # تمرير ترويسة المصادقة Authorization في بيئات Apache / cPanel
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # منع الوصول المباشر للملفات الداخلية أو ملفات البيانات عبر الويب
+  RewriteRule ^api/(_|routes/) - [F,L]
+
+  # 1. مسارات خاصة مباشرة (Webhook + Health)
+  RewriteRule ^api/webhook-deploy\.php$ api/webhook-deploy.php [QSA,L]
   RewriteRule ^api/health/?$ api/health.php [QSA,L]
 
-  # 2. السماح بمسارات API الأخرى بالمرور
-  RewriteCond %{REQUEST_URI} ^/api/ [NC]
-  RewriteRule ^ - [L]
+  # 2. توجيه كافة مسارات /api/* إلى الموزع المركزي PHP + SQLite Engine
+  RewriteRule ^api/(.*)$ api/router.php?__route=$1 [QSA,L]
 
   # 3. توجيه ملفات النظام الثابتة مباشرة إذا كانت موجودة
   RewriteCond %{REQUEST_FILENAME} -f [OR]

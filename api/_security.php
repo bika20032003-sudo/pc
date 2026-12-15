@@ -1,157 +1,394 @@
 <?php
-/**
- * Shared security, CORS, JWT verification, and atomic JSON I/O helpers for PHP endpoints.
- */
+// الوحدة الأمنية الموحدة لمنظومة مديرية أمن أوباري - وزارة الداخلية
+// متوافقة مع PHP 7.4+ و PHP 8.x
 
-function sendCorsHeaders($allowedMethods = 'GET, POST, OPTIONS') {
-    header('Content-Type: application/json; charset=utf-8');
-    header('X-Content-Type-Options: nosniff');
-    header('X-Frame-Options: SAMEORIGIN');
+@date_default_timezone_set('Africa/Tripoli');
+if (function_exists('mb_internal_encoding')) {
+    @mb_internal_encoding('UTF-8');
+}
+if (!function_exists('mb_substr')) {
+    function mb_substr($str, $start, $length = null, $encoding = 'UTF-8') {
+        return $length === null ? substr((string)$str, $start) : substr((string)$str, $start, $length);
+    }
+}
 
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    $allowedExact = [
+function getCorsAllowedOrigins() {
+    return array(
+        'https://ubarighatroad.ly',
+        'https://www.ubarighatroad.ly',
+        'https://bika20032003-sudo.github.io',
         'http://localhost:5173',
         'http://127.0.0.1:5173',
         'http://localhost:5050',
-        'http://127.0.0.1:5050',
-        'https://bika20032003-sudo.github.io',
-        'https://ubarighatroad.ly',
-        'http://ubarighatroad.ly',
-        'https://www.ubarighatroad.ly',
-        'http://www.ubarighatroad.ly',
-    ];
+        'http://127.0.0.1:5050'
+    );
+}
 
-    $isAllowed = false;
-    if (!empty($origin)) {
-        if (in_array($origin, $allowedExact, true)) {
-            $isAllowed = true;
-        } elseif (preg_match('/^https:\/\/[a-z0-9.-]+\.ts\.net(:\d+)?$/i', $origin)) {
-            $isAllowed = true;
-        } elseif (preg_match('/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i', $origin)) {
-            $isAllowed = true;
-        }
-    }
+function sendCorsHeaders() {
+    $origin = isset($_SERVER['HTTP_ORIGIN']) ? trim($_SERVER['HTTP_ORIGIN']) : '';
+    $allowed = getCorsAllowedOrigins();
 
-    if ($isAllowed) {
-        header("Access-Control-Allow-Origin: {$origin}");
+    if ($origin !== '' && in_array($origin, $allowed, true)) {
+        header("Access-Control-Allow-Origin: $origin");
         header('Vary: Origin');
+    } elseif ($origin === '') {
+        header('Access-Control-Allow-Origin: https://ubarighatroad.ly');
     }
 
-    header("Access-Control-Allow-Methods: {$allowedMethods}");
-    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-CSRF-Token');
+    header('Access-Control-Allow-Credentials: true');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
-    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
-        http_response_code(200);
+    if (isset($_SERVER['REQUEST_METHOD']) && strtoupper($_SERVER['REQUEST_METHOD']) === 'OPTIONS') {
+        http_response_code(204);
         exit;
     }
 }
 
-function getBearerToken() {
-    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (empty($auth) && function_exists('apache_request_headers')) {
-        $headers = apache_request_headers();
-        $auth = $headers['Authorization'] ?? $headers['authorization'] ?? '';
+function jsonResponse($payload, $status = 200) {
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
     }
-    if (preg_match('/Bearer\s+(.+)/i', $auth, $matches)) {
-        return trim($matches[1]);
-    }
-    return '';
+    http_response_code((int)$status);
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
 }
 
-function base64UrlDecode($input) {
-    $remainder = strlen($input) % 4;
-    if ($remainder) {
-        $input .= str_repeat('=', 4 - $remainder);
+function readJsonBody() {
+    $raw = file_get_contents('php://input');
+    if ($raw === false || trim($raw) === '') {
+        return array();
     }
-    return base64_decode(strtr($input, '-_', '+/'));
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        return array();
+    }
+    return $decoded;
+}
+
+function base64UrlEncode($data) {
+    return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+}
+
+function base64UrlDecode($data) {
+    $remainder = strlen($data) % 4;
+    if ($remainder) {
+        $data .= str_repeat('=', 4 - $remainder);
+    }
+    return base64_decode(strtr($data, '-_', '+/'));
+}
+
+function getJwtSecret() {
+    $envSecret = getenv('JWT_SECRET');
+    if ($envSecret && strlen(trim($envSecret)) >= 16) {
+        return trim($envSecret);
+    }
+    if (isset($_ENV['JWT_SECRET']) && strlen(trim($_ENV['JWT_SECRET'])) >= 16) {
+        return trim($_ENV['JWT_SECRET']);
+    }
+
+    $secretDir = __DIR__ . '/data';
+    if (!is_dir($secretDir)) {
+        @mkdir($secretDir, 0755, true);
+    }
+    $secretFile = $secretDir . '/.jwt_secret';
+    if (is_file($secretFile)) {
+        $stored = @file_get_contents($secretFile);
+        if ($stored !== false && strlen(trim($stored)) >= 32) {
+            return trim($stored);
+        }
+    }
+
+    // توليد سر تشفير عشوائي CSPRNG وحفظه محلياً بشكل محمي بعيداً عن Git
+    if (function_exists('random_bytes')) {
+        $generated = bin2hex(random_bytes(32));
+    } elseif (function_exists('openssl_random_pseudo_bytes')) {
+        $generated = bin2hex(openssl_random_pseudo_bytes(32));
+    } else {
+        $generated = hash('sha256', uniqid('moi_ubari_', true) . mt_rand() . __FILE__);
+    }
+
+    @file_put_contents($secretFile, $generated, LOCK_EX);
+    @chmod($secretFile, 0600);
+    return $generated;
+}
+
+function signJwtToken($payload, $ttlSeconds = 604800) {
+    $now = time();
+    $body = array_merge($payload, array(
+        'iat' => $now,
+        'exp' => $now + (int)$ttlSeconds
+    ));
+    $headerJson = json_encode(array('alg' => 'HS256', 'typ' => 'JWT'));
+    $payloadJson = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+    $segments = array(
+        base64UrlEncode($headerJson),
+        base64UrlEncode($payloadJson)
+    );
+    $signingInput = implode('.', $segments);
+    $signature = hash_hmac('sha256', $signingInput, getJwtSecret(), true);
+    $segments[] = base64UrlEncode($signature);
+
+    return implode('.', $segments);
 }
 
 function verifyJwtToken($token, $secret) {
     $parts = explode('.', $token);
-    if (count($parts) !== 3) return null;
-    [$headerB64, $payloadB64, $sigB64] = $parts;
-    $expectedSig = hash_hmac('sha256', "{$headerB64}.{$payloadB64}", $secret, true);
-    $actualSig = base64UrlDecode($sigB64);
-    if (!$actualSig || !hash_equals($expectedSig, $actualSig)) {
+    if (count($parts) !== 3) {
         return null;
     }
+
+    list($headerB64, $payloadB64, $sigB64) = $parts;
+    $header = json_decode(base64UrlDecode($headerB64), true);
     $payload = json_decode(base64UrlDecode($payloadB64), true);
-    if (!is_array($payload)) return null;
-    if (isset($payload['exp']) && time() > intval($payload['exp'])) {
+    $sig = base64UrlDecode($sigB64);
+
+    if (!is_array($header) || !is_array($payload) || $sig === false) {
         return null;
     }
+    if (!isset($header['alg']) || $header['alg'] !== 'HS256') {
+        return null;
+    }
+
+    $expected = hash_hmac('sha256', $headerB64 . '.' . $payloadB64, $secret, true);
+    if (!hash_equals($expected, $sig)) {
+        return null;
+    }
+
+    if (isset($payload['exp']) && time() > (int)$payload['exp']) {
+        return null;
+    }
+
     return $payload;
+}
+
+function getBearerToken() {
+    $headers = array();
+    if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
+        $headers[] = $_SERVER['HTTP_AUTHORIZATION'];
+    }
+    if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $headers[] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+    }
+    if (function_exists('apache_request_headers')) {
+        $apacheHeaders = @apache_request_headers();
+        if (is_array($apacheHeaders)) {
+            foreach ($apacheHeaders as $k => $v) {
+                if (strtolower($k) === 'authorization') {
+                    $headers[] = $v;
+                }
+            }
+        }
+    }
+
+    foreach ($headers as $hdr) {
+        if (preg_match('/Bearer\s+(.+)/i', $hdr, $matches)) {
+            return trim($matches[1]);
+        }
+    }
+    return null;
 }
 
 function requireApiAuth() {
     $token = getBearerToken();
-    if (empty($token)) {
-        http_response_code(401);
-        echo json_encode(['success' => false, 'message' => 'جلسة غير مصرح بها. يرجى تسجيل الدخول أولاً'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-
-    $secret = getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? '');
-    if (empty($secret)) {
-        http_response_code(503);
-        echo json_encode([
+    if (!$token) {
+        jsonResponse(array(
             'success' => false,
-            'message' => 'الخدمة غير متاحة: مفتاح التحقق JWT_SECRET غير مهيأ في بيئة الخادم'
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
+            'message' => 'جلسة غير مصرح بها. يرجى تسجيل الدخول أولاً'
+        ), 401);
     }
 
-    $claims = verifyJwtToken($token, $secret);
-    if (!$claims) {
-        http_response_code(401);
-        echo json_encode(['success' => false, 'message' => 'انتهت صلاحية الجلسة أو التوكن غير صالح'], JSON_UNESCAPED_UNICODE);
-        exit;
+    $decoded = verifyJwtToken($token, getJwtSecret());
+    if (!$decoded || !isset($decoded['id'])) {
+        jsonResponse(array(
+            'success' => false,
+            'message' => 'انتهت صلاحية جلسة العمل أو أن التوكن غير صالح'
+        ), 401);
     }
-    return $claims;
+
+    return $decoded;
 }
 
-function normalizeDigits($str) {
-    if (!$str) return '';
-    $arabic = ['٠','١','٢','٣','٤','٥','٦','٧','٨','٩'];
-    $english = ['0','1','2','3','4','5','6','7','8','9'];
-    $str = str_replace($arabic, $english, strval($str));
-    return preg_replace('/[^0-9]/', '', $str);
+function normalizeArabicText($text) {
+    if ($text === null || $text === '') {
+        return '';
+    }
+    $s = trim((string)$text);
+    // حذف التشكيل والتطويل
+    $s = preg_replace('/[\x{0640}\x{064B}-\x{065F}\x{0670}]/u', '', $s);
+    // توحيد الألف
+    $s = preg_replace('/[إأآاٱ]/u', 'ا', $s);
+    // توحيد التاء المربوطة
+    $s = preg_replace('/ة/u', 'ه', $s);
+    // توحيد الياء والألف المقصورة
+    $s = preg_replace('/[ىي]/u', 'ي', $s);
+    // توحيد الهمزات على الواو والياء
+    $s = preg_replace('/ؤ/u', 'و', $s);
+    $s = preg_replace('/ئ/u', 'ي', $s);
+    if (function_exists('mb_strtolower')) {
+        return mb_strtolower($s, 'UTF-8');
+    }
+    return strtolower($s);
 }
 
-/**
- * Atomic JSON read-modify-write under exclusive file lock (prevents TOCTOU races).
- */
-function withLockedJsonFile($filePath, callable $mutator) {
-    $dir = dirname($filePath);
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0755, true);
+function normalizeDigits($value) {
+    if ($value === null) {
+        return '';
     }
+    $eastern = array('٠','١','٢','٣','٤','٥','٦','٧','٨','٩','۰','۱','۲','۳','۴','۵','۶','۷','۸','۹');
+    $western = array('0','1','2','3','4','5','6','7','8','9','0','1','2','3','4','5','6','7','8','9');
+    $str = str_replace($eastern, $western, (string)$value);
+    return preg_replace('/\D+/', '', $str);
+}
 
-    $fp = fopen($filePath, 'c+');
-    if (!$fp) {
-        return ['ok' => false, 'error' => 'تعذر فتح ملف البيانات'];
+function parseAllowedSections($rawSections, $role = '', $username = '') {
+    if ($rawSections !== null && $rawSections !== '') {
+        if (is_array($rawSections)) {
+            return $rawSections;
+        }
+        $decoded = json_decode((string)$rawSections, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
     }
-
-    if (!flock($fp, LOCK_EX)) {
-        fclose($fp);
-        return ['ok' => false, 'error' => 'تعذر قفل ملف البيانات'];
+    if ($role === 'super_admin' || $role === 'admin' || strtolower((string)$username) === 'admin') {
+        return array('all');
     }
+    return array('dashboard', 'force');
+}
 
-    $raw = stream_get_contents($fp);
-    $list = json_decode($raw ?: '[]', true);
-    if (!is_array($list)) {
-        $list = [];
+function isDirectorAccount($user) {
+    if (!is_array($user)) {
+        return false;
     }
-
-    $result = $mutator($list);
-    if (!empty($result['save'])) {
-        ftruncate($fp, 0);
-        rewind($fp);
-        fwrite($fp, json_encode($result['list'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        fflush($fp);
+    if (isset($user['status']) && $user['status'] !== '' && $user['status'] !== 'active') {
+        return false;
     }
+    if ((isset($user['id']) && (int)$user['id'] === 1) || (isset($user['username']) && strtolower((string)$user['username']) === 'admin')) {
+        return true;
+    }
+    $role = isset($user['role']) ? $user['role'] : '';
+    if ($role === 'super_admin' || $role === 'director') {
+        return true;
+    }
+    $rankNorm = normalizeArabicText(isset($user['rank_title']) ? $user['rank_title'] : '');
+    return (strpos($rankNorm, 'مدير امن') !== false || strpos($rankNorm, 'مدير الامن') !== false);
+}
 
-    flock($fp, LOCK_UN);
-    fclose($fp);
-    return $result;
+function requireActiveDbUser(PDO $pdo, $jwtUser) {
+    $uid = isset($jwtUser['id']) ? (int)$jwtUser['id'] : 0;
+    if ($uid <= 0) {
+        jsonResponse(array('success' => false, 'message' => 'يتطلب هذا الإجراء تسجيل الدخول'), 401);
+    }
+    $stmt = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE id = ? LIMIT 1');
+    $stmt->execute(array($uid));
+    $dbUser = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$dbUser || $dbUser['status'] !== 'active') {
+        jsonResponse(array('success' => false, 'message' => 'الحساب موقوف أو غير موجود'), 401);
+    }
+    return $dbUser;
+}
+
+function requireAdmin(PDO $pdo, $jwtUser) {
+    $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    $sections = parseAllowedSections($dbUser['allowed_sections'], $dbUser['role'], $dbUser['username']);
+    $hasFull = in_array($dbUser['role'], array('super_admin', 'admin', 'director'), true)
+        || in_array('all', $sections, true)
+        || in_array('user_management', $sections, true);
+    if (!$hasFull) {
+        jsonResponse(array(
+            'success' => false,
+            'message' => 'عذراً، هذا الإجراء مخصص للقيادة والمسؤولين ذوي الصلاحيات الكاملة فقط'
+        ), 403);
+    }
+    return $dbUser;
+}
+
+function requireSectionAccess(PDO $pdo, $jwtUser, $allowedSectionIds) {
+    $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    if (in_array($dbUser['role'], array('super_admin', 'admin', 'director'), true)) {
+        return $dbUser;
+    }
+    $sections = parseAllowedSections($dbUser['allowed_sections'], $dbUser['role'], $dbUser['username']);
+    if (in_array('all', $sections, true)) {
+        return $dbUser;
+    }
+    foreach ((array)$allowedSectionIds as $sec) {
+        if (in_array($sec, $sections, true)) {
+            return $dbUser;
+        }
+    }
+    jsonResponse(array(
+        'success' => false,
+        'message' => 'عذراً، لا تملك صلاحية الوصول إلى هذا القسم في المنظومة'
+    ), 403);
+}
+
+function requireDirectorOnly(PDO $pdo, $jwtUser) {
+    $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    if (!isDirectorAccount($dbUser)) {
+        jsonResponse(array(
+            'success' => false,
+            'message' => 'عذراً، لوحة مراقبة المنظومة والإشعارات مخصصة حصرياً لسيادة مدير الأمن فقط'
+        ), 403);
+    }
+    return $dbUser;
+}
+
+function getClientIp() {
+    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+        return $_SERVER['HTTP_CF_CONNECTING_IP'];
+    }
+    if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        $parts = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
+        return trim($parts[0]);
+    }
+    return isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '127.0.0.1';
+}
+
+function writeAuditLog(PDO $pdo, $opts) {
+    try {
+        $stmt = $pdo->prepare('INSERT INTO audit_logs (user_id, username, action, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?)');
+        $stmt->execute(array(
+            isset($opts['userId']) ? $opts['userId'] : null,
+            !empty($opts['username']) ? $opts['username'] : 'system',
+            isset($opts['action']) ? $opts['action'] : '',
+            !empty($opts['ipAddress']) ? $opts['ipAddress'] : getClientIp(),
+            !empty($opts['status']) ? $opts['status'] : 'success',
+            isset($opts['details']) ? $opts['details'] : ''
+        ));
+    } catch (Exception $e) {
+        // تجاهل صامت لفشل كتابة سجل التدقيق حتى لا تتعطل العملية الأساسية
+    }
+}
+
+function logActorChange(PDO $pdo, $actor, $action, $details = '', $status = 'success') {
+    writeAuditLog($pdo, array(
+        'userId' => is_array($actor) && isset($actor['id']) ? $actor['id'] : null,
+        'username' => is_array($actor) && !empty($actor['username']) ? $actor['username'] : 'system',
+        'action' => $action,
+        'ipAddress' => getClientIp(),
+        'status' => $status,
+        'details' => $details
+    ));
+}
+
+function parsePagination($query, $defaultLimit = null, $maxLimit = 5000) {
+    $hasLimit = isset($query['limit']) && $query['limit'] !== '';
+    $rawLimit = $hasLimit ? (int)$query['limit'] : $defaultLimit;
+    if (!$rawLimit || $rawLimit <= 0) {
+        return array('enabled' => false, 'limit' => null, 'page' => 1, 'offset' => 0);
+    }
+    $limit = min(max(1, $rawLimit), (int)$maxLimit);
+    $rawPage = isset($query['page']) ? (int)$query['page'] : 1;
+    $page = $rawPage < 1 ? 1 : $rawPage;
+    return array(
+        'enabled' => true,
+        'limit' => $limit,
+        'page' => $page,
+        'offset' => ($page - 1) * $limit
+    );
 }
