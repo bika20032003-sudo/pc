@@ -38,9 +38,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin requests (Cloudflare tunnel API, Google Fonts, etc.) or any /api/ path
+  // Never intercept cross-origin requests (Cloudflare tunnel API, Google Fonts, etc.), /api/ paths, or server-config.json
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.includes('/api/')) return;
+  if (url.pathname.includes('/api/') || url.pathname.includes('server-config.json')) return;
 
   // 1. Navigation / HTML shell: serve cached index.html immediately (<5ms), refresh in background
   const isNav =

@@ -2,7 +2,9 @@ import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspens
 import { normalizeArabicText } from './utils/arabicUtils.js';
 import {
   apiFetch,
+  ensureLiveServerUrl,
   executeApiMutation,
+  FORCE_DELETED_IDS_KEY,
   getAuthToken,
   getOfflineDeletedForceIds,
   getServerBaseUrl,
@@ -418,6 +420,9 @@ export default function App() {
   // Carousel Slide State
   const [activeSlide, setActiveSlide] = useState(0);
 
+  // Auto-discover latest live central server URL on mount and track live central connection state
+  const [serverSyncLive, setServerSyncLive] = useState(true);
+
   // Global Notification Banner State
   const [notificationMsg, setNotificationMsg] = useState('');
   const lastForceSyncRef = useRef(0);
@@ -447,14 +452,14 @@ export default function App() {
     const activeToken = getAuthToken();
     if (!activeToken) return false;
     const nowMs = Date.now();
-    if (silent && forceCountRef.current > 0 && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 30000) {
+    if (silent && forceCountRef.current > 0 && lastForceSyncRef.current && (nowMs - lastForceSyncRef.current) < 10000) {
       return true;
     }
     lastForceSyncRef.current = nowMs;
     const requestEpoch = forceMutationEpochRef.current;
 
     try {
-      // Support lightweight SQLite endpoint (?lite=1 + version fingerprint for 90-byte 0-lag no-op polls)
+      // Support lightweight SQLite endpoint (?lite=1 + version fingerprint for 88-byte 0-lag polls)
       const curVer = (silent && forceCountRef.current > 0 && lastForceVersionRef.current) ? `&version=${encodeURIComponent(lastForceVersionRef.current)}` : '';
       const endpoints = [`api/force?lite=1${curVer}`, `/api/force?lite=1${curVer}`, 'api/get-force.php', '/api/get-force.php'];
       let res = null;
@@ -475,7 +480,14 @@ export default function App() {
           }
         } catch (e) { }
       }
-      if (!res) return false;
+      if (!res) {
+        setServerSyncLive(false);
+        ensureLiveServerUrl(true).then((info) => {
+          if (info?.connected) setServerSyncLive(true);
+        });
+        return false;
+      }
+      setServerSyncLive(true);
       if (forceMutationEpochRef.current !== requestEpoch) {
         return true;
       }
@@ -492,6 +504,9 @@ export default function App() {
       }
       const rawList = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : null);
       const isPhpStaticFallback = matchedEp.includes('.php');
+      if (!isPhpStaticFallback) {
+        try { localStorage.removeItem(FORCE_DELETED_IDS_KEY); } catch (_) {}
+      }
       const offlineDeleted = isPhpStaticFallback ? getOfflineDeletedForceIds() : new Set();
       const list = rawList
         ? (offlineDeleted.size > 0 ? rawList.filter((m) => m && !offlineDeleted.has(String(m.id))) : rawList)
@@ -1087,6 +1102,27 @@ export default function App() {
     };
   }, [user, token]);
 
+  // Auto-discover latest live central server on boot & when new server tunnel is found
+  useEffect(() => {
+    let active = true;
+    ensureLiveServerUrl(false).then((info) => {
+      if (active) setServerSyncLive(Boolean(info?.connected));
+    });
+    const onDiscovered = () => {
+      if (!active) return;
+      setServerSyncLive(true);
+      lastForceSyncRef.current = 0;
+      lastForceVersionRef.current = '';
+      try { localStorage.removeItem('ubari_force_version'); } catch (_) {}
+      fetchForceFromServer(true);
+    };
+    window.addEventListener('moi-server-discovered', onDiscovered);
+    return () => {
+      active = false;
+      window.removeEventListener('moi-server-discovered', onDiscovered);
+    };
+  }, [fetchForceFromServer]);
+
   // Fetch sync force from API only when authenticated, loading static bundle lazily ONLY if offline & uncached
   useEffect(() => {
     if (!user || !token) return;
@@ -1102,7 +1138,7 @@ export default function App() {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchForceFromServer(true);
       }
-    }, 60000);
+    }, 15000);
     const handleTabResumeSync = () => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchForceFromServer(true);
@@ -1170,7 +1206,9 @@ export default function App() {
 
     const normId = normalizeArabicText(cleanId);
 
-    // 1. First attempt login through backend API (skip network round-trip only if unlinked static github.io)
+    // 1. Ensure live central server discovery before login so devices with old cached tunnel URLs reconnect seamlessly
+    await ensureLiveServerUrl(false);
+
     let backendResponded = false;
     if (!isUnlinkedStaticHost()) {
       try {
@@ -3094,6 +3132,66 @@ export default function App() {
               </button>
             </div>
           </header>
+
+          {/* Clear non-silent alert when device is not connected to central SQLite server */}
+          {(!serverSyncLive || !String(token || '').startsWith('eyJ')) && (
+            <div style={{
+              margin: '12px 24px 0',
+              padding: '10px 16px',
+              background: '#fef2f2',
+              border: '1.5px solid #fecaca',
+              borderRadius: '10px',
+              color: '#991b1b',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px',
+              fontSize: '13px',
+              fontWeight: 700
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <AlertCircle size={17} color="#dc2626" />
+                <span>
+                  {!String(token || '').startsWith('eyJ')
+                    ? 'تنبيه المزامنة: تم تسجيل الدخول محلياً دون خادم مركزي؛ التعديلات والحذف لن تنتقل للأجهزة الأخرى حتى إعادة تسجيل الدخول على الخادم.'
+                    : 'تنبيه المزامنة: تعذر الاتصال بالخادم المركزي حالياً؛ قد لا تظهر تعديلات الأجهزة الأخرى حتى استعادة الاتصال.'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const info = await ensureLiveServerUrl(true);
+                    if (info?.connected) {
+                      setServerSyncLive(true);
+                      if (!String(token || '').startsWith('eyJ')) {
+                        handleLogout();
+                        setShowAdminLogin(true);
+                        setErrorMessage('تم اكتشاف الخادم المركزي بنجاح. يرجى تسجيل الدخول الآن لتفعيل المزامنة الفورية.');
+                      } else {
+                        await fetchForceFromServer(false);
+                      }
+                    } else {
+                      promptConfigureServerUrl();
+                    }
+                  }}
+                  style={{
+                    background: '#dc2626',
+                    color: '#ffffff',
+                    border: 'none',
+                    padding: '6px 12px',
+                    borderRadius: '7px',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  إعادة الربط والمزامنة الآن
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Dynamic Module View */}
           <div className="dashboard-content">

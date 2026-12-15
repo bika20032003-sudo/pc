@@ -97,6 +97,73 @@ export function isUnlinkedStaticHost() {
   return isStaticPagesHost() && !getServerBaseUrl();
 }
 
+async function pingServerHealth(baseUrl, timeoutMs = 3500) {
+  const clean = normalizeServerUrl(baseUrl);
+  if (!clean && isStaticPagesHost()) return false;
+  const healthUrl = clean ? `${clean}/api/health` : '/api/health';
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(healthUrl, { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
+    if (!res.ok) return false;
+    const ct = res.headers?.get('content-type') || '';
+    if (!ct.includes('application/json')) return false;
+    const json = await res.json().catch(() => null);
+    return json?.status === 'ok';
+  } catch (_) {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+let activeDiscoveryPromise = null;
+
+/**
+ * Automatically discovers and locks onto the latest live central server URL
+ * from server-config.json when running on GitHub Pages with an empty or expired tunnel URL.
+ */
+export async function ensureLiveServerUrl(forceRefresh = false) {
+  if (activeDiscoveryPromise && !forceRefresh) return activeDiscoveryPromise;
+
+  const run = async () => {
+    const currentBase = getServerBaseUrl();
+    if (currentBase) {
+      const ok = await pingServerHealth(currentBase, 3500);
+      if (ok) return { connected: true, baseUrl: currentBase };
+    } else if (!isStaticPagesHost()) {
+      const okLocal = await pingServerHealth('', 2500);
+      if (okLocal) return { connected: true, baseUrl: '' };
+    }
+
+    // Current stored URL is missing or unreachable (e.g. old quick-tunnel restarted): discover latest from server-config.json
+    if (typeof window !== 'undefined') {
+      try {
+        const cfgRes = await fetch(`./server-config.json?nocache=${Date.now()}`, { cache: 'no-store' });
+        if (cfgRes.ok) {
+          const cfg = await cfgRes.json().catch(() => null);
+          const candidate = normalizeServerUrl(cfg?.apiBaseUrl || '');
+          if (candidate && candidate !== currentBase) {
+            const okCandidate = await pingServerHealth(candidate, 4500);
+            if (okCandidate) {
+              setServerBaseUrl(candidate);
+              window.dispatchEvent(new CustomEvent('moi-server-discovered', { detail: { baseUrl: candidate } }));
+              return { connected: true, baseUrl: candidate, updated: true };
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    return { connected: false, baseUrl: currentBase };
+  };
+
+  activeDiscoveryPromise = run().finally(() => {
+    activeDiscoveryPromise = null;
+  });
+  return activeDiscoveryPromise;
+}
+
 export function resolveApiUrl(url) {
   if (typeof url !== 'string') return url;
   const trimmed = url.trim();
