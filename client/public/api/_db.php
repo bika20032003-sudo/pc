@@ -50,7 +50,68 @@ function getDbConnection($reset = false) {
         ensureEngineerAccountSeeded($pdo, $engineerSeedMarker);
     }
 
+    $directorSplitMarker = $dataDir . '/.director_abdulsamad_split_v1';
+    if (!is_file($directorSplitMarker)) {
+        ensureDirectorAndAbdulsamadSplit($pdo, $directorSplitMarker);
+    }
+
     return $pdo;
+}
+
+function ensureDirectorAndAbdulsamadSplit(PDO $pdo, $markerPath) {
+    try {
+        // 1. تحديث الحساب الرئيسي (admin / id=1) إلى عبدالصمد موسى محمد الشيخ الانصارى وفصله عن لقب وهوية مدير الأمن
+        $adminStmt = $pdo->query("SELECT id, email, avatar FROM users WHERE id = 1 OR username = 'admin' LIMIT 1");
+        $adminRow = $adminStmt->fetch(PDO::FETCH_ASSOC);
+        if ($adminRow) {
+            $nextAvatar = (isset($adminRow['avatar']) && $adminRow['avatar'] === './director-ubari.jpg') ? '' : (isset($adminRow['avatar']) ? $adminRow['avatar'] : '');
+            $nextEmail = 'admin@moi.gov.ly';
+            $dupEmail = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1');
+            $dupEmail->execute(array($nextEmail, (int)$adminRow['id']));
+            if ($dupEmail->fetch()) {
+                $nextEmail = isset($adminRow['email']) ? $adminRow['email'] : null;
+            }
+            $pdo->prepare("UPDATE users SET full_name = ?, rank_title = ?, department = ?, role = 'super_admin', allowed_sections = '[\"all\"]', email = ?, avatar = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+                ->execute(array(
+                    'عبدالصمد موسى محمد الشيخ الانصارى',
+                    'مشرف المنظومة والإدارة العامة',
+                    'ديوان مديرية أمن أوباري',
+                    $nextEmail,
+                    $nextAvatar,
+                    (int)$adminRow['id']
+                ));
+        }
+
+        // 2. إنشاء حساب مستقل خاص بمدير الأمن بصلاحية المشاهدة والإشعارات فقط
+        $dirChk = $pdo->query("SELECT id FROM users WHERE username = 'director' OR role = 'director' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        if (!$dirChk) {
+            $dirEmail = 'director@ubari.moi.gov.ly';
+            $emailBusy = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+            $emailBusy->execute(array($dirEmail));
+            if ($emailBusy->fetch()) {
+                $dirEmail = null;
+            }
+            $viewOnlySections = '["dashboard","operations","decisions","force","departments","vehicles","fuel","weapons","leaves","clinic","penalties","mail","referred","letters"]';
+            $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute(array(
+                    'director',
+                    $dirEmail,
+                    '$2a$10$utlxep.XbJdsgaem2LP2Su/dHPiUeEjfH6CE0aFvhzePriz4uHzf2',
+                    'لواء / موسى سعد محمد البدين',
+                    'MOI-10492',
+                    'لواء شرطة / مدير أمن أوباري',
+                    'مكتب مدير أمن أوباري',
+                    'director',
+                    $viewOnlySections,
+                    'active',
+                    './director-ubari.jpg'
+                ));
+        }
+
+        @file_put_contents($markerPath, date('c'), LOCK_EX);
+    } catch (Exception $e) {
+        // تجاهل آمن في حال القراءة فقط
+    }
 }
 
 function ensureEngineerAccountSeeded(PDO $pdo, $markerPath) {
@@ -480,9 +541,9 @@ function initializeDatabaseAndSeed(PDO $pdo, $dataDir, $schemaMarker) {
                 $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                 $stmt->execute(array(
                     'admin',
-                    'director@ubari.moi.gov.ly',
+                    'admin@moi.gov.ly',
                     $defaultHash,
-                    'لواء / موسى سعد محمد البدين',
+                    'عبدالصمد موسى محمد الشيخ الانصارى',
                     'MOI-001',
                     'لواء شرطة / مدير أمن أوباري',
                     'مديرية أمن أوباري',

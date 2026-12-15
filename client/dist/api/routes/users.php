@@ -18,6 +18,7 @@ function handleUserRoutes($method, $subPath) {
             $u['id'] = (int)$u['id'];
             $u['is_director'] = isDirectorAccount($u);
             $u['is_engineer'] = isSystemEngineerAccount($u);
+            $u['is_readonly'] = isReadOnlyDirectorAccount($u);
             if (empty($u['avatar']) && $u['is_director'] && !$clearedDirAvatar) {
                 $u['avatar'] = './director-ubari.jpg';
             }

@@ -14,22 +14,29 @@ export function isSystemEngineer(user) {
 }
 
 /**
- * التحقق الحصري من هوية مدير الأمن على مستوى الواجهة الأمامية
+ * التحقق الحصري من هوية مدير الأمن على مستوى الواجهة الأمامية (حساب مشاهدة وإشعارات فقط)
  */
 export function isSecurityDirector(user) {
   if (!user) return false;
   if (isSystemEngineer(user)) return false;
-  if (user.is_director === true) return true;
-  if (Number(user.id) === 1) return true;
 
   const username = String(user.username || '').trim().toLowerCase();
   const role = String(user.role || '').trim().toLowerCase();
-  if (username === 'admin' || role === 'super_admin' || role === 'director') {
+  if (username === 'admin' || Number(user.id) === 1 || role === 'super_admin') {
+    return false;
+  }
+  if (user.is_director === true || role === 'director' || username === 'director') {
     return true;
   }
 
   const normRank = normalizeArabicText(user.rank_title || '');
   return normRank.includes('مدير امن') || normRank.includes('مدير الامن');
+}
+
+export function isReadOnlyDirector(user) {
+  if (!user) return false;
+  if (isSystemEngineer(user)) return false;
+  return Boolean(user.is_readonly === true || isSecurityDirector(user));
 }
 
 export function canReceiveDirectorNotifications(user) {

@@ -6942,3 +6942,17 @@ body {
   70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
   100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
+
+/* وضع المشاهدة فقط لحساب مدير الأمن (إخفاء أزرار الإضافة والتعديل والحذف والاستيراد) */
+.moi-readonly-view .btn-toolbar-import,
+.moi-readonly-view .btn-toolbar-save,
+.moi-readonly-view .btn-save-record,
+.moi-readonly-view .btn-save-and-print,
+.moi-readonly-view .btn-save-doc-edits,
+.moi-readonly-view .btn-danger-confirm,
+.moi-readonly-view .bulk-selection-bar,
+.moi-readonly-view button[title*="حذف"],
+.moi-readonly-view button[title*="تعديل"],
+.moi-readonly-view button[title*="إضافة"] {
+  display: none !important;
+}

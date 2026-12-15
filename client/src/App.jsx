@@ -78,7 +78,7 @@ import {
 import SidebarNav from './components/SidebarNav';
 import GlobalToast from './components/GlobalToast';
 import DirectorNotificationsBell from './components/DirectorNotificationsBell';
-import { isSecurityDirector, isSystemEngineer } from './utils/directorAccess';
+import { isSecurityDirector, isSystemEngineer, isReadOnlyDirector } from './utils/directorAccess';
 import { recordLocalAuditEvent } from './utils/clientAudit';
 
 const handleLogoImgError = (e) => {
@@ -223,9 +223,9 @@ const DEFAULT_SYSTEM_USERS = [
     id: 1,
     username: 'admin',
     email: 'admin@moi.gov.ly',
-    full_name: 'سيادة اللواء / موسى سعد محمد البدين',
+    full_name: 'عبدالصمد موسى محمد الشيخ الانصارى',
     badge_number: 'MOI-10492',
-    rank_title: 'لواء شرطة / مدير أمن أوباري',
+    rank_title: 'مشرف المنظومة والإدارة العامة',
     department: 'ديوان مديرية أمن أوباري',
     role: 'super_admin',
     role_label: 'مدير عام المنظومة (صلاحيات سيادية كاملة)',
@@ -915,16 +915,17 @@ export default function App() {
   // Permitted Sections Filter based on user permissions
   const userAllowedSections = useMemo(() => {
     const engineerAccess = isSystemEngineer(user);
-    const directorAccess = isSecurityDirector(user);
+    const readOnlyDirector = isReadOnlyDirector(user);
     const available = SECTIONS.filter((sec) => !sec.engineerOnly || engineerAccess);
     if (!user) return available;
+    if (readOnlyDirector) {
+      return available.filter((sec) => sec.id !== 'user_management');
+    }
     if (
       engineerAccess ||
-      directorAccess ||
       user.role === 'system_engineer' ||
       user.role === 'super_admin' ||
       user.role === 'admin' ||
-      user.role === 'director' ||
       user.username === 'admin' ||
       user.id === 1 ||
       (Array.isArray(user.allowed_sections) && user.allowed_sections.includes('all'))
@@ -1056,11 +1057,9 @@ export default function App() {
     if (!user || !token) return;
     const isAdminOrDirector =
       isSystemEngineer(user) ||
-      isSecurityDirector(user) ||
       user.role === 'system_engineer' ||
       user.role === 'super_admin' ||
       user.role === 'admin' ||
-      user.role === 'director' ||
       user.username === 'admin' ||
       user.id === 1 ||
       (Array.isArray(user.allowed_sections) &&
@@ -1553,16 +1552,16 @@ export default function App() {
 
     // 3. Static offline default commander account (verified strictly via SHA-256 digest)
     if (
-      (normId === 'admin' || normId.includes('موسى') || normId.includes('البدين')) &&
+      (normId === 'admin' || normId.includes('عبدالصمد') || normId.includes('الانصار')) &&
       passDigest === DEFAULT_SYSTEM_USERS[0].password_sha256
     ) {
       const adminUser = {
         id: 1,
         username: 'admin',
-        full_name: 'سيادة اللواء / موسى سعد محمد البدين',
+        full_name: 'عبدالصمد موسى محمد الشيخ الانصارى',
         badge_number: 'MOI-10492',
-        rank_title: 'لواء شرطة / رئيس مركز العمليات والتحكم',
-        department: 'مديرية أمن أوباري',
+        rank_title: 'مشرف المنظومة والإدارة العامة',
+        department: 'ديوان مديرية أمن أوباري',
         role: 'super_admin',
         role_label: 'مدير عام المنظومة (صلاحيات سيادية كاملة)',
         allowed_sections: ['all'],
@@ -2484,8 +2483,9 @@ export default function App() {
   // Render Module Content Based on Active Section
   const renderContent = () => {
     // Access permission guard
-    const isSuper = user?.role === 'system_engineer' || user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'director' || isSystemEngineer(user) || isSecurityDirector(user) || user?.username === 'admin' || user?.id === 1 || (Array.isArray(user?.allowed_sections) && user.allowed_sections.includes('all'));
     const engineerAccess = isSystemEngineer(user);
+    const readOnlyDirector = isReadOnlyDirector(user);
+    const isSuper = !readOnlyDirector && (user?.role === 'system_engineer' || user?.role === 'super_admin' || user?.role === 'admin' || engineerAccess || user?.username === 'admin' || user?.id === 1 || (Array.isArray(user?.allowed_sections) && user.allowed_sections.includes('all')));
     const isRestrictedEngineerSection = activeSection === 'monitoring' || activeSection === 'backup';
     const isAllowed = (isRestrictedEngineerSection ? engineerAccess : (isSuper || activeSection === 'profile' || userAllowedSections.some(s => s.id === activeSection)));
     if (!isAllowed) {
@@ -3352,7 +3352,29 @@ export default function App() {
           )}
 
           {/* Dynamic Module View */}
-          <div className="dashboard-content">
+          <div className={`dashboard-content${isReadOnlyDirector(user) ? ' moi-readonly-view' : ''}`}>
+            {isReadOnlyDirector(user) && (
+              <div
+                style={{
+                  marginBottom: '14px',
+                  padding: '10px 16px',
+                  borderRadius: '11px',
+                  background: 'linear-gradient(135deg, #0a192f 0%, #1e3a8a 100%)',
+                  color: '#ffffff',
+                  borderRight: '4px solid #d4af37',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  fontSize: '13px',
+                  fontWeight: 700
+                }}
+              >
+                <span>حساب سيادة مدير الأمن — صلاحية المشاهدة والمتابعة القيادية فقط (للقراءة فقط) مع وصول كافة الإشعارات الفورية</span>
+                <span style={{ color: '#facc15', fontSize: '12px' }}>عرض وطباعة فقط</span>
+              </div>
+            )}
             <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center', fontWeight: 700, color: '#1e3a8a' }}>جارٍ تحميل القسم...</div>}>
               {renderContent()}
             </Suspense>

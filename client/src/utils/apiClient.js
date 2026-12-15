@@ -289,6 +289,34 @@ export function saveLightForceMembersCache(list) {
 
 export async function executeApiMutation(url, options = {}) {
   try {
+    try {
+      const rawUser = localStorage.getItem('moi_user');
+      if (rawUser) {
+        const parsedUser = JSON.parse(rawUser);
+        const isDirectorReadOnly =
+          parsedUser &&
+          (parsedUser.is_readonly === true || String(parsedUser.role || '').toLowerCase() === 'director');
+        const cleanUrl = String(url || '').toLowerCase();
+        const allowedWrite =
+          cleanUrl.includes('/api/auth/') ||
+          cleanUrl.includes('/api/monitoring/notifications/read') ||
+          cleanUrl.includes('/api/push/subscribe') ||
+          cleanUrl.includes('/api/push/unsubscribe');
+        if (isDirectorReadOnly && !allowedWrite) {
+          return {
+            offline: false,
+            ok: false,
+            status: 403,
+            json: {
+              success: false,
+              message: 'عذراً، حساب مدير الأمن مخصص للمشاهدة واستلام الإشعارات فقط (للقراءة فقط)'
+            },
+            message: 'عذراً، حساب مدير الأمن مخصص للمشاهدة واستلام الإشعارات فقط (للقراءة فقط)'
+          };
+        }
+      }
+    } catch (_) {}
+
     const res = await apiFetch(url, options);
     const contentType = res.headers?.get('content-type') || '';
     const isJson = contentType.includes('application/json');
