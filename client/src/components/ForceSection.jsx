@@ -26,7 +26,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
-import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { apiFetch, executeApiMutation, addOfflineDeletedForceIds, saveLightForceMembersCache } from '../utils/apiClient';
 import { fetchRemoteOfficerPhoto } from '../utils/forcePhotoHelper';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
@@ -357,22 +357,42 @@ export default function ForceSection({
     if (!confirm(`هل أنت متأكد من حذف عدد (${ids.length}) قيداً معاً نهائياً من القوة العمومية؟`)) return;
 
     forceSelection.setIsBulkDeleting(true);
-    const { deletedIds, failed, offlineMode } = await executeBulkDelete({
-      ids,
-      bulkUrl: '/api/force/bulk-delete',
-      getUrl: (id) => `/api/force/${id}`
-    });
-    forceSelection.setIsBulkDeleting(false);
+    let deletedIds = [];
+    let failed = [];
+    let offlineMode = false;
+    let bulkJson = null;
+
+    try {
+      const res = await executeBulkDelete({
+        ids,
+        bulkUrl: '/api/force/bulk-delete',
+        getUrl: (id) => `/api/force/${id}`
+      });
+      deletedIds = res.deletedIds || [];
+      failed = res.failed || [];
+      offlineMode = Boolean(res.offlineMode);
+      bulkJson = res.json || null;
+    } finally {
+      forceSelection.setIsBulkDeleting(false);
+    }
 
     if (deletedIds.length > 0) {
-      const deletedSet = new Set(deletedIds.map((x) => Number(x)));
-      const updated = forceMembers.filter((m) => !deletedSet.has(Number(m.id)));
+      const deletedSet = new Set(deletedIds.map((x) => String(x)));
+      const updated = forceMembers.filter((m) => !deletedSet.has(String(m.id)));
       if (setForceMembers) setForceMembers(updated);
-      try {
-        const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
-        localStorage.setItem('ubari_force_members', JSON.stringify(light));
-      } catch (e) {}
+      saveLightForceMembersCache(updated);
+      if (offlineMode) {
+        addOfflineDeletedForceIds(deletedIds);
+      } else {
+        window.dispatchEvent(new CustomEvent('moi-force-mutated', {
+          detail: { deletedIds, version: bulkJson?.version || '', total: updated.length }
+        }));
+      }
       forceSelection.clearSelection();
+      const nextTotalPages = Math.ceil(updated.length / rowsPerPage) || 1;
+      if (currentPage > nextTotalPages) setCurrentPage(nextTotalPages);
+    } else if (failed.length > 0) {
+      alert(`⚠️ ${failed[0].message || 'تعذر تنفيذ الحذف من الخادم المركزي'}`);
     }
 
     if (setNotificationMsg) {
@@ -395,28 +415,34 @@ export default function ForceSection({
     }
     if (!confirm(`هل أنت متأكد من حذف قيد (${name}) نهائياً من القوة العمومية؟`)) return;
     const prev = forceMembers;
-    const updated = forceMembers.filter((m) => m.id !== id);
+    const updated = forceMembers.filter((m) => String(m.id) !== String(id));
     if (setForceMembers) setForceMembers(updated);
-    try {
-      const light = updated.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
-      localStorage.setItem('ubari_force_members', JSON.stringify(light));
-    } catch (e) {}
+    saveLightForceMembersCache(updated);
 
     const mut = await executeApiMutation(`/api/force/${id}`, { method: 'DELETE' });
     if (!mut.offline && !mut.ok && mut.status !== 404) {
       if (setForceMembers) setForceMembers(prev);
-      try {
-        const lightPrev = prev.map((m) => (m.photo && m.photo.startsWith('data:') ? (({ photo, ...rest }) => rest)(m) : m));
-        localStorage.setItem('ubari_force_members', JSON.stringify(lightPrev));
-      } catch (e) {}
+      saveLightForceMembersCache(prev);
+      const errMsg = mut.message || 'تعذر حذف القيد من قاعدة البيانات';
+      alert(`⚠️ ${errMsg}`);
       if (setNotificationMsg) {
-        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف القيد من قاعدة البيانات'}`);
+        setNotificationMsg(`⚠️ ${errMsg}`);
         setTimeout(() => setNotificationMsg(''), 4500);
       }
       return;
     }
 
-    forceSelection.setSelectedIds((prevIds) => prevIds.filter((item) => item !== id));
+    if (mut.offline) {
+      addOfflineDeletedForceIds([id]);
+    } else {
+      window.dispatchEvent(new CustomEvent('moi-force-mutated', {
+        detail: { deletedIds: [id], version: mut.json?.version || '', total: updated.length }
+      }));
+    }
+
+    forceSelection.setSelectedIds((prevIds) => prevIds.filter((item) => String(item) !== String(id)));
+    const nextTotalPages = Math.ceil(updated.length / rowsPerPage) || 1;
+    if (currentPage > nextTotalPages) setCurrentPage(nextTotalPages);
     if (setNotificationMsg) {
       setNotificationMsg(mut.offline ? `تم حذف قيد (${name}) محلياً` : `تم حذف قيد (${name}) نهائياً من قاعدة البيانات`);
       setTimeout(() => setNotificationMsg(''), 4000);

@@ -4,11 +4,13 @@ import {
   apiFetch,
   executeApiMutation,
   getAuthToken,
+  getOfflineDeletedForceIds,
   getServerBaseUrl,
   isStaticPagesHost,
   isUnlinkedStaticHost,
   promptConfigureServerUrl,
   resolveApiUrl,
+  saveLightForceMembersCache,
   sha256Hex
 } from './utils/apiClient.js';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './components/BulkSelectionBar.jsx';
@@ -99,12 +101,16 @@ async function loadFallbackForceData() {
 
 function applySelfUpdatesRegistry(list) {
   if (!Array.isArray(list) || list.length === 0) return [];
+  const deletedIds = getOfflineDeletedForceIds();
+  const filteredList = deletedIds.size > 0
+    ? list.filter((m) => m && !deletedIds.has(String(m.id)))
+    : list;
   try {
     const registryRaw = localStorage.getItem('ubari_self_updates_registry');
-    if (!registryRaw) return list;
+    if (!registryRaw) return filteredList;
     const registry = JSON.parse(registryRaw);
-    if (!registry || typeof registry !== 'object') return list;
-    return list.map(m => {
+    if (!registry || typeof registry !== 'object') return filteredList;
+    return filteredList.map(m => {
       const mNat = m.national_id ? String(m.national_id).replace(/\D/g, '') : '';
       const mFin = m.financial_number ? String(m.financial_number).replace(/\D/g, '') : '';
       const mJob = m.job_number ? String(m.job_number).replace(/\D/g, '') : '';
@@ -419,6 +425,7 @@ export default function App() {
     try { return localStorage.getItem('ubari_force_version') || ''; } catch (_) { return ''; }
   })());
   const forceCountRef = useRef(0);
+  const forceMutationEpochRef = useRef(0);
 
   // General Force: Keep initial login paint instant (0MB synchronous parse); hydrate lazily when authenticated or inquiry opens
   const [forceMembers, setForceMembers] = useState([]);
@@ -444,24 +451,38 @@ export default function App() {
       return true;
     }
     lastForceSyncRef.current = nowMs;
+    const requestEpoch = forceMutationEpochRef.current;
 
     try {
       // Support lightweight SQLite endpoint (?lite=1 + version fingerprint for 90-byte 0-lag no-op polls)
       const curVer = (silent && forceCountRef.current > 0 && lastForceVersionRef.current) ? `&version=${encodeURIComponent(lastForceVersionRef.current)}` : '';
       const endpoints = [`api/force?lite=1${curVer}`, `/api/force?lite=1${curVer}`, 'api/get-force.php', '/api/get-force.php'];
       let res = null;
+      let matchedEp = '';
       for (const ep of endpoints) {
         try {
           const r = await apiFetch(ep);
-          if (r.status === 401 || r.status === 403) return false;
+          if (r.status === 401 || r.status === 403) {
+            if (r.status === 401 && String(activeToken).startsWith('eyJ') && typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('moi-session-expired', { detail: { message: 'انتهت صلاحية جلسة الدخول على الخادم المركزي' } }));
+            }
+            return false;
+          }
           if (r.ok) {
             res = r;
+            matchedEp = ep;
             break;
           }
         } catch (e) { }
       }
       if (!res) return false;
+      if (forceMutationEpochRef.current !== requestEpoch) {
+        return true;
+      }
       const json = await res.json();
+      if (forceMutationEpochRef.current !== requestEpoch) {
+        return true;
+      }
       if (json?.unchanged && forceCountRef.current > 0) {
         if (json.version) {
           lastForceVersionRef.current = json.version;
@@ -469,7 +490,12 @@ export default function App() {
         }
         return true;
       }
-      const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : null);
+      const rawList = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : null);
+      const isPhpStaticFallback = matchedEp.includes('.php');
+      const offlineDeleted = isPhpStaticFallback ? getOfflineDeletedForceIds() : new Set();
+      const list = rawList
+        ? (offlineDeleted.size > 0 ? rawList.filter((m) => m && !offlineDeleted.has(String(m.id))) : rawList)
+        : null;
       if (list && list.length > 0) {
         if (json?.version) {
           lastForceVersionRef.current = json.version;
@@ -530,16 +556,7 @@ export default function App() {
           });
 
           setTimeout(() => {
-            try {
-              const lightForStorage = merged.map((m) => {
-                if (m.photo && m.photo.startsWith('data:')) {
-                  const { photo, ...rest } = m;
-                  return rest;
-                }
-                return m;
-              });
-              localStorage.setItem('ubari_force_members', JSON.stringify(lightForStorage));
-            } catch (e) { }
+            saveLightForceMembersCache(merged);
           }, 0);
           return merged;
         });
@@ -974,6 +991,42 @@ export default function App() {
   useEffect(() => {
     forceCountRef.current = Array.isArray(forceMembers) ? forceMembers.length : 0;
   }, [forceMembers]);
+
+  // Keep sync version & mutation epoch coherent when Force records are mutated/deleted locally or on server
+  useEffect(() => {
+    const handleForceMutated = (e) => {
+      forceMutationEpochRef.current += 1;
+      lastForceSyncRef.current = Date.now();
+      const nextVer = e?.detail?.version || '';
+      lastForceVersionRef.current = nextVer;
+      try {
+        if (nextVer) localStorage.setItem('ubari_force_version', nextVer);
+        else localStorage.removeItem('ubari_force_version');
+      } catch (_) {}
+      if (typeof e?.detail?.total === 'number') {
+        forceCountRef.current = e.detail.total;
+      }
+    };
+    const handleSessionExpired = (e) => {
+      const activeTok = getAuthToken();
+      if (!activeTok || !String(activeTok).startsWith('eyJ')) return;
+      try {
+        sessionStorage.removeItem('moi_session_active');
+        localStorage.removeItem('moi_token');
+        localStorage.removeItem('moi_user');
+      } catch (_) {}
+      setToken('');
+      setUser(null);
+      setShowAdminLogin(true);
+      setErrorMessage(e?.detail?.message || 'انتهت صلاحية جلسة الدخول على الخادم المركزي. يرجى إعادة تسجيل الدخول.');
+    };
+    window.addEventListener('moi-force-mutated', handleForceMutated);
+    window.addEventListener('moi-session-expired', handleSessionExpired);
+    return () => {
+      window.removeEventListener('moi-force-mutated', handleForceMutated);
+      window.removeEventListener('moi-session-expired', handleSessionExpired);
+    };
+  }, []);
 
   // Fetch sync users from API (only when authenticated & authorized; throttled on focus)
   const lastUsersSyncRef = useRef(0);

@@ -1825,7 +1825,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '13px', fontWeight: 800, color: '#1e3a8a', whiteSpace: 'nowrap' }}>
-                  🔍 تحديد المنتسب من القوة العمومية (2,211 منتسب) لتعبئة النموذج آلياً:
+                  🔍 تحديد المنتسب من القوة العمومية ({forceMembers.length.toLocaleString('ar-LY')} منتسب) لتعبئة النموذج آلياً:
                 </span>
                 <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
                   <input

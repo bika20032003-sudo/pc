@@ -85,7 +85,7 @@ export async function executeBulkDelete({ ids, getUrl, bulkUrl, onProgressDone }
       if (typeof onProgressDone === 'function') {
         onProgressDone(deletedIds, failed, false);
       }
-      return { deletedIds, failed, offlineMode: false };
+      return { deletedIds, failed, offlineMode: false, json: bulkMut.json || null };
     }
     if (bulkMut.status !== 404) {
       for (const id of cleanIds) {

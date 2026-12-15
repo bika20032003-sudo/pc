@@ -93,7 +93,7 @@ export async function login(req, res) {
         badge_number: user.badge_number
       },
       JWT_SECRET,
-      { expiresIn: '12h' }
+      { expiresIn: '7d' }
     );
 
     // Update last login and insert audit log in SQLite

@@ -160,6 +160,49 @@ export async function apiFetch(url, options = {}) {
  * Executes an API mutation (POST/PUT/DELETE) and cleanly distinguishes a live JSON
  * backend response from static hosting 404 HTML or unreachable dev-proxy 5xx responses.
  */
+export const FORCE_DELETED_IDS_KEY = 'ubari_force_deleted_ids';
+
+export function getOfflineDeletedForceIds() {
+  try {
+    const raw = localStorage.getItem(FORCE_DELETED_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map((x) => String(x))) : new Set();
+  } catch (_) {
+    return new Set();
+  }
+}
+
+export function addOfflineDeletedForceIds(ids = []) {
+  try {
+    const existing = getOfflineDeletedForceIds();
+    (Array.isArray(ids) ? ids : [ids]).forEach((id) => {
+      if (id !== undefined && id !== null && String(id).trim()) {
+        existing.add(String(id));
+      }
+    });
+    localStorage.setItem(FORCE_DELETED_IDS_KEY, JSON.stringify(Array.from(existing)));
+  } catch (_) {}
+}
+
+export function saveLightForceMembersCache(list) {
+  try {
+    const light = (Array.isArray(list) ? list : []).map((m) =>
+      m && m.photo && typeof m.photo === 'string' && m.photo.startsWith('data:')
+        ? (({ photo, ...rest }) => rest)(m)
+        : m
+    );
+    localStorage.setItem('ubari_force_members', JSON.stringify(light));
+    return true;
+  } catch (_) {
+    try {
+      localStorage.removeItem('ubari_force_members');
+      localStorage.removeItem('ubari_force_version');
+    } catch (__) {}
+    return false;
+  }
+}
+
 export async function executeApiMutation(url, options = {}) {
   try {
     const res = await apiFetch(url, options);
@@ -169,6 +212,9 @@ export async function executeApiMutation(url, options = {}) {
       return { offline: true, ok: false, status: res.status, json: null };
     }
     const json = await res.json().catch(() => null);
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('moi-session-expired', { detail: { message: json?.message || '' } }));
+    }
     return {
       offline: false,
       ok: res.ok,

@@ -125,6 +125,19 @@ export async function updateForceMemberStatusDirect(identifier, newStatus, txDb 
   }
 }
 
+async function getForceVersionAndCounts(db) {
+  const versionRow = await db.get(
+    "SELECT COUNT(*) as total, COALESCE(MAX(id), 0) as maxId, COALESCE(MAX(updated_at), '') as maxUpd, SUM(CASE WHEN type = 'شرطي' THEN 1 ELSE 0 END) as policeCount, SUM(CASE WHEN type = 'مدني' THEN 1 ELSE 0 END) as civilCount FROM force_members"
+  );
+  const total = versionRow?.total || 0;
+  return {
+    total,
+    policeCount: versionRow?.policeCount || 0,
+    civilCount: versionRow?.civilCount || 0,
+    version: `${total}:${versionRow?.maxId || 0}:${versionRow?.maxUpd || ''}`
+  };
+}
+
 export async function getForceList(req, res) {
   try {
     const { search, type, limit, page } = req.query;
@@ -163,31 +176,22 @@ export async function getForceList(req, res) {
     const isLite = lite === '1' || lite === 'true' || excludePhoto === '1';
     const pag = parsePagination(req.query);
 
-    const versionRow = await db.get(
-      "SELECT COUNT(*) as total, COALESCE(MAX(id), 0) as maxId, COALESCE(MAX(updated_at), '') as maxUpd FROM force_members"
-    );
-    const currentVersion = `${versionRow?.total || 0}:${versionRow?.maxId || 0}:${versionRow?.maxUpd || ''}`;
+    const meta = await getForceVersionAndCounts(db);
 
-    if (isLite && !search && !type && !pag.enabled && version && String(version) === currentVersion) {
+    if (isLite && !search && !type && !pag.enabled && version && String(version) === meta.version) {
       return res.status(200).json({
         success: true,
         unchanged: true,
-        version: currentVersion,
-        total: versionRow?.total || 0
+        version: meta.version,
+        total: meta.total
       });
     }
 
     // Total counts
     const countRow = whereClauses.length > 0
       ? await db.get(`SELECT COUNT(*) as total FROM force_members ${whereSql}`, params)
-      : { total: versionRow?.total || 0 };
+      : { total: meta.total };
     const total = countRow ? countRow.total : 0;
-
-    const typeCountsRow = await db.get(
-      "SELECT SUM(CASE WHEN type = 'شرطي' THEN 1 ELSE 0 END) as policeCount, SUM(CASE WHEN type = 'مدني' THEN 1 ELSE 0 END) as civilCount FROM force_members"
-    );
-    const policeCount = typeCountsRow?.policeCount || 0;
-    const civilCount = typeCountsRow?.civilCount || 0;
 
     let data = [];
     const selectCols = isLite ? FORCE_LITE_COLUMNS : '*';
@@ -204,10 +208,10 @@ export async function getForceList(req, res) {
 
     return res.status(200).json({
       success: true,
-      version: currentVersion,
+      version: meta.version,
       total,
-      policeCount,
-      civilCount,
+      policeCount: meta.policeCount,
+      civilCount: meta.civilCount,
       page: pag.page,
       totalPages,
       limit: pag.enabled ? pag.limit : total,
@@ -456,9 +460,12 @@ export async function deleteForceMember(req, res) {
 
     scheduleJsonSync(id, { __deleted: true });
     await logActorChange(db, req, 'حذف منتسب من القوة العمومية', `${existingRow?.name || ''} (#${id})`);
+    const meta = await getForceVersionAndCounts(db);
 
     return res.status(200).json({
       success: true,
+      deletedId: id,
+      ...meta,
       message: 'تم حذف القيد من SQLite بنجاح'
     });
   } catch (error) {
@@ -489,26 +496,22 @@ export async function bulkDeleteForceMembers(req, res) {
     const { db } = getDb();
     const placeholders = cleanIds.map(() => '?').join(', ');
 
-    await db.run('BEGIN TRANSACTION;');
     const result = await db.run(`DELETE FROM force_members WHERE id IN (${placeholders})`, cleanIds);
-    await db.run('COMMIT;');
 
     for (const id of cleanIds) {
       scheduleJsonSync(id, { __deleted: true });
     }
     await logActorChange(db, req, 'حذف جماعي من القوة العمومية', `تم حذف (${result.changes || 0}) قيود نهائياً`);
+    const meta = await getForceVersionAndCounts(db);
 
     return res.status(200).json({
       success: true,
       deletedCount: result.changes || 0,
       deletedIds: cleanIds,
+      ...meta,
       message: `تم حذف عدد (${result.changes || 0}) قيود نهائياً من SQLite بنجاح`
     });
   } catch (error) {
-    try {
-      const { db } = getDb();
-      await db.run('ROLLBACK;');
-    } catch (_) {}
     console.error('Error bulk deleting force members from SQLite:', error);
     return sendServerError(res, error, 'Force bulk delete error', 'تعذر تنفيذ الحذف الجماعي في سجل القوة العمومية');
   }
