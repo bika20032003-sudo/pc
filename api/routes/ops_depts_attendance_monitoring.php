@@ -317,10 +317,10 @@ function buildMonitoringPayload(PDO $pdo, $directorId) {
 function handleMonitoringRoutes($method, $subPath) {
     $jwtUser = requireApiAuth();
     $pdo = getDbConnection();
-    $director = requireDirectorOnly($pdo, $jwtUser);
+    $viewer = requireDirectorOrEngineer($pdo, $jwtUser);
 
     if ($subPath === '/notifications' && $method === 'GET') {
-        $m = buildMonitoringPayload($pdo, $director['id']);
+        $m = buildMonitoringPayload($pdo, $viewer['id']);
         jsonResponse(array(
             'success' => true,
             'data' => array(
@@ -337,12 +337,13 @@ function handleMonitoringRoutes($method, $subPath) {
     if ($subPath === '/notifications/read' && $method === 'POST') {
         $maxId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM audit_logs')->fetchColumn();
         $pdo->prepare("INSERT INTO monitoring_read_state (user_id, last_seen_audit_id, updated_at) VALUES (?, ?, datetime('now','localtime')) ON CONFLICT(user_id) DO UPDATE SET last_seen_audit_id = excluded.last_seen_audit_id, updated_at = datetime('now','localtime')")
-            ->execute(array((int)$director['id'], $maxId));
+            ->execute(array((int)$viewer['id'], $maxId));
         jsonResponse(array('success' => true, 'last_seen_audit_id' => $maxId));
     }
 
     if ($subPath === '/overview' && $method === 'GET') {
-        $m = buildMonitoringPayload($pdo, $director['id']);
+        $engineer = requireEngineerOnly($pdo, $jwtUser);
+        $m = buildMonitoringPayload($pdo, $engineer['id']);
         $users = $pdo->query('SELECT id, username, full_name, badge_number, rank_title, department, role, status, last_login, created_at FROM users ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
         $activeUsers = 0;
         foreach ($users as &$u) {

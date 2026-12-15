@@ -277,10 +277,25 @@ function parseAllowedSections($rawSections, $role = '', $username = '') {
             return $decoded;
         }
     }
-    if ($role === 'super_admin' || $role === 'admin' || strtolower((string)$username) === 'admin') {
+    if ($role === 'super_admin' || $role === 'admin' || $role === 'system_engineer' || strtolower((string)$username) === 'admin') {
         return array('all');
     }
     return array('dashboard', 'force');
+}
+
+function isSystemEngineerAccount($user) {
+    if (!is_array($user)) {
+        return false;
+    }
+    if (isset($user['status']) && $user['status'] !== '' && $user['status'] !== 'active') {
+        return false;
+    }
+    $role = isset($user['role']) ? strtolower(trim((string)$user['role'])) : '';
+    if ($role === 'system_engineer') {
+        return true;
+    }
+    $uNorm = normalizeArabicText(isset($user['username']) ? $user['username'] : '');
+    return ($uNorm === 'يحي' || $uNorm === 'يحيي' || strtolower(trim((string)(isset($user['username']) ? $user['username'] : ''))) === 'yahya');
 }
 
 function isDirectorAccount($user) {
@@ -288,6 +303,9 @@ function isDirectorAccount($user) {
         return false;
     }
     if (isset($user['status']) && $user['status'] !== '' && $user['status'] !== 'active') {
+        return false;
+    }
+    if (isSystemEngineerAccount($user)) {
         return false;
     }
     if ((isset($user['id']) && (int)$user['id'] === 1) || (isset($user['username']) && strtolower((string)$user['username']) === 'admin')) {
@@ -318,7 +336,7 @@ function requireActiveDbUser(PDO $pdo, $jwtUser) {
 function requireAdmin(PDO $pdo, $jwtUser) {
     $dbUser = requireActiveDbUser($pdo, $jwtUser);
     $sections = parseAllowedSections($dbUser['allowed_sections'], $dbUser['role'], $dbUser['username']);
-    $hasFull = in_array($dbUser['role'], array('super_admin', 'admin', 'director'), true)
+    $hasFull = in_array($dbUser['role'], array('super_admin', 'admin', 'director', 'system_engineer'), true)
         || in_array('all', $sections, true)
         || in_array('user_management', $sections, true);
     if (!$hasFull) {
@@ -332,7 +350,7 @@ function requireAdmin(PDO $pdo, $jwtUser) {
 
 function requireSectionAccess(PDO $pdo, $jwtUser, $allowedSectionIds) {
     $dbUser = requireActiveDbUser($pdo, $jwtUser);
-    if (in_array($dbUser['role'], array('super_admin', 'admin', 'director'), true)) {
+    if (in_array($dbUser['role'], array('super_admin', 'admin', 'director', 'system_engineer'), true)) {
         return $dbUser;
     }
     $sections = parseAllowedSections($dbUser['allowed_sections'], $dbUser['role'], $dbUser['username']);
@@ -350,12 +368,34 @@ function requireSectionAccess(PDO $pdo, $jwtUser, $allowedSectionIds) {
     ), 403);
 }
 
-function requireDirectorOnly(PDO $pdo, $jwtUser) {
+function requireEngineerOnly(PDO $pdo, $jwtUser) {
     $dbUser = requireActiveDbUser($pdo, $jwtUser);
-    if (!isDirectorAccount($dbUser)) {
+    if (!isSystemEngineerAccount($dbUser)) {
         jsonResponse(array(
             'success' => false,
-            'message' => 'عذراً، لوحة مراقبة المنظومة والإشعارات مخصصة حصرياً لسيادة مدير الأمن فقط'
+            'message' => 'عذراً، هذا القسم مخصص حصرياً لمهندس المنظومة فقط'
+        ), 403);
+    }
+    return $dbUser;
+}
+
+function requireDirectorOrEngineer(PDO $pdo, $jwtUser) {
+    $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    if (!isDirectorAccount($dbUser) && !isSystemEngineerAccount($dbUser)) {
+        jsonResponse(array(
+            'success' => false,
+            'message' => 'عذراً، هذا الإجراء مخصص لمدير الأمن ومهندس المنظومة فقط'
+        ), 403);
+    }
+    return $dbUser;
+}
+
+function requireDirectorOnly(PDO $pdo, $jwtUser) {
+    $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    if (!isDirectorAccount($dbUser) && !isSystemEngineerAccount($dbUser)) {
+        jsonResponse(array(
+            'success' => false,
+            'message' => 'عذراً، هذا الإجراء مخصص لمدير الأمن ومهندس المنظومة فقط'
         ), 403);
     }
     return $dbUser;

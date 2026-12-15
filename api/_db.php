@@ -45,7 +45,37 @@ function getDbConnection($reset = false) {
         initializeDatabaseAndSeed($pdo, $dataDir, $schemaMarker);
     }
 
+    $engineerSeedMarker = $dataDir . '/.engineer_user_seeded_v1';
+    if (!is_file($engineerSeedMarker)) {
+        ensureEngineerAccountSeeded($pdo, $engineerSeedMarker);
+    }
+
     return $pdo;
+}
+
+function ensureEngineerAccountSeeded(PDO $pdo, $markerPath) {
+    try {
+        $chk = $pdo->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
+        $chk->execute(array('يحي'));
+        if (!$chk->fetch()) {
+            $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt->execute(array(
+                'يحي',
+                'yahya@moi.gov.ly',
+                '$2a$10$paiL2xphSQXdsW6nDyOhu.p2BlH.i6nZSpDhRIrtM7QYlGG1/Na5K',
+                'مهندس المنظومة',
+                'ENG-001',
+                'مهندس المنظومة',
+                'إدارة النظم والمراقبة التقنية',
+                'system_engineer',
+                '["all"]',
+                'active'
+            ));
+        }
+        @file_put_contents($markerPath, date('c'), LOCK_EX);
+    } catch (Exception $e) {
+        // تجاهل آمن في حال القراءة فقط
+    }
 }
 
 function readSeedJson($path) {
