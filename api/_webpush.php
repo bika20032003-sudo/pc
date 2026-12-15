@@ -49,14 +49,20 @@ function getPushCapabilities() {
         in_array('aes-128-gcm', array_map('strtolower', openssl_get_cipher_methods(true)), true)
     );
     $hasCurl = function_exists('curl_init') && function_exists('curl_exec');
-    $hasCurlMulti = function_exists('curl_multi_init');
+    $hasCurlMulti = $hasCurl && function_exists('curl_multi_init');
+    $hasHttpsStream = ((bool)@ini_get('allow_url_fopen')) && function_exists('stream_get_wrappers') && in_array('https', @stream_get_wrappers(), true);
+    $hasTlsSocket = function_exists('stream_socket_client');
+    $hasHttpTransport = ($hasCurl || $hasHttpsStream || $hasTlsSocket);
     return array(
         'openssl_ec' => $hasEc,
         'openssl_derive' => $hasDerive,
         'aes_128_gcm' => $hasGcm,
         'curl' => $hasCurl,
         'curl_multi' => $hasCurlMulti,
-        'web_push_ready' => ($hasEc && $hasDerive && $hasGcm && $hasCurl)
+        'https_stream' => $hasHttpsStream,
+        'tls_socket' => $hasTlsSocket,
+        'http_transport' => $hasHttpTransport,
+        'web_push_ready' => ($hasEc && $hasDerive && $hasGcm && $hasHttpTransport)
     );
 }
 
@@ -244,35 +250,136 @@ function encryptWebPushAes128Gcm($payloadJson, $p256dhB64, $authB64) {
     return $salt . pack('N', 4096) . chr(65) . $asPublicKey . $ciphertext . $tag;
 }
 
+function parseHttpStatusFromHeaders($headers) {
+    if (!is_array($headers)) return 0;
+    foreach ($headers as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#i', (string)$line, $m)) {
+            return (int)$m[1];
+        }
+    }
+    return 0;
+}
+
+function sendHttpsPostWithFallback($url, array $headers, $body, $timeoutSec = 3.0) {
+    // 1) cURL
+    if (function_exists('curl_init') && function_exists('curl_exec')) {
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT_MS, (int)($timeoutSec * 1000));
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 1500);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        $raw = curl_exec($ch);
+        $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        return array('ok' => ($http >= 200 && $http < 300), 'http' => $http, 'body' => (string)$raw, 'error' => (string)$err);
+    }
+
+    // 2) PHP HTTPS stream wrapper (file_get_contents)
+    if (@ini_get('allow_url_fopen') && function_exists('stream_get_wrappers') && in_array('https', @stream_get_wrappers(), true)) {
+        $ctx = stream_context_create(array(
+            'http' => array(
+                'method' => 'POST',
+                'header' => implode("\r\n", $headers) . "\r\nConnection: close\r\n",
+                'content' => $body,
+                'timeout' => $timeoutSec,
+                'ignore_errors' => true,
+                'protocol_version' => 1.1
+            ),
+            'ssl' => array(
+                'verify_peer' => true,
+                'verify_peer_name' => true
+            )
+        ));
+        $http_response_header = array();
+        $raw = @file_get_contents($url, false, $ctx);
+        $http = parseHttpStatusFromHeaders(isset($http_response_header) ? $http_response_header : array());
+        if ($http > 0) {
+            return array('ok' => ($http >= 200 && $http < 300), 'http' => $http, 'body' => (string)$raw, 'error' => '');
+        }
+    }
+
+    // 3) Raw TLS socket via OpenSSL (يعمل حتى عند تعطيل cURL و allow_url_fopen)
+    if (function_exists('stream_socket_client')) {
+        $parts = @parse_url($url);
+        if (!$parts || empty($parts['host'])) {
+            return array('ok' => false, 'http' => 0, 'body' => '', 'error' => 'رابط غير صالح');
+        }
+        $host = $parts['host'];
+        $port = isset($parts['port']) ? (int)$parts['port'] : 443;
+        $path = (isset($parts['path']) ? $parts['path'] : '/') . (isset($parts['query']) ? ('?' . $parts['query']) : '');
+
+        $sslCtx = stream_context_create(array(
+            'ssl' => array(
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'peer_name' => $host,
+                'SNI_enabled' => true
+            )
+        ));
+        $errno = 0;
+        $errstr = '';
+        $fp = @stream_socket_client("ssl://{$host}:{$port}", $errno, $errstr, $timeoutSec, STREAM_CLIENT_CONNECT, $sslCtx);
+        if (!$fp) {
+            return array('ok' => false, 'http' => 0, 'body' => '', 'error' => $errstr ?: "Socket error $errno");
+        }
+        @stream_set_timeout($fp, (int)ceil($timeoutSec));
+
+        $reqHeaders = array("POST {$path} HTTP/1.1", "Host: {$host}");
+        $hasLength = false;
+        foreach ($headers as $h) {
+            if (stripos($h, 'Content-Length:') === 0) {
+                $hasLength = true;
+            }
+            $reqHeaders[] = $h;
+        }
+        if (!$hasLength) {
+            $reqHeaders[] = 'Content-Length: ' . strlen($body);
+        }
+        $reqHeaders[] = 'Connection: close';
+
+        $wire = implode("\r\n", $reqHeaders) . "\r\n\r\n" . $body;
+        @fwrite($fp, $wire);
+
+        $resp = '';
+        while (!feof($fp)) {
+            $chunk = @fread($fp, 8192);
+            if ($chunk === false || $chunk === '') break;
+            $resp .= $chunk;
+        }
+        @fclose($fp);
+
+        $split = explode("\r\n\r\n", $resp, 2);
+        $hdrLines = explode("\r\n", $split[0]);
+        $http = parseHttpStatusFromHeaders($hdrLines);
+        $respBody = isset($split[1]) ? $split[1] : '';
+        return array('ok' => ($http >= 200 && $http < 300), 'http' => $http, 'body' => $respBody, 'error' => '');
+    }
+
+    return array('ok' => false, 'http' => 0, 'body' => '', 'error' => 'لا توجد وسيلة اتصال HTTPS متاحة على الخادم');
+}
+
 function sendTelegramMessageSafe($botToken, $chatId, $text) {
     $botToken = trim((string)$botToken);
     $chatId = trim((string)$chatId);
-    if ($botToken === '' || $chatId === '' || !function_exists('curl_init')) {
+    if ($botToken === '' || $chatId === '') {
         return array('ok' => false, 'http' => 0, 'error' => 'إعدادات تيليجرام غير مكتملة');
     }
 
     $url = 'https://api.telegram.org/bot' . $botToken . '/sendMessage';
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT_MS, 2500);
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 1500);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, array('Content-Type: application/json; charset=utf-8'));
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(array(
+    $payload = json_encode(array(
         'chat_id' => $chatId,
         'text' => $text,
         'disable_web_page_preview' => true
-    ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-    $raw = curl_exec($ch);
-    $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-
+    $res = sendHttpsPostWithFallback($url, array('Content-Type: application/json; charset=utf-8'), $payload, 3.0);
     return array(
-        'ok' => ($http >= 200 && $http < 300),
-        'http' => $http,
-        'error' => $err ?: ($raw ? mb_substr((string)$raw, 0, 160) : '')
+        'ok' => $res['ok'],
+        'http' => $res['http'],
+        'error' => $res['error'] ?: ($res['body'] ? mb_substr((string)$res['body'], 0, 160) : '')
     );
 }
 
@@ -288,82 +395,97 @@ function dispatchWebPushBatch(PDO $pdo, array $subscriptions, array $payload) {
     }
 
     $jsonBody = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $useMulti = !empty($caps['curl_multi']);
-    $mh = $useMulti ? curl_multi_init() : null;
-    $handles = array();
-
-    foreach ($subscriptions as $sub) {
-        $encrypted = encryptWebPushAes128Gcm($jsonBody, $sub['p256dh'], $sub['auth']);
-        if ($encrypted === null) {
-            continue;
-        }
-        $authHdr = buildVapidAuthHeader($sub['endpoint'], $vapid['publicKey'], $vapid['privatePem']);
-        if ($authHdr === '') {
-            continue;
-        }
-
-        $ch = curl_init($sub['endpoint']);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT_MS, 2500);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 1200);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $encrypted);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, array(
-            'Authorization: ' . $authHdr,
-            'Content-Encoding: aes128gcm',
-            'Content-Type: application/octet-stream',
-            'Content-Length: ' . strlen($encrypted),
-            'TTL: 86400',
-            'Urgency: high'
-        ));
-        if ($useMulti) {
-            curl_multi_add_handle($mh, $ch);
-        }
-        $handles[] = array('ch' => $ch, 'id' => isset($sub['id']) ? (int)$sub['id'] : 0);
-    }
-
-    if ($useMulti && !empty($handles)) {
-        $running = null;
-        do {
-            curl_multi_exec($mh, $running);
-            if ($running > 0) {
-                curl_multi_select($mh, 0.05);
-            }
-        } while ($running > 0);
-    }
-
     $delivered = 0;
     $failed = 0;
     $removed = 0;
     $lastHttp = 0;
 
-    foreach ($handles as $item) {
-        $ch = $item['ch'];
-        if ($useMulti) {
-            $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_multi_remove_handle($mh, $ch);
-        } else {
-            curl_exec($ch);
-            $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        }
-        $lastHttp = $http;
-        curl_close($ch);
+    if (!empty($caps['curl_multi'])) {
+        $mh = curl_multi_init();
+        $handles = array();
+        foreach ($subscriptions as $sub) {
+            $encrypted = encryptWebPushAes128Gcm($jsonBody, $sub['p256dh'], $sub['auth']);
+            if ($encrypted === null) continue;
+            $authHdr = buildVapidAuthHeader($sub['endpoint'], $vapid['publicKey'], $vapid['privatePem']);
+            if ($authHdr === '') continue;
 
-        if ($http >= 200 && $http < 300) {
-            $delivered++;
-        } else {
-            $failed++;
-            if (($http === 404 || $http === 410) && $item['id'] > 0) {
-                try {
-                    $delStmt = $pdo->prepare('DELETE FROM push_subscriptions WHERE id = ?');
-                    $delStmt->execute(array($item['id']));
-                    $removed++;
-                } catch (Exception $e) {}
+            $ch = curl_init($sub['endpoint']);
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT_MS, 2500);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 1200);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $encrypted);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+                'Authorization: ' . $authHdr,
+                'Content-Encoding: aes128gcm',
+                'Content-Type: application/octet-stream',
+                'Content-Length: ' . strlen($encrypted),
+                'TTL: 86400',
+                'Urgency: high'
+            ));
+            curl_multi_add_handle($mh, $ch);
+            $handles[] = array('ch' => $ch, 'id' => isset($sub['id']) ? (int)$sub['id'] : 0);
+        }
+        if (!empty($handles)) {
+            $running = null;
+            do {
+                curl_multi_exec($mh, $running);
+                if ($running > 0) curl_multi_select($mh, 0.05);
+            } while ($running > 0);
+        }
+        foreach ($handles as $item) {
+            $ch = $item['ch'];
+            $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $lastHttp = $http;
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+            if ($http >= 200 && $http < 300) {
+                $delivered++;
+            } else {
+                $failed++;
+                if (($http === 404 || $http === 410) && $item['id'] > 0) {
+                    try {
+                        $pdo->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute(array($item['id']));
+                        $removed++;
+                    } catch (Exception $e) {}
+                }
             }
         }
-    }
-    if ($useMulti) {
         curl_multi_close($mh);
+    } else {
+        foreach ($subscriptions as $sub) {
+            $encrypted = encryptWebPushAes128Gcm($jsonBody, $sub['p256dh'], $sub['auth']);
+            if ($encrypted === null) {
+                $failed++;
+                continue;
+            }
+            $authHdr = buildVapidAuthHeader($sub['endpoint'], $vapid['publicKey'], $vapid['privatePem']);
+            if ($authHdr === '') {
+                $failed++;
+                continue;
+            }
+            $res = sendHttpsPostWithFallback($sub['endpoint'], array(
+                'Authorization: ' . $authHdr,
+                'Content-Encoding: aes128gcm',
+                'Content-Type: application/octet-stream',
+                'Content-Length: ' . strlen($encrypted),
+                'TTL: 86400',
+                'Urgency: high'
+            ), $encrypted, 3.0);
+            $http = (int)$res['http'];
+            $lastHttp = $http;
+            if ($res['ok']) {
+                $delivered++;
+            } else {
+                $failed++;
+                if (($http === 404 || $http === 410) && !empty($sub['id'])) {
+                    try {
+                        $pdo->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute(array((int)$sub['id']));
+                        $removed++;
+                    } catch (Exception $e) {}
+                }
+            }
+        }
     }
 
     $summary = array(
