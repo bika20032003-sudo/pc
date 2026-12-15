@@ -1849,7 +1849,7 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
             </div>
 
             {/* Scrollable Content */}
-            <div id="printable-vehicles-roster" style={{ flex: '1 1 auto', padding: '24px', overflowY: 'auto', fontSize: '12px' }}>
+            <div id="printable-vehicles-roster" className="orientation-landscape" style={{ flex: '1 1 auto', padding: '16px', overflowY: 'auto', fontSize: '11.5px', boxSizing: 'border-box' }}>
               {/* الشريط الرسمي بألوان العلم الليبي */}
               <div style={{ height: '5px', width: '100%', display: 'flex', borderRadius: '2px', overflow: 'hidden', marginBottom: '14px' }}>
                 <div style={{ flex: 1, background: '#e11d48' }}></div>

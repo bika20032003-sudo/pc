@@ -2121,7 +2121,7 @@ function OfficialTemplateA4Sheet({ doc, qrUrl, fallbackActor = 'غير محدد'
   const hasCc = Array.isArray(doc.cc_list) && doc.cc_list.length > 0;
 
   return (
-    <div className="official-a4-letter-sheet" id="official-template-to-print" style={{ width: '100%', maxWidth: '190mm', minHeight: '273mm', padding: '6mm 10mm', boxSizing: 'border-box', background: '#ffffff', color: '#000000', display: 'flex', flexDirection: 'column', direction: 'rtl', margin: '0 auto', fontFamily: "'Cairo', sans-serif" }}>
+    <div className="official-a4-letter-sheet" id="official-template-to-print" style={{ width: '100%', maxWidth: '180mm', minHeight: '262mm', padding: '4mm 6mm', boxSizing: 'border-box', background: '#ffffff', color: '#000000', display: 'flex', flexDirection: 'column', direction: 'rtl', margin: '0 auto', fontFamily: "'Cairo', sans-serif" }}>
       <OfficialLetterHeader
         headerMoiAr={cleanArHeader(doc.header_moi_ar, 'وزارة الداخلية')}
         headerMoiEn={doc.header_moi_en || 'Ministry of Interior'}

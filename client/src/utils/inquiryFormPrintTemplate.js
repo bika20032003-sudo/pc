@@ -115,7 +115,7 @@ export function buildInquirySurveyFormHtml({ mode = 'filled', member = {}, formD
     <style>
       @page {
         size: A4 portrait;
-        margin: 6mm 8mm;
+        margin: 10mm 12mm;
       }
       @media print {
         body {
@@ -127,9 +127,9 @@ export function buildInquirySurveyFormHtml({ mode = 'filled', member = {}, formD
     </style>
     <div style="
       width: 100%;
-      max-width: 780px;
+      max-width: 182mm;
       margin: 0 auto;
-      padding: 8px 10px;
+      padding: 6px 8px;
       background: #ffffff;
       color: #0f172a;
       font-family: 'Cairo', Arial, sans-serif;

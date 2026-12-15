@@ -691,22 +691,22 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     const notes = leave.notes || leave.ResumptionNotes || leave.Notes || 'إجازة سنوية نظامية معتمدة بسجلات المديرية';
 
     return `
-      <div id="official-leave-form-99" class="official-leave-form-sheet official-a4-letter-sheet" style="width: 100%; max-width: 186mm; margin: 0 auto; padding: 0; font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #000000; box-sizing: border-box; background: #ffffff; font-size: 13px; line-height: 1.8;">
+      <div id="official-leave-form-99" class="official-leave-form-sheet" style="width: 100%; max-width: 178mm; margin: 0 auto; padding: 2mm 3mm; font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #000000; box-sizing: border-box; background: #ffffff; font-size: 12px; line-height: 1.55;">
         
         <!-- Header: ن ش 99/1 والتسمية السيادية الرسمية -->
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 6px;">
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 5px; margin-top: 2px;">
           <tr>
-            <td style="width: 25%; text-align: right; vertical-align: top; font-weight: 900; font-size: 14.5px; padding-top: 2px;">
+            <td style="width: 24%; text-align: right; vertical-align: top; font-weight: 900; font-size: 14px; padding-top: 4px;">
               ن ش 99/1
             </td>
-            <td style="width: 50%; text-align: center; vertical-align: top;">
-              <div style="font-size: 17px; font-weight: 900; margin-bottom: 2px; font-family: 'Amiri', 'Traditional Arabic', serif;">دَوْلَةُ لِيبْيَا</div>
-              <div style="font-size: 16px; font-weight: 900; margin-bottom: 5px; font-family: 'Amiri', 'Traditional Arabic', serif;">وَزَارَةُ الدَّاخِلِيَّةِ</div>
-              <div style="font-size: 15px; font-weight: 900; border-bottom: 2px solid #000; display: inline-block; padding-bottom: 2px;">
+            <td style="width: 52%; text-align: center; vertical-align: top; padding-top: 2px;">
+              <div style="font-size: 16.5px; font-weight: 900; margin-bottom: 2px; font-family: 'Amiri', 'Traditional Arabic', serif;">دَوْلَةُ لِيبْيَا</div>
+              <div style="font-size: 15.5px; font-weight: 900; margin-bottom: 4px; font-family: 'Amiri', 'Traditional Arabic', serif;">وَزَارَةُ الدَّاخِلِيَّةِ</div>
+              <div style="font-size: 14.5px; font-weight: 900; border-bottom: 2px solid #000; display: inline-block; padding-bottom: 2px;">
                 نموذج طلب الحصول على إجازة سنوية لرجال الشرطة
               </div>
             </td>
-            <td style="width: 25%;"></td>
+            <td style="width: 24%;"></td>
           </tr>
         </table>
 
@@ -789,7 +789,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           </table>
         </div>
 
-        <hr style="border: none; border-top: 1.5px solid #000; margin: 6px 0;" />
+        <hr style="border: none; border-top: 1.5px solid #000; margin: 4px 0;" />
 
         <!-- القسم الثاني -->
         <div>
@@ -843,7 +843,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           </table>
         </div>
 
-        <hr style="border: none; border-top: 1.5px solid #000; margin: 6px 0;" />
+        <hr style="border: none; border-top: 1.5px solid #000; margin: 4px 0;" />
 
         <!-- القسم الثالث -->
         <div>
@@ -876,7 +876,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           </table>
         </div>
 
-        <hr style="border: none; border-top: 1.5px solid #000; margin: 6px 0;" />
+        <hr style="border: none; border-top: 1.5px solid #000; margin: 4px 0;" />
 
         <!-- القسم الرابع -->
         <div>
@@ -911,7 +911,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           </table>
         </div>
 
-        <hr style="border: none; border-top: 1.5px solid #000; margin: 6px 0;" />
+        <hr style="border: none; border-top: 1.5px solid #000; margin: 4px 0;" />
 
         <!-- القسم الخامس -->
         <div>
@@ -938,7 +938,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           </table>
         </div>
 
-        <hr style="border: none; border-top: 1.5px solid #000; margin: 6px 0;" />
+        <hr style="border: none; border-top: 1.5px solid #000; margin: 4px 0;" />
 
         <!-- القسم السادس -->
         <div>
@@ -954,7 +954,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           <div style="border-bottom: 1px dotted #000; width: 100%; height: 20px;"></div>
         </div>
 
-        <hr style="border: none; border-top: 1.5px solid #000; margin: 6px 0;" />
+        <hr style="border: none; border-top: 1.5px solid #000; margin: 4px 0;" />
 
         <!-- التوزيع -->
         <table style="width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 11.5px;">
@@ -1036,77 +1036,77 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     const qrImg = permit.qrCodeUrl || '';
 
     return `
-      <div id="moi-exit-permit-to-print" class="official-exit-permit-sheet official-a4-letter-sheet" style="width: 100%; max-width: 184mm; margin: 0 auto; padding: 0; font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #000000; box-sizing: border-box; background: #ffffff;">
+      <div id="moi-exit-permit-to-print" class="official-exit-permit-sheet" style="width: 100%; max-width: 178mm; margin: 0 auto; padding: 2mm 3mm; font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #000000; box-sizing: border-box; background: #ffffff;">
         
-        <!-- Top Sovereign Header (3-Column Header matching 100% Official Document: Right=Ministry Pills, Center=Logo, Left=Police Shield) -->
-        <table style="width: 100%; border-collapse: collapse; border: none; margin-bottom: 12px;">
+        <!-- Top Sovereign Header (3-Column Header fit cleanly within A4 margins) -->
+        <table style="width: 100%; table-layout: fixed; border-collapse: collapse; border: none; margin-bottom: 10px;">
           <tr>
             <!-- Right: Ministry & Directorate Stacked Pills -->
-            <td style="vertical-align: middle; width: 48%; text-align: right; border: none; padding: 0;">
-              <div style="display: flex; flex-direction: column; gap: 5px; max-width: 305px; margin-right: 0; margin-left: auto;">
+            <td style="vertical-align: middle; width: 54%; text-align: right; border: none; padding: 0;">
+              <div style="display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: 275px; margin-right: 0; margin-left: auto; box-sizing: border-box;">
                 <!-- Pill 1: وزارة الداخلية | MINISTRY OF THE INTERIOR -->
-                <div style="background: #e2e8f0; border-radius: 6px; padding: 5px 12px; display: flex; justify-content: space-between; align-items: center;">
-                  <div style="font-size: 12px; font-weight: 900; line-height: 1.15; text-align: right; color: #000000;">
+                <div style="background: #e2e8f0; border-radius: 5px; padding: 4px 9px; display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <div style="font-size: 11px; font-weight: 900; line-height: 1.15; text-align: right; color: #000000;">
                     <div>وزارة</div>
                     <div>الداخلية</div>
                   </div>
-                  <div style="font-size: 9px; font-weight: 800; font-family: Arial, sans-serif; line-height: 1.15; text-align: left; letter-spacing: 0.3px; color: #000000;">
+                  <div style="font-size: 8.5px; font-weight: 800; font-family: Arial, sans-serif; line-height: 1.15; text-align: left; letter-spacing: 0.2px; color: #000000;">
                     <div>MINISTRY OF THE</div>
                     <div>INTERIOR</div>
                   </div>
                 </div>
                 <!-- Pill 2: مديرية أمن أوباري | UBARI SECURITY DIRECTORATE -->
-                <div style="background: #e2e8f0; border-radius: 6px; padding: 5px 12px; display: flex; justify-content: space-between; align-items: center;">
-                  <div style="font-size: 12px; font-weight: 900; line-height: 1.15; text-align: right; color: #000000;">
+                <div style="background: #e2e8f0; border-radius: 5px; padding: 4px 9px; display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <div style="font-size: 11px; font-weight: 900; line-height: 1.15; text-align: right; color: #000000;">
                     <div>مديرية أمن</div>
                     <div>أوباري</div>
                   </div>
-                  <div style="font-size: 9px; font-weight: 800; font-family: Arial, sans-serif; line-height: 1.15; text-align: left; letter-spacing: 0.3px; color: #000000;">
+                  <div style="font-size: 8.5px; font-weight: 800; font-family: Arial, sans-serif; line-height: 1.15; text-align: left; letter-spacing: 0.2px; color: #000000;">
                     <div>UBARI SECURITY</div>
                     <div>DIRECTORATE</div>
                   </div>
                 </div>
                 <!-- Line 3: ديوان المديرية | Personnel Affairs -->
-                <div style="padding: 3px 12px; display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 12px; font-weight: 800; color: #000000;">ديوان المديرية</span>
-                  <span style="font-size: 10px; font-weight: 700; font-family: Arial, sans-serif; color: #000000;">Personnel Affairs</span>
+                <div style="padding: 2px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <span style="font-size: 11px; font-weight: 800; color: #000000;">ديوان المديرية</span>
+                  <span style="font-size: 9.5px; font-weight: 700; font-family: Arial, sans-serif; color: #000000;">Personnel Affairs</span>
                 </div>
               </div>
             </td>
 
             <!-- Center: Ministry of Interior Center Crest -->
-            <td style="vertical-align: middle; width: 26%; text-align: center; border: none; padding: 0;">
-              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 54px; height: 54px; object-fit: contain; display: inline-block;" />
+            <td style="vertical-align: middle; width: 22%; text-align: center; border: none; padding: 0;">
+              <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width: 52px; height: 52px; object-fit: contain; display: inline-block;" />
             </td>
 
             <!-- Left: Police Crest in sharp bordered box -->
-            <td style="vertical-align: middle; width: 26%; text-align: left; border: none; padding: 0;">
-              <div style="border: 1.5px solid #000000; padding: 3px; display: inline-block; background: #ffffff; width: 84px; height: 102px; box-sizing: border-box; text-align: center;">
-                <img src="${MOI_LOGO_BASE64}" alt="شعار الشرطة" style="width: 74px; height: 92px; object-fit: contain; display: block; margin: 0 auto;" />
+            <td style="vertical-align: middle; width: 24%; text-align: left; border: none; padding: 0;">
+              <div style="border: 1.5px solid #000000; padding: 3px; display: inline-block; background: #ffffff; width: 76px; height: 92px; box-sizing: border-box; text-align: center;">
+                <img src="${MOI_LOGO_BASE64}" alt="شعار الشرطة" style="width: 68px; height: 84px; object-fit: contain; display: block; margin: 0 auto;" />
               </div>
             </td>
           </tr>
         </table>
 
         <!-- QR Code (Right) & National ID Row (Left) -->
-        <table style="width: 100%; border-collapse: collapse; border: none; margin: 10px 0 16px 0;">
+        <table style="width: 100%; border-collapse: collapse; border: none; margin: 8px 0 14px 0;">
           <tr>
             <!-- Right: QR Code -->
-            <td style="vertical-align: middle; width: 45%; text-align: right; border: none; padding: 0 4px;">
+            <td style="vertical-align: middle; width: 40%; text-align: right; border: none; padding: 0 2px;">
               ${qrImg ? `
-                <img src="${qrImg}" alt="QR" style="width: 80px; height: 80px; object-fit: contain; display: inline-block;" />
+                <img src="${qrImg}" alt="QR" style="width: 74px; height: 74px; object-fit: contain; display: inline-block;" />
               ` : `
-                <div style="width: 80px; height: 80px; border: 1px solid #000000; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800;">
+                <div style="width: 74px; height: 74px; border: 1px solid #000000; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800;">
                   QR
                 </div>
               `}
             </td>
 
             <!-- Left: National Number with Box -->
-            <td style="vertical-align: middle; width: 55%; text-align: left; border: none; padding: 0 4px;">
-              <div style="display: inline-flex; align-items: center; gap: 10px; direction: rtl;">
-                <span style="font-size: 14.5px; font-weight: 900; color: #000000;">الرقم الوطني:</span>
-                <span style="border: 1.5px solid #000000; padding: 4px 16px; font-family: monospace, Arial; font-weight: 900; font-size: 16px; background: #ffffff; letter-spacing: 1.5px; color: #000000;">
+            <td style="vertical-align: middle; width: 60%; text-align: left; border: none; padding: 0 2px;">
+              <div style="display: inline-flex; align-items: center; gap: 8px; direction: rtl; max-width: 100%;">
+                <span style="font-size: 13.5px; font-weight: 900; color: #000000; white-space: nowrap;">الرقم الوطني:</span>
+                <span style="border: 1.5px solid #000000; padding: 4px 12px; font-family: monospace, Arial; font-weight: 900; font-size: 14.5px; background: #ffffff; letter-spacing: 1px; color: #000000; white-space: nowrap;">
                   ${permit.NationalNumber || '---'}
                 </span>
               </div>
@@ -1115,16 +1115,16 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
         </table>
 
         <!-- Title Box -->
-        <div style="text-align: center; margin: 14px 0 20px 0;">
-          <div style="display: inline-block; border: 1.5px solid #000000; padding: 6px 30px; background: #ffffff;">
-            <h1 style="margin: 0; font-size: 18.5px; font-weight: 900; color: #000000; letter-spacing: 0.5px; white-space: nowrap;">
+        <div style="text-align: center; margin: 10px 0 16px 0;">
+          <div style="display: inline-block; border: 1.5px solid #000000; padding: 6px 24px; background: #ffffff; max-width: 100%; box-sizing: border-box;">
+            <h1 style="margin: 0; font-size: 17px; font-weight: 900; color: #000000; letter-spacing: 0.2px;">
               | نموذج تصريح الخروج بإجازة من |
             </h1>
           </div>
         </div>
 
-        <!-- Main Form Table (Strict 100% Replication of Official Decree Table with Generous Row Height) -->
-        <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000000; margin-bottom: 30px; font-size: 14px;">
+        <!-- Main Form Table -->
+        <table style="width: 100%; table-layout: fixed; border-collapse: collapse; border: 1.5px solid #000000; margin-bottom: 24px; font-size: 13.5px;">
           <!-- Row 1: الرقم والرتبة -->
           <tr>
             <td style="border: 1px solid #000000; padding: 12px 14px; font-weight: 900; width: 18%; text-align: center;">الرقم</td>
@@ -1198,16 +1198,17 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
         </table>
 
         <!-- Signature Dotted Line -->
-        <div style="text-align: center; font-size: 14.5px; font-weight: 900; margin: 30px 0 34px 0; letter-spacing: 1px;">
-          التوقيع .....................................................
+        <div style="text-align: center; font-size: 14px; font-weight: 900; margin: 22px 0 26px 0;">
+          <span>التوقيع </span>
+          <span style="display: inline-block; width: 210px; border-bottom: 1.5px dotted #000000; vertical-align: middle;"></span>
         </div>
 
         <!-- Bottom Carbon Copy (Right) & Signatory Table (Left) -->
-        <table style="width: 100%; border-collapse: collapse; border: none; margin-top: 16px;">
+        <table style="width: 100%; border-collapse: collapse; border: none; margin-top: 12px;">
           <tr>
             <!-- Bottom Right: Carbon Copy List -->
             <td style="vertical-align: bottom; width: 55%; text-align: right; border: none; padding-right: 4px;">
-              <div style="font-size: 11.5px; font-weight: 800; line-height: 2.1; color: #000000;">
+              <div style="font-size: 11px; font-weight: 800; line-height: 2; color: #000000;">
                 <div>صورة / مدير ادارة الشئون الادارية والمالية</div>
                 <div>صورة / الملف 2.2 ج الدوري للحفظ</div>
                 <div>الملف الشخصي للحفظ</div>
@@ -1216,7 +1217,7 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
 
             <!-- Bottom Left: Official Signatory Table -->
             <td style="vertical-align: top; width: 45%; text-align: left; border: none; padding-left: 0;">
-              <table style="border-collapse: collapse; border: 1.5px solid #000000; width: 250px; margin-left: 0; margin-right: auto; font-size: 13px; line-height: 1.4;">
+              <table style="border-collapse: collapse; border: 1.5px solid #000000; width: 230px; max-width: 100%; margin-left: 0; margin-right: auto; font-size: 12.5px; line-height: 1.4;">
                 <tr>
                   <td style="border: 1px solid #000000; padding: 7px 10px; font-weight: 900; width: 35%; text-align: center;">الرتبة</td>
                   <td style="border: 1px solid #000000; padding: 7px 10px; font-weight: 800; text-align: center;">${permit.SignerRank || 'لواء'}</td>
@@ -2670,13 +2671,13 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
               background: '#475569',
               flex: 1
             }}>
-              <div id="moi-exit-permit-to-print" className="official-exit-permit-sheet official-a4-letter-sheet" style={{
+              <div id="moi-exit-permit-to-print" className="official-exit-permit-sheet" style={{
                 background: '#ffffff',
                 borderRadius: '6px',
                 boxShadow: '0 8px 30px rgba(0,0,0,0.3)',
-                maxWidth: '740px',
+                maxWidth: '720px',
                 margin: '0 auto',
-                padding: '28px 34px',
+                padding: '24px 28px',
                 color: '#000000',
                 fontFamily: "'Cairo', Arial, sans-serif",
                 direction: 'rtl',

@@ -5021,10 +5021,10 @@ body {
   .official-a4-letter-sheet {
     position: relative !important;
     width: 100% !important;
-    max-width: 186mm !important;
-    min-height: 273mm !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
     height: auto !important;
-    padding: 3mm 5mm !important;
+    padding: 2mm 4mm !important;
     box-sizing: border-box !important;
     margin: 0 auto !important;
     box-shadow: none !important;
@@ -5033,6 +5033,7 @@ body {
     color: #000000 !important;
     display: flex !important;
     flex-direction: column !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -5042,15 +5043,17 @@ body {
   #official-leave-form-99 {
     position: relative !important;
     width: 100% !important;
-    max-width: 100% !important;
-    min-height: auto !important;
-    padding: 6mm 10mm !important;
+    max-width: 178mm !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 2mm 3mm !important;
     box-sizing: border-box !important;
     margin: 0 auto !important;
     box-shadow: none !important;
     border: none !important;
     background: #ffffff !important;
     color: #000000 !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -5058,21 +5061,21 @@ body {
   #official-leave-form-99,
   .official-leave-form-sheet {
     display: block !important;
-    min-height: auto !important;
-    max-width: 185mm !important;
-    padding: 4mm 8mm !important;
+    min-height: 0 !important;
+    max-width: 178mm !important;
+    padding: 2mm 3mm !important;
     line-height: 1.55 !important;
-    font-size: 11.5px !important;
+    font-size: 12px !important;
   }
 
   #moi-exit-permit-to-print,
   .official-exit-permit-sheet {
     display: block !important;
-    min-height: auto !important;
-    max-width: 175mm !important;
-    padding: 10mm 15mm !important;
-    line-height: 2.1 !important;
-    font-size: 14.5px !important;
+    min-height: 0 !important;
+    max-width: 178mm !important;
+    padding: 2mm 3mm !important;
+    line-height: 1.75 !important;
+    font-size: 13.5px !important;
   }
 
   /* 7. Printable Full Registers */
@@ -5155,7 +5158,7 @@ body {
 
   @page {
     size: A4 portrait;
-    margin: 6mm 8mm;
+    margin: 12mm 14mm;
   }
 }
 

@@ -745,20 +745,20 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
     const wDate = w.issue_date || (w.IssueDate ? String(w.IssueDate).split('T')[0] : fullDate);
 
     const html = `
-      <div class="official-a4-letter-sheet" style="font-family: 'Cairo', 'Amiri', sans-serif; direction: rtl; padding: 0; color: #0a192f; width: 100%; max-width: 186mm; margin: 0 auto; background: #ffffff;">
+      <div class="printable-weapon-receipt" style="font-family: 'Cairo', 'Amiri', sans-serif; direction: rtl; padding: 2mm 3mm; color: #0a192f; width: 100%; max-width: 178mm; margin: 0 auto; background: #ffffff; box-sizing: border-box;">
         <style>
           @page {
             size: A4 portrait !important;
-            margin: 10mm 12mm !important;
+            margin: 12mm 14mm !important;
           }
           @media print {
             body {
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
-            .official-a4-letter-sheet {
-              padding: 0 !important;
-              max-width: 186mm !important;
+            .printable-weapon-receipt {
+              padding: 2mm 3mm !important;
+              max-width: 178mm !important;
               width: 100% !important;
             }
           }

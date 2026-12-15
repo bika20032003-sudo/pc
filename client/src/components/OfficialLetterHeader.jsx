@@ -56,30 +56,31 @@ export default function OfficialLetterHeader({
         </div>
 
         {/* Center: Two Stacked Cream-Yellow Bilingual Bars with Sharp Drop Shadow */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', minWidth: 0 }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '7px', minWidth: 0, maxWidth: '100%' }}>
           <div
             style={{
               background: '#fef3c7',
               backgroundImage: 'linear-gradient(180deg, #fefce8 0%, #fef08a 100%)',
               border: '1px solid #d6c584',
-              boxShadow: '2px 3px 0px rgba(0, 0, 0, 0.48)',
-              padding: '4px 18px',
-              minWidth: '295px',
-              maxWidth: '94%',
+              boxShadow: '2px 2px 0px rgba(0, 0, 0, 0.42)',
+              padding: '4px 14px',
+              width: 'fit-content',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'row',
+              flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '10px',
-              whiteSpace: 'nowrap',
+              gap: '8px',
               WebkitPrintColorAdjust: 'exact',
               printColorAdjust: 'exact'
             }}
           >
-            <span style={{ fontSize: '17px', fontWeight: 900, color: '#000000' }}>
+            <span style={{ fontSize: '16.5px', fontWeight: 900, color: '#000000' }}>
               {headerMoiAr || 'وزارة الداخلية'}
             </span>
-            <span style={{ fontSize: '15.5px', fontWeight: 800, color: '#000000', fontFamily: 'Arial, sans-serif', direction: 'ltr' }}>
+            <span style={{ fontSize: '14.5px', fontWeight: 800, color: '#000000', fontFamily: 'Arial, sans-serif', direction: 'ltr' }}>
               {headerMoiEn || 'Ministry of Interior'}
             </span>
           </div>
@@ -89,24 +90,25 @@ export default function OfficialLetterHeader({
               background: '#fef3c7',
               backgroundImage: 'linear-gradient(180deg, #fefce8 0%, #fef08a 100%)',
               border: '1px solid #d6c584',
-              boxShadow: '2px 3px 0px rgba(0, 0, 0, 0.48)',
-              padding: '4px 20px',
-              minWidth: '360px',
+              boxShadow: '2px 2px 0px rgba(0, 0, 0, 0.42)',
+              padding: '4px 14px',
+              width: 'fit-content',
               maxWidth: '100%',
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'row',
+              flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '10px',
-              whiteSpace: 'nowrap',
+              gap: '8px',
               WebkitPrintColorAdjust: 'exact',
               printColorAdjust: 'exact'
             }}
           >
-            <span style={{ fontSize: '16.5px', fontWeight: 900, color: '#000000' }}>
+            <span style={{ fontSize: '16px', fontWeight: 900, color: '#000000' }}>
               {headerDirAr || 'مديرية أمن أوباري'}
             </span>
-            <span style={{ fontSize: '15px', fontWeight: 800, color: '#000000', fontFamily: 'Arial, sans-serif', direction: 'ltr' }}>
+            <span style={{ fontSize: '14px', fontWeight: 800, color: '#000000', fontFamily: 'Arial, sans-serif', direction: 'ltr' }}>
               {headerDirEn || 'Ubari security Directorate'}
             </span>
           </div>

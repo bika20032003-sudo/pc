@@ -28,17 +28,26 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
       }
     }
 
+    const isLandscape = Boolean(
+      contentHtml && (
+        contentHtml.includes('size: A4 landscape') ||
+        contentHtml.includes('printable-force-roster') ||
+        contentHtml.includes('orientation-landscape') ||
+        contentHtml.includes('indictment-sheet-page')
+      )
+    );
+
     const iframe = document.createElement('iframe');
     iframe.id = 'moi-print-isolated-iframe';
-    // Position within viewport bounds so Chromium rasterizes and executes print properly, but keep completely invisible
+    // Render offscreen at genuine A4 viewport width so Chromium computes tables/flexbox cleanly without 10px clipping
     iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '10px';
-    iframe.style.height = '10px';
+    iframe.style.left = '-12000px';
+    iframe.style.top = '0';
+    iframe.style.width = isLandscape ? '297mm' : '210mm';
+    iframe.style.height = isLandscape ? '210mm' : '297mm';
     iframe.style.border = 'none';
     iframe.style.zIndex = '-9999';
-    iframe.style.opacity = '0.01';
+    iframe.style.opacity = '0';
     iframe.style.pointerEvents = 'none';
     document.body.appendChild(iframe);
 
@@ -131,18 +140,21 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             display: table-footer-group !important;
           }
           @page {
-            size: ${contentHtml && (contentHtml.includes('size: A4 landscape') || contentHtml.includes('printable-force-roster') || contentHtml.includes('orientation-landscape') || contentHtml.includes('indictment-sheet-page')) ? 'A4 landscape' : 'A4 portrait'};
-            margin: ${contentHtml && (contentHtml.includes('size: A4 landscape') || contentHtml.includes('printable-force-roster') || contentHtml.includes('orientation-landscape') || contentHtml.includes('indictment-sheet-page')) ? '6mm 8mm' : '10mm 12mm'};
+            size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'} !important;
+            margin: ${isLandscape ? '8mm 10mm' : '12mm 14mm'} !important;
           }
           html, body {
             margin: 0 !important;
             padding: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
             background: #ffffff !important;
             color: #000000 !important;
             font-family: 'Cairo', 'Amiri', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
             direction: rtl !important;
             overflow: visible !important;
             height: auto !important;
+            min-height: 0 !important;
           }
           .sheet-container {
             width: 100%;
@@ -152,49 +164,56 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             break-inside: avoid !important;
           }
           #official-letter-to-print,
-          #official-template-to-print,
+          #official-template-to-print {
+            min-height: 262mm !important;
+          }
           .official-a4-letter-sheet {
             position: relative !important;
             box-shadow: none !important;
             border: none !important;
             margin: 0 auto !important;
             width: 100% !important;
-            max-width: 186mm !important;
-            min-height: 273mm !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
             height: auto !important;
-            padding: 3mm 5mm !important;
+            padding: 2mm 4mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
             display: flex !important;
             flex-direction: column !important;
             direction: rtl !important;
+            overflow: visible !important;
           }
-          /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Strict 1-page A4) */
+          /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Clean 1-page A4 within margins) */
           #official-leave-form-99,
           .official-leave-form-sheet {
             display: block !important;
             width: 100% !important;
-            max-width: 186mm !important;
-            min-height: auto !important;
-            max-height: 275mm !important;
+            max-width: 178mm !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            height: auto !important;
             margin: 0 auto !important;
-            padding: 0 !important;
+            padding: 2mm 3mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
             position: relative !important;
             direction: rtl !important;
             font-family: 'Cairo', Arial, sans-serif !important;
-            font-size: 13px !important;
-            line-height: 1.8 !important;
+            font-size: 12px !important;
+            line-height: 1.55 !important;
             box-shadow: none !important;
             border: none !important;
+            overflow: visible !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           #official-leave-form-99 table,
           .official-leave-form-sheet table {
+            width: 100% !important;
+            max-width: 100% !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
@@ -202,11 +221,12 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           .official-exit-permit-sheet {
             display: block !important;
             width: 100% !important;
-            max-width: 186mm !important;
-            min-height: auto !important;
-            max-height: 275mm !important;
+            max-width: 178mm !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            height: auto !important;
             margin: 0 auto !important;
-            padding: 0 !important;
+            padding: 2mm 3mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -215,11 +235,14 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             font-family: 'Cairo', Arial, sans-serif !important;
             box-shadow: none !important;
             border: none !important;
+            overflow: visible !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           #moi-exit-permit-to-print table,
           .official-exit-permit-sheet table {
+            width: 100% !important;
+            max-width: 100% !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             border-collapse: collapse !important;

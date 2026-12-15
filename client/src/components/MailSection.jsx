@@ -3926,7 +3926,7 @@ function OfficialLetterSheet({ letter, qrUrl, fallbackActor = 'غير محدد' 
   const col2 = ccItems.slice(half);
 
   return (
-    <div className="official-a4-letter-sheet" id="official-letter-to-print" style={{ width: '100%', maxWidth: '190mm', minHeight: '273mm', padding: '6mm 10mm', boxSizing: 'border-box', background: '#ffffff', color: '#000000', display: 'flex', flexDirection: 'column', direction: 'rtl', margin: '0 auto', fontFamily: "'Cairo', sans-serif" }}>
+    <div className="official-a4-letter-sheet" id="official-letter-to-print" style={{ width: '100%', maxWidth: '180mm', minHeight: '262mm', padding: '4mm 6mm', boxSizing: 'border-box', background: '#ffffff', color: '#000000', display: 'flex', flexDirection: 'column', direction: 'rtl', margin: '0 auto', fontFamily: "'Cairo', sans-serif" }}>
       <OfficialLetterHeader
         subject={letter.subject}
         reference={letter.reference || '12/2026'}

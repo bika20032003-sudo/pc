@@ -48,7 +48,7 @@ export function createOfficialLetterHtml({
   const ccCol2 = ccList.slice(halfCc);
 
   return `
-    <div class="official-a4-letter-sheet" style="width: 100%; max-width: 186mm; min-height: 273mm; margin: 0 auto; background: #ffffff; padding: 3mm 5mm; font-family: 'Cairo', 'Amiri', Arial, sans-serif; direction: rtl; color: #000000; box-sizing: border-box; position: relative; display: flex; flex-direction: column;">
+    <div class="official-a4-letter-sheet" style="width: 100%; max-width: 180mm; min-height: 262mm; margin: 0 auto; background: #ffffff; padding: 4mm 6mm; font-family: 'Cairo', 'Amiri', Arial, sans-serif; direction: rtl; color: #000000; box-sizing: border-box; position: relative; display: flex; flex-direction: column;">
       
       <!-- الشريط الوطني الليبي المعتمد -->
       <div style="height: 5px; width: 100%; display: flex; border-radius: 2px; overflow: hidden; margin-bottom: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact;">
