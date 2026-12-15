@@ -1,7 +1,7 @@
 // Service Worker for Static Shell & Hashed Vite Assets (Zero-Lag Caching on GitHub Pages)
 // Strictly caches static frontend shell/assets/images ONLY; NEVER caches /api/ or external servers.
 
-const CACHE_NAME = 'moi-ubari-static-v1';
+const CACHE_NAME = 'moi-ubari-static-v2';
 
 function getScopeIndexRequest() {
   return new Request(new URL('./index.html', self.registration.scope).href);
@@ -52,22 +52,18 @@ self.addEventListener('fetch', (event) => {
     const indexKey = getScopeIndexRequest();
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 1800) : null;
+          const netRes = await fetch(indexKey, { cache: 'no-cache', ...(ctrl ? { signal: ctrl.signal } : {}) });
+          if (timer) clearTimeout(timer);
+          if (netRes && netRes.ok) {
+            cache.put(indexKey, netRes.clone()).catch(() => {});
+            return netRes;
+          }
+        } catch (_) {}
         const cached = await cache.match(indexKey);
-        const networkUpdate = fetch(indexKey, { cache: 'no-cache' })
-          .then((res) => {
-            if (res && res.ok) {
-              cache.put(indexKey, res.clone()).catch(() => {});
-            }
-            return res;
-          })
-          .catch(() => null);
-
-        if (cached) {
-          event.waitUntil(networkUpdate);
-          return cached;
-        }
-        const net = await networkUpdate;
-        return net || fetch(req);
+        return cached || fetch(req);
       })
     );
     return;
