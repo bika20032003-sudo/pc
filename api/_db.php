@@ -4,8 +4,12 @@
 
 require_once __DIR__ . '/_security.php';
 
-function getDbConnection() {
+function getDbConnection($reset = false) {
     static $pdo = null;
+    if ($reset === true) {
+        $pdo = null;
+        return null;
+    }
     if ($pdo !== null) {
         return $pdo;
     }
