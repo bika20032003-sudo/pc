@@ -39,6 +39,20 @@ try {
     $prefix = isset($parts[0]) ? strtolower($parts[0]) : '';
     $subPath = isset($parts[1]) ? ('/' . $parts[1]) : '';
 
+    // حماية مركزية صارمة: حساب مدير الأمن للمشاهدة واستلام الإشعارات فقط (منع أي إضافة/تعديل/حذف)
+    if (!in_array($method, array('GET', 'OPTIONS', 'HEAD'), true)) {
+        $allowReadOnlyWrite =
+            ($prefix === 'auth' && in_array($subPath, array('/login', '/logout'), true)) ||
+            ($prefix === 'monitoring' && $subPath === '/notifications/read') ||
+            ($prefix === 'push' && in_array($subPath, array('/subscribe', '/unsubscribe'), true));
+        if (!$allowReadOnlyWrite && getBearerToken()) {
+            $guardJwt = requireApiAuth();
+            $guardPdo = getDbConnection();
+            $guardUser = requireActiveDbUser($guardPdo, $guardJwt);
+            enforceWritableAccount($guardUser);
+        }
+    }
+
     switch ($prefix) {
         case 'auth':
             require_once __DIR__ . '/routes/auth.php';

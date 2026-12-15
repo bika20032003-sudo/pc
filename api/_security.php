@@ -308,15 +308,29 @@ function isDirectorAccount($user) {
     if (isSystemEngineerAccount($user)) {
         return false;
     }
-    if ((isset($user['id']) && (int)$user['id'] === 1) || (isset($user['username']) && strtolower((string)$user['username']) === 'admin')) {
-        return true;
+    $role = isset($user['role']) ? strtolower(trim((string)$user['role'])) : '';
+    $username = isset($user['username']) ? strtolower(trim((string)$user['username'])) : '';
+    if ($username === 'admin' || (isset($user['id']) && (int)$user['id'] === 1) || $role === 'super_admin') {
+        return false;
     }
-    $role = isset($user['role']) ? $user['role'] : '';
-    if ($role === 'super_admin' || $role === 'director') {
+    if ($role === 'director' || $username === 'director') {
         return true;
     }
     $rankNorm = normalizeArabicText(isset($user['rank_title']) ? $user['rank_title'] : '');
     return (strpos($rankNorm, 'مدير امن') !== false || strpos($rankNorm, 'مدير الامن') !== false);
+}
+
+function isReadOnlyDirectorAccount($user) {
+    return isDirectorAccount($user);
+}
+
+function enforceWritableAccount($dbUser) {
+    if (isReadOnlyDirectorAccount($dbUser)) {
+        jsonResponse(array(
+            'success' => false,
+            'message' => 'عذراً، حساب مدير الأمن مخصص للمشاهدة والمتابعة واستلام الإشعارات فقط (للقراءة فقط)'
+        ), 403);
+    }
 }
 
 function requireActiveDbUser(PDO $pdo, $jwtUser) {
@@ -335,8 +349,9 @@ function requireActiveDbUser(PDO $pdo, $jwtUser) {
 
 function requireAdmin(PDO $pdo, $jwtUser) {
     $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    enforceWritableAccount($dbUser);
     $sections = parseAllowedSections($dbUser['allowed_sections'], $dbUser['role'], $dbUser['username']);
-    $hasFull = in_array($dbUser['role'], array('super_admin', 'admin', 'director', 'system_engineer'), true)
+    $hasFull = in_array($dbUser['role'], array('super_admin', 'admin', 'system_engineer'), true)
         || in_array('all', $sections, true)
         || in_array('user_management', $sections, true);
     if (!$hasFull) {
@@ -350,6 +365,10 @@ function requireAdmin(PDO $pdo, $jwtUser) {
 
 function requireSectionAccess(PDO $pdo, $jwtUser, $allowedSectionIds) {
     $dbUser = requireActiveDbUser($pdo, $jwtUser);
+    $method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper($_SERVER['REQUEST_METHOD']) : 'GET';
+    if (!in_array($method, array('GET', 'OPTIONS', 'HEAD'), true)) {
+        enforceWritableAccount($dbUser);
+    }
     if (in_array($dbUser['role'], array('super_admin', 'admin', 'director', 'system_engineer'), true)) {
         return $dbUser;
     }
