@@ -4,7 +4,7 @@ import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { JWT_SECRET } from '../config/jwt.js';
 import { sendServerError, writeAuditLog, parseAllowedSections } from '../utils/controllerUtils.js';
-import { isDirectorAccount } from '../middleware/authMiddleware.js';
+import { isDirectorAccount, isSystemEngineerAccount, isReadOnlyDirectorAccount } from '../middleware/authMiddleware.js';
 
 export async function login(req, res) {
   try {
@@ -29,12 +29,18 @@ export async function login(req, res) {
 
     // Secondary Arabic normalized search
     if (!user) {
+      const isEngAlias =
+        normId === 'يحي' ||
+        normId === 'يحيي' ||
+        cleanId.toLowerCase() === 'yahya' ||
+        cleanId.toLowerCase() === 'yahya@moi.gov.ly';
       const allUsers = await db.all('SELECT * FROM users WHERE status = ?', ['active']);
       user = allUsers.find(u => {
         const uUser = normalizeArabicText(u.username || '');
         const uEmail = (u.email || '').toLowerCase().trim();
         const uBadge = (u.badge_number || '').trim();
         const uName = normalizeArabicText(u.full_name || '');
+        if (isEngAlias && (uUser === 'يحي' || u.role === 'system_engineer')) return true;
         return uUser === normId || uEmail === cleanId.toLowerCase() || uBadge === cleanId || uName === normId;
       });
     }
@@ -108,6 +114,9 @@ export async function login(req, res) {
       details: 'تم تسجيل الدخول بنجاح إلى منظومة أوباري'
     });
 
+    const isDir = isDirectorAccount(user);
+    const resolvedAvatar = user.avatar || (isDir ? './director-ubari.jpg' : '');
+
     return res.status(200).json({
       success: true,
       message: 'تم تسجيل الدخول بنجاح',
@@ -122,8 +131,10 @@ export async function login(req, res) {
         department: user.department,
         role: user.role,
         allowed_sections: parseAllowedSections(user.allowed_sections, user.role, user.username),
-        is_director: isDirectorAccount(user),
-        avatar: user.avatar || '',
+        is_director: isDir,
+        is_engineer: isSystemEngineerAccount(user),
+        is_readonly: isReadOnlyDirectorAccount(user),
+        avatar: resolvedAvatar,
         databaseEngine: 'SQLite WAL Mode'
       }
     });
@@ -146,14 +157,18 @@ export async function getProfile(req, res) {
     );
 
     if (!user || user.status !== 'active') {
-      return res.status(404).json({ success: false, message: 'المستخدم غير موجود أو غير نشط' });
+      return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
     }
 
+    const isDir = isDirectorAccount(user);
     return res.status(200).json({
       success: true,
       user: {
         ...user,
-        is_director: isDirectorAccount(user),
+        avatar: user.avatar || (isDir ? './director-ubari.jpg' : ''),
+        is_director: isDir,
+        is_engineer: isSystemEngineerAccount(user),
+        is_readonly: isReadOnlyDirectorAccount(user),
         allowed_sections: parseAllowedSections(user.allowed_sections, user.role, user.username),
         databaseEngine: 'SQLite WAL Mode'
       }

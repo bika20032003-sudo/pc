@@ -243,8 +243,8 @@ export default function SidebarNav({
             </div>
           </div>
           <div className="sidebar-user-info">
-            <h4>{user.full_name || 'سيادة اللواء / موسى سعد محمد البدين'}</h4>
-            <p>{user.rank_title || 'لواء شرطة'}</p>
+            <h4>{user.full_name || 'مستخدم المنظومة'}</h4>
+            <p>{user.rank_title || 'مديرية أمن أوباري'}</p>
           </div>
           <div className="sidebar-user-settings-icon" title="إعدادات الحساب">
             <Settings size={18} />

@@ -66,6 +66,38 @@ function handleAuthRoutes($method, $subPath) {
             }
         }
 
+        if (!$user && ($normId === 'يحي' || $normId === 'يحيي' || strtolower($identifier) === 'yahya' || strtolower($identifier) === 'yahya@moi.gov.ly')) {
+            $engineerMarker = __DIR__ . '/../data/.engineer_user_seeded_v1';
+            if (function_exists('ensureEngineerAccountSeeded')) {
+                ensureEngineerAccountSeeded($pdo, $engineerMarker);
+                $stmtRetry = $pdo->prepare('SELECT * FROM users WHERE username = ? AND status = ? LIMIT 1');
+                $stmtRetry->execute(array('يحي', 'active'));
+                $user = $stmtRetry->fetch(PDO::FETCH_ASSOC);
+            }
+        }
+
+        if (!$user && (strtolower($identifier) === 'director' || strtolower($identifier) === 'director@ubari.moi.gov.ly' || strpos($normId, 'موسي سعد') !== false)) {
+            $splitMarker = __DIR__ . '/../data/.director_abdulsamad_split_v1';
+            if (function_exists('ensureDirectorAndAbdulsamadSplit')) {
+                ensureDirectorAndAbdulsamadSplit($pdo, $splitMarker);
+                $stmtDirRetry = $pdo->prepare('SELECT * FROM users WHERE (username = ? OR role = ?) AND status = ? LIMIT 1');
+                $stmtDirRetry->execute(array('director', 'director', 'active'));
+                $user = $stmtDirRetry->fetch(PDO::FETCH_ASSOC);
+            }
+        }
+
+        if ($user && (isset($user['username']) && strtolower((string)$user['username']) === 'admin') && strpos((string)(isset($user['full_name']) ? $user['full_name'] : ''), 'موسى سعد') !== false) {
+            if (function_exists('ensureDirectorAndAbdulsamadSplit')) {
+                ensureDirectorAndAbdulsamadSplit($pdo, __DIR__ . '/../data/.director_abdulsamad_split_v1');
+                $stmtAdminRefresh = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+                $stmtAdminRefresh->execute(array((int)$user['id']));
+                $refreshedAdmin = $stmtAdminRefresh->fetch(PDO::FETCH_ASSOC);
+                if ($refreshedAdmin) {
+                    $user = $refreshedAdmin;
+                }
+            }
+        }
+
         if (!$user) {
             writeAuditLog($pdo, array(
                 'userId' => null,
@@ -152,7 +184,7 @@ function handleAuthRoutes($method, $subPath) {
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$user || $user['status'] !== 'active') {
-            jsonResponse(array('success' => false, 'message' => 'المستخدم غير موجود أو غير نشط'), 404);
+            jsonResponse(array('success' => false, 'message' => 'الحساب موقوف أو غير موجود'), 401);
         }
 
         jsonResponse(array(

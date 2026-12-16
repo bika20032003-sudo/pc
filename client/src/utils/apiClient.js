@@ -234,10 +234,27 @@ export async function apiFetch(url, options = {}) {
     ...(options.headers || {})
   };
 
-  return fetch(targetUrl, {
+  const res = await fetch(targetUrl, {
     ...options,
     headers
   });
+
+  if (
+    res.status === 401 &&
+    token &&
+    typeof window !== 'undefined' &&
+    typeof url === 'string' &&
+    !/\/api\/auth\/login/i.test(url)
+  ) {
+    const errJson = await res.clone().json().catch(() => null);
+    window.dispatchEvent(
+      new CustomEvent('moi-session-expired', {
+        detail: { message: errJson?.message || '' }
+      })
+    );
+  }
+
+  return res;
 }
 
 /**

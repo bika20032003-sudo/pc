@@ -341,6 +341,26 @@ function requireActiveDbUser(PDO $pdo, $jwtUser) {
     $stmt = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE id = ? LIMIT 1');
     $stmt->execute(array($uid));
     $dbUser = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$dbUser && isSystemEngineerAccount($jwtUser)) {
+        $stmtEng = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE username = ? OR role = ? LIMIT 1');
+        $stmtEng->execute(array('يحي', 'system_engineer'));
+        $dbUser = $stmtEng->fetch(PDO::FETCH_ASSOC);
+        if (!$dbUser && function_exists('ensureEngineerAccountSeeded')) {
+            ensureEngineerAccountSeeded($pdo, __DIR__ . '/data/.engineer_user_seeded_v1');
+            $stmtEng->execute(array('يحي', 'system_engineer'));
+            $dbUser = $stmtEng->fetch(PDO::FETCH_ASSOC);
+        }
+    }
+    if (!$dbUser && isDirectorAccount($jwtUser)) {
+        $stmtDir = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE username = ? OR role = ? LIMIT 1');
+        $stmtDir->execute(array('director', 'director'));
+        $dbUser = $stmtDir->fetch(PDO::FETCH_ASSOC);
+        if (!$dbUser && function_exists('ensureDirectorAndAbdulsamadSplit')) {
+            ensureDirectorAndAbdulsamadSplit($pdo, __DIR__ . '/data/.director_abdulsamad_split_v1');
+            $stmtDir->execute(array('director', 'director'));
+            $dbUser = $stmtDir->fetch(PDO::FETCH_ASSOC);
+        }
+    }
     if (!$dbUser || $dbUser['status'] !== 'active') {
         jsonResponse(array('success' => false, 'message' => 'الحساب موقوف أو غير موجود'), 401);
     }

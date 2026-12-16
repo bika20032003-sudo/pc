@@ -131,18 +131,13 @@ function validateSqliteCandidate($filePath) {
             return array('ok' => false, 'message' => 'فشل فحص سلامة قاعدة البيانات (PRAGMA integrity_check)');
         }
         $tables = $testPdo->query("SELECT name FROM sqlite_master WHERE type='table'")->fetchAll(PDO::FETCH_COLUMN);
-        if (!in_array('users', $tables, true) || !in_array('force_members', $tables, true) || !in_array('vehicles', $tables, true)) {
+        if (!in_array('force_members', $tables, true) || !in_array('vehicles', $tables, true)) {
             $testPdo = null;
             return array('ok' => false, 'message' => 'قاعدة البيانات المختارة تفتقد الجداول الأساسية للمنظومة');
         }
-        $usersCount = (int)$testPdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-        if ($usersCount < 1) {
-            $testPdo = null;
-            return array('ok' => false, 'message' => 'قاعدة البيانات المختارة لا تحتوي على أي حساب مستخدم');
-        }
         $forceCount = (int)$testPdo->query('SELECT COUNT(*) FROM force_members')->fetchColumn();
         $testPdo = null;
-        return array('ok' => true, 'usersCount' => $usersCount, 'forceCount' => $forceCount);
+        return array('ok' => true, 'forceCount' => $forceCount);
     } catch (Exception $e) {
         return array('ok' => false, 'message' => 'تعذر قراءة أو التحقق من قاعدة البيانات المختارة');
     }
@@ -164,7 +159,6 @@ function buildBackupStatusPayload(PDO $pdo) {
         'decisions' => (int)$pdo->query('SELECT COUNT(*) FROM decisions')->fetchColumn(),
         'clinic_sheets' => (int)$pdo->query('SELECT COUNT(*) FROM clinic_sheets')->fetchColumn(),
         'operations_locations' => (int)$pdo->query('SELECT COUNT(*) FROM operations_locations')->fetchColumn(),
-        'users' => (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn(),
         'audit_logs' => (int)$pdo->query('SELECT COUNT(*) FROM audit_logs')->fetchColumn()
     );
 
@@ -184,6 +178,7 @@ function buildBackupStatusPayload(PDO $pdo) {
         'cron_command' => 'php -q ' . $info['api_dir'] . '/cron-backup.php',
         'cron_last_run' => $cronMeta,
         'retention_limit' => 30,
+        'accounts_isolated' => true,
         'table_counts' => $counts,
         'snapshots' => listBackupSnapshots($info['dir'])
     );
@@ -269,7 +264,6 @@ function handleBackupRoutes($method, $subPath) {
             foreach ($tables as $tbl) {
                 $export['tables'][$tbl] = $pdo->query("SELECT * FROM $tbl")->fetchAll(PDO::FETCH_ASSOC);
             }
-            $export['tables']['users'] = $pdo->query('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at FROM users ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
 
             logActorChange($pdo, $actor, 'تصدير أرشيف JSON شامل للمنظومة', date('Y-m-d H:i:s'));
             $jsonStr = json_encode($export, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
@@ -388,6 +382,15 @@ function handleBackupRoutes($method, $subPath) {
             @unlink($stagePath);
         }
         @chmod($dbPath, 0644);
+
+        // إزالة أي جدول حسابات قديم داخل النسخة المستعادة حتى تبقى الحسابات ثابتة ومعزولة في moi_accounts.db
+        try {
+            $cleanRestored = new PDO('sqlite:' . $dbPath, null, null, array(
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
+            ));
+            $cleanRestored->exec('DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS monitoring_read_state;');
+            $cleanRestored = null;
+        } catch (Exception $eClean) {}
 
         $freshPdo = getDbConnection();
         $sourceLabel = $snapName !== '' ? $snapName : 'ملف خارجي مرفوع';

@@ -40,64 +40,58 @@ export async function initDatabase() {
     await dbInstance.exec('PRAGMA temp_store = MEMORY;');
     await dbInstance.exec('PRAGMA mmap_size = 268435456;'); // 256MB zero-copy memory-mapped I/O
 
-    // 1. جدول المستخدمين والصلاحيات
+    const authDbPath = path.resolve(dataDir, 'moi_accounts.db');
+    const quotedAuthPath = `'${authDbPath.replace(/'/g, "''")}'`;
+    await dbInstance.exec(`ATTACH DATABASE ${quotedAuthPath} AS auth_db;`);
+
+    // 1. جدول المستخدمين والصلاحيات (في قاعدة الحسابات المعزولة moi_accounts.db)
     await dbInstance.exec(`
-      CREATE TABLE IF NOT EXISTS users (
+      CREATE TABLE IF NOT EXISTS auth_db.users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL,
         email TEXT UNIQUE,
         password_hash TEXT NOT NULL,
         full_name TEXT NOT NULL,
         badge_number TEXT DEFAULT 'MOI-001',
-        rank_title TEXT DEFAULT 'لواء شرطة / مدير النظام',
-        department TEXT DEFAULT 'الإدارة العامة للعمليات والأمن',
+        rank_title TEXT DEFAULT 'مشرف المنظومة والإدارة العامة',
+        department TEXT DEFAULT 'ديوان مديرية أمن أوباري',
         role TEXT DEFAULT 'super_admin',
         allowed_sections TEXT DEFAULT '["all"]',
-        status TEXT CHECK(status IN ('active', 'suspended', 'inactive')) DEFAULT 'active',
+        status TEXT DEFAULT 'active',
         avatar TEXT,
         last_login TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime'))
       );
+      CREATE INDEX IF NOT EXISTS auth_db.idx_users_username ON users(username);
+
+      CREATE TABLE IF NOT EXISTS auth_db.monitoring_read_state (
+        user_id INTEGER PRIMARY KEY,
+        last_seen_audit_id INTEGER DEFAULT 0,
+        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+      );
     `);
 
-    // ترقية وتوسيع جدول المستخدمين لدعم كافة الأدوار الحديثة والصلاحيات
+    // ترحيل أي حسابات موجودة سابقاً في moi_system.db إلى moi_accounts.db ثم إزالتها من قاعدة التشغيل
     try {
-      const tableInfo = await dbInstance.get("SELECT sql FROM sqlite_master WHERE type='table' AND name='users';");
-      if (tableInfo && tableInfo.sql && tableInfo.sql.includes("role IN ('super_admin', 'officer', 'operator', 'auditor')")) {
-        await dbInstance.exec(`
-          BEGIN TRANSACTION;
-          CREATE TABLE users_upgraded (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            email TEXT UNIQUE,
-            password_hash TEXT NOT NULL,
-            full_name TEXT NOT NULL,
-            badge_number TEXT DEFAULT 'MOI-001',
-            rank_title TEXT DEFAULT 'لواء شرطة / مدير النظام',
-            department TEXT DEFAULT 'الإدارة العامة للعمليات والأمن',
-            role TEXT DEFAULT 'super_admin',
-            allowed_sections TEXT DEFAULT '["all"]',
-            status TEXT DEFAULT 'active',
-            avatar TEXT,
-            last_login TEXT,
-            created_at TEXT DEFAULT (datetime('now', 'localtime')),
-            updated_at TEXT DEFAULT (datetime('now', 'localtime'))
-          );
-          INSERT INTO users_upgraded (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, status, avatar, last_login, created_at, updated_at)
-          SELECT id, username, email, password_hash, full_name, badge_number, rank_title, department, role, status, avatar, last_login, created_at, updated_at FROM users;
-          DROP TABLE users;
-          ALTER TABLE users_upgraded RENAME TO users;
-          COMMIT;
-        `);
-      } else {
-        const userCols = await dbInstance.all('PRAGMA table_info(users);');
-        if (!userCols.some(c => c.name === 'allowed_sections')) {
-          await dbInstance.exec("ALTER TABLE users ADD COLUMN allowed_sections TEXT DEFAULT '[\"all\"]';");
+      const hasMainUsers = await dbInstance.get("SELECT 1 AS ok FROM main.sqlite_master WHERE type='table' AND name='users' LIMIT 1");
+      if (hasMainUsers) {
+        const authCnt = await dbInstance.get('SELECT COUNT(*) AS c FROM auth_db.users');
+        if (!authCnt || authCnt.c === 0) {
+          await dbInstance.exec('INSERT OR IGNORE INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at, updated_at) SELECT id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at, updated_at FROM main.users;');
         }
+        await dbInstance.exec('DROP TABLE IF EXISTS main.users;');
+      }
+      const hasMainMon = await dbInstance.get("SELECT 1 AS ok FROM main.sqlite_master WHERE type='table' AND name='monitoring_read_state' LIMIT 1");
+      if (hasMainMon) {
+        const monCnt = await dbInstance.get('SELECT COUNT(*) AS c FROM auth_db.monitoring_read_state');
+        if (!monCnt || monCnt.c === 0) {
+          await dbInstance.exec('INSERT OR IGNORE INTO auth_db.monitoring_read_state (user_id, last_seen_audit_id, updated_at) SELECT user_id, last_seen_audit_id, updated_at FROM main.monitoring_read_state;');
+        }
+        await dbInstance.exec('DROP TABLE IF EXISTS main.monitoring_read_state;');
       }
     } catch (e) {
-      console.warn('تنبيه أثناء فحص ترقية جدول المستخدمين:', e.message);
+      console.warn('تنبيه أثناء ترحيل الحسابات إلى القاعدة المعزولة:', e.message);
     }
 
     // 2. جدول سجل القوة العمومية المركزي
@@ -334,7 +328,6 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_vehicles_status ON vehicles(status);
       CREATE INDEX IF NOT EXISTS idx_leaves_nat_id ON leaves(NationalNumber);
       CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date);
-      CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
       CREATE INDEX IF NOT EXISTS idx_mail_type ON mail_records(type);
       CREATE INDEX IF NOT EXISTS idx_mail_ref ON mail_records(reference);
       CREATE INDEX IF NOT EXISTS idx_mail_status ON mail_records(status);
@@ -549,34 +542,84 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_clinic_patients_force ON clinic_patients(force_member_id);
     `);
 
-    // 16. جدول تتبع حالة قراءة إشعارات مدير الأمن
-    await dbInstance.exec(`
-      CREATE TABLE IF NOT EXISTS monitoring_read_state (
-        user_id INTEGER PRIMARY KEY,
-        last_seen_audit_id INTEGER DEFAULT 0,
-        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
-      );
-    `);
-
-    // 8. التحقق من وجود مستخدم المسؤول الافتراضي
-    const adminUser = await dbInstance.get('SELECT id FROM users WHERE username = ?', ['admin']);
+    // 8. التحقق من وجود حساب المشرف العام (عبدالصمد) + حساب مدير الأمن (قراءة فقط) + حساب مهندس المنظومة (يحي)
+    const adminUser = await dbInstance.get("SELECT id, email, full_name, avatar FROM users WHERE id = 1 OR username = 'admin' LIMIT 1");
     if (!adminUser) {
       const passwordHash = bcrypt.hashSync('admin1234', 12);
       await dbInstance.run(`
-        INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         'admin',
         'admin@moi.gov.ly',
         passwordHash,
-        'سيادة اللواء / موسى سعد محمد البدين',
+        'عبدالصمد موسى محمد الشيخ الانصارى',
         'MOI-10492',
-        'لواء شرطة / رئيس مركز العمليات والتحكم',
-        'غرفة العمليات المركزية - ديوان الوزارة',
+        'مشرف المنظومة والإدارة العامة',
+        'ديوان مديرية أمن أوباري',
         'super_admin',
+        '["all"]',
+        'active',
+        ''
+      ]);
+      console.log('👤 تم إنشاء حساب المشرف العام في SQLite: admin (عبدالصمد)');
+    } else if ((adminUser.full_name && adminUser.full_name.includes('موسى سعد')) || adminUser.avatar === './director-ubari.jpg') {
+      const nextAvatar = adminUser.avatar === './director-ubari.jpg' ? '' : (adminUser.avatar || '');
+      await dbInstance.run(`
+        UPDATE users
+        SET full_name = ?, rank_title = ?, department = ?, role = 'super_admin', allowed_sections = '["all"]', avatar = ?, updated_at = datetime('now', 'localtime')
+        WHERE id = ?
+      `, [
+        'عبدالصمد موسى محمد الشيخ الانصارى',
+        'مشرف المنظومة والإدارة العامة',
+        'ديوان مديرية أمن أوباري',
+        nextAvatar,
+        adminUser.id
+      ]);
+    }
+
+    const directorUser = await dbInstance.get("SELECT id FROM users WHERE username = 'director' OR role = 'director' LIMIT 1");
+    if (!directorUser) {
+      const viewOnlySections = '["dashboard","operations","decisions","force","departments","vehicles","fuel","weapons","leaves","clinic","penalties","mail","referred","letters"]';
+      const dirEmailBusy = await dbInstance.get("SELECT id FROM users WHERE email = 'director@ubari.moi.gov.ly' LIMIT 1");
+      await dbInstance.run(`
+        INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        'director',
+        dirEmailBusy ? null : 'director@ubari.moi.gov.ly',
+        '$2a$10$utlxep.XbJdsgaem2LP2Su/dHPiUeEjfH6CE0aFvhzePriz4uHzf2',
+        'لواء / موسى سعد محمد البدين',
+        'MOI-10492',
+        'لواء شرطة / مدير أمن أوباري',
+        'مكتب مدير أمن أوباري',
+        'director',
+        viewOnlySections,
+        'active',
+        './director-ubari.jpg'
+      ]);
+      console.log('👤 تم إنشاء حساب مدير الأمن (قراءة فقط) في SQLite: director');
+    }
+
+    const engineerUser = await dbInstance.get("SELECT id FROM users WHERE username = 'يحي' OR role = 'system_engineer' LIMIT 1");
+    if (!engineerUser) {
+      const engEmailBusy = await dbInstance.get("SELECT id FROM users WHERE email = 'yahya@moi.gov.ly' LIMIT 1");
+      await dbInstance.run(`
+        INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        'يحي',
+        engEmailBusy ? null : 'yahya@moi.gov.ly',
+        '$2a$10$paiL2xphSQXdsW6nDyOhu.p2BlH.i6nZSpDhRIrtM7QYlGG1/Na5K',
+        'مهندس المنظومة',
+        'ENG-001',
+        'مهندس المنظومة',
+        'إدارة النظم والمراقبة التقنية',
+        'system_engineer',
+        '["all"]',
         'active'
       ]);
-      console.log('👤 تم إنشاء حساب المسؤول الرئيسي في SQLite: admin');
+      console.log('👤 تم إنشاء حساب مهندس المنظومة في SQLite: يحي');
     }
 
     // 9. ترحيل سجلات القوة العمومية (2,211 فرداً) إذا كان الجدول فارغاً

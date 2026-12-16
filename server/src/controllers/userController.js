@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { getDb } from '../config/db.js';
 import { BCRYPT_ROUNDS } from '../config/jwt.js';
 import { sendServerError, parseAllowedSections, logActorChange } from '../utils/controllerUtils.js';
+import { isDirectorAccount, isSystemEngineerAccount, isReadOnlyDirectorAccount } from '../middleware/authMiddleware.js';
 
 export async function getAllUsers(req, res) {
   try {
@@ -12,10 +13,17 @@ export async function getAllUsers(req, res) {
       ORDER BY id ASC
     `);
 
-    const users = rawUsers.map(u => ({
-      ...u,
-      allowed_sections: parseAllowedSections(u.allowed_sections, u.role, u.username)
-    }));
+    const users = rawUsers.map(u => {
+      const isDir = isDirectorAccount(u);
+      return {
+        ...u,
+        is_director: isDir,
+        is_engineer: isSystemEngineerAccount(u),
+        is_readonly: isReadOnlyDirectorAccount(u),
+        avatar: u.avatar || (isDir ? './director-ubari.jpg' : ''),
+        allowed_sections: parseAllowedSections(u.allowed_sections, u.role, u.username)
+      };
+    });
 
     return res.status(200).json({
       success: true,

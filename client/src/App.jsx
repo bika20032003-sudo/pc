@@ -316,30 +316,39 @@ export default function App() {
       const generalAvatar = localStorage.getItem('ubari_user_avatar') || '';
       if (saved) {
         let parsed = JSON.parse(saved);
-        if (parsed.username === 'admin' || parsed.id === 1 || !parsed.full_name) {
-          parsed.full_name = parsed.full_name || 'سيادة اللواء / موسى سعد محمد البدين';
-          parsed.rank_title = parsed.rank_title || 'لواء شرطة / رئيس مركز العمليات والتحكم';
+        const isDirSaved = isSecurityDirector(parsed);
+        if (isDirSaved) {
+          parsed.full_name = parsed.full_name || 'لواء / موسى سعد محمد البدين';
+          parsed.rank_title = parsed.rank_title || 'لواء شرطة / مدير أمن أوباري';
           parsed.badge_number = parsed.badge_number || 'MOI-10492';
           const dirCleared = localStorage.getItem('ubari_director_avatar_cleared') === '1';
           if (!parsed.avatar) {
             parsed.avatar = generalAvatar || (dirCleared ? '' : './director-ubari.jpg');
           }
         } else {
-          // Strict avatar isolation: Non-admin users NEVER get the general's photo!
-          if (parsed.avatar && generalAvatar && parsed.avatar === generalAvatar) {
+          // Strict avatar isolation: Non-director accounts (including admin / AbdulSamad) NEVER inherit the director's photo!
+          if (parsed.avatar && (parsed.avatar === './director-ubari.jpg' || (generalAvatar && parsed.avatar === generalAvatar))) {
             parsed.avatar = '';
           }
           const userKey = `ubari_avatar_${parsed.id || parsed.username}`;
           const privateAvatar = localStorage.getItem(userKey);
-          if (privateAvatar) {
+          if (privateAvatar && privateAvatar !== './director-ubari.jpg') {
             parsed.avatar = privateAvatar;
           }
 
           const isAbdulSamad =
+            parsed.username === 'admin' ||
+            Number(parsed.id) === 1 ||
             parsed.username === 'abdulsamad' ||
             parsed.username === 'عبدالصمد' ||
             parsed.badge_number === 'MOI-3043754' ||
             (parsed.full_name && parsed.full_name.includes('عبدالصمد'));
+
+          if (isAbdulSamad && (!parsed.full_name || parsed.full_name.includes('موسى سعد'))) {
+            parsed.full_name = 'عبدالصمد موسى محمد الشيخ الانصارى';
+            parsed.rank_title = 'مشرف المنظومة والإدارة العامة';
+            parsed.department = 'ديوان مديرية أمن أوباري';
+          }
 
           // Ensure dashboard is always present in allowed sections
           if (!parsed.allowed_sections) {
@@ -890,11 +899,11 @@ export default function App() {
 
       if (isAbdulSamad) {
         updated.allowed_sections = ADMIN_ALL_SECTIONS;
-        if (updated.avatar === generalAvatar) {
+        if (updated.avatar === './director-ubari.jpg' || (generalAvatar && updated.avatar === generalAvatar)) {
           updated.avatar = '';
         }
-      } else if (updated.username !== 'admin' && updated.id !== 1) {
-        if (updated.avatar && generalAvatar && updated.avatar === generalAvatar) {
+      } else if (!isSecurityDirector(updated)) {
+        if (updated.avatar && (updated.avatar === './director-ubari.jpg' || (generalAvatar && updated.avatar === generalAvatar))) {
           updated.avatar = '';
         }
       }
@@ -1156,13 +1165,22 @@ export default function App() {
       apiFetch('/api/auth/me')
         .then(async (res) => {
           if (cancelled) return;
-          if (res.status === 401 || res.status === 404) return;
+          if (res.status === 401 || res.status === 404) {
+            const errJson = await res.json().catch(() => null);
+            window.dispatchEvent(
+              new CustomEvent('moi-session-expired', {
+                detail: { message: errJson?.message || '' }
+              })
+            );
+            return;
+          }
           if (!res.ok) return;
           const json = await res.json().catch(() => null);
           const srv = json?.user;
           if (!srv) return;
-          const isSuper = srv.username === 'admin' || Number(srv.id) === 1 || srv.is_director;
-          const resolvedAvatar = srv.avatar || (isSuper ? './director-ubari.jpg' : '');
+          const isDir = isSecurityDirector(srv);
+          const dirCleared = localStorage.getItem('ubari_director_avatar_cleared') === '1';
+          const resolvedAvatar = srv.avatar || (isDir ? (dirCleared ? '' : './director-ubari.jpg') : '');
           const merged = {
             ...user,
             ...srv,
@@ -1186,10 +1204,10 @@ export default function App() {
           });
           try {
             localStorage.setItem('moi_user', JSON.stringify(merged));
-            if (isSuper && merged.avatar) {
+            if (isDir && merged.avatar) {
               localStorage.setItem('ubari_user_avatar', merged.avatar);
               localStorage.removeItem('ubari_director_avatar_cleared');
-            } else if (!isSuper && merged.avatar) {
+            } else if (!isDir && merged.avatar) {
               localStorage.setItem(`ubari_avatar_${merged.id || merged.username}`, merged.avatar);
             }
           } catch (_) {}
@@ -1344,11 +1362,15 @@ export default function App() {
 
           let userAvatar = data.user.avatar || '';
           const generalAvatar = localStorage.getItem('ubari_user_avatar') || '';
-          if (data.user.username !== 'admin' && data.user.id !== 1) {
+          const isDirLogin = isSecurityDirector(data.user);
+          if (!isDirLogin) {
+            if (userAvatar === './director-ubari.jpg' || (generalAvatar && userAvatar === generalAvatar)) {
+              userAvatar = '';
+            }
             const userKey = `ubari_avatar_${data.user.id || data.user.username}`;
             const privateAvatar = localStorage.getItem(userKey);
             if (!userAvatar) {
-              userAvatar = privateAvatar || '';
+              userAvatar = (privateAvatar && privateAvatar !== './director-ubari.jpg') ? privateAvatar : '';
             } else {
               try { localStorage.setItem(userKey, userAvatar); } catch (_) { }
             }
@@ -1365,6 +1387,8 @@ export default function App() {
           }
 
           const isAbdulSamad =
+            data.user.username === 'admin' ||
+            Number(data.user.id) === 1 ||
             data.user.username === 'abdulsamad' ||
             data.user.username === 'عبدالصمد' ||
             data.user.badge_number === 'MOI-3043754' ||
@@ -1378,8 +1402,8 @@ export default function App() {
 
           const loggedUser = {
             ...data.user,
-            full_name: data.user.full_name || (cleanId.toLowerCase() === 'admin' ? 'سيادة اللواء / موسى سعد محمد البدين' : cleanId),
-            rank_title: data.user.rank_title || (cleanId.toLowerCase() === 'admin' ? 'لواء شرطة / رئيس مركز العمليات والتحكم' : 'ضابط شرطة'),
+            full_name: data.user.full_name || (cleanId.toLowerCase() === 'admin' ? 'عبدالصمد موسى محمد الشيخ الانصارى' : cleanId),
+            rank_title: data.user.rank_title || (cleanId.toLowerCase() === 'admin' ? 'مشرف المنظومة والإدارة العامة' : 'ضابط شرطة'),
             badge_number: data.user.badge_number || 'MOI-10492',
             allowed_sections: userSections,
             avatar: userAvatar
@@ -1480,13 +1504,14 @@ export default function App() {
       if (passMatches) {
         let userAvatar = foundUser.avatar || '';
         const generalAvatar = localStorage.getItem('ubari_user_avatar') || '';
-        if (foundUser.username !== 'admin' && foundUser.id !== 1) {
-          if (userAvatar === generalAvatar) {
+        const isDirLocal = isSecurityDirector(foundUser);
+        if (!isDirLocal) {
+          if (userAvatar === './director-ubari.jpg' || (generalAvatar && userAvatar === generalAvatar)) {
             userAvatar = '';
           }
           const userKey = `ubari_avatar_${foundUser.id || foundUser.username}`;
           const privateAvatar = localStorage.getItem(userKey);
-          if (privateAvatar) userAvatar = privateAvatar;
+          if (privateAvatar && privateAvatar !== './director-ubari.jpg') userAvatar = privateAvatar;
         } else {
           const dirCleared = localStorage.getItem('ubari_director_avatar_cleared') === '1';
           if (!userAvatar) userAvatar = generalAvatar || (dirCleared ? '' : './director-ubari.jpg');
@@ -1962,15 +1987,15 @@ export default function App() {
   // Open Profile Modal
   const handleOpenProfileModal = () => {
     if (!user) return;
-    const isSuper = user.username === 'admin' || user.id === 1;
-    const currentAvatar = isSuper
+    const isDir = isSecurityDirector(user);
+    const currentAvatar = isDir
       ? (user.avatar || localStorage.getItem('ubari_user_avatar') || '')
       : (user.avatar || localStorage.getItem(`ubari_avatar_${user.id || user.username}`) || '');
 
     setProfileFormData({
-      full_name: user.full_name || (isSuper ? 'سيادة اللواء / موسى سعد محمد البدين' : ''),
-      badge_number: user.badge_number || (isSuper ? 'MOI-10492' : ''),
-      rank_title: user.rank_title || (isSuper ? 'لواء شرطة / رئيس مركز العمليات والتحكم' : 'موظف مديرية أمن أوباري'),
+      full_name: user.full_name || (isDir ? 'لواء / موسى سعد محمد البدين' : ''),
+      badge_number: user.badge_number || (isDir ? 'MOI-10492' : ''),
+      rank_title: user.rank_title || (isDir ? 'لواء شرطة / مدير أمن أوباري' : 'موظف مديرية أمن أوباري'),
       department: user.department || 'مديرية أمن أوباري',
       phone: user.phone || '',
       email: user.email || '',
@@ -2023,8 +2048,8 @@ export default function App() {
   const handleRemoveAvatar = async () => {
     setProfileFormData(prev => ({ ...prev, avatar: '' }));
     if (user) {
-      const isSuper = user.username === 'admin' || user.id === 1;
-      if (isSuper) {
+      const isDir = isSecurityDirector(user);
+      if (isDir) {
         localStorage.removeItem('ubari_user_avatar');
         localStorage.setItem('ubari_director_avatar_cleared', '1');
       } else {
@@ -2084,8 +2109,8 @@ export default function App() {
     setUser(finalUser);
     try { localStorage.setItem('moi_user', JSON.stringify(finalUser)); } catch (_) {}
 
-    const isSuper = finalUser.username === 'admin' || finalUser.id === 1;
-    if (isSuper) {
+    const isDir = isSecurityDirector(finalUser);
+    if (isDir) {
       if (finalUser.avatar) {
         try {
           localStorage.setItem('ubari_user_avatar', finalUser.avatar);

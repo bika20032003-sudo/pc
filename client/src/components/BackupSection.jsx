@@ -37,7 +37,6 @@ const TABLE_LABELS = {
   decisions: 'القرارات والأوامر',
   clinic_sheets: 'سجل العيادة',
   operations_locations: 'نقاط العمليات',
-  users: 'المستخدمين',
   audit_logs: 'سجل التدقيق'
 };
 
@@ -510,8 +509,11 @@ export default function BackupSection({ user }) {
             marginBottom: '20px'
           }}
         >
-          <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a', marginBottom: '12px' }}>
+          <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a', marginBottom: '4px' }}>
             محتوى قاعدة البيانات الحية المشمولة في النسخ الاحتياطي
+          </div>
+          <div style={{ fontSize: '12.5px', color: '#475569', marginBottom: '12px' }}>
+            الحسابات والصلاحيات محفوظة في قاعدة مستقلة معزولة ولا تتأثر بالنسخ الاحتياطي أو الاستعادة.
           </div>
           <div
             style={{

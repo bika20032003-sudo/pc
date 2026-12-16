@@ -4,15 +4,30 @@ import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { parseAllowedSections } from '../utils/controllerUtils.js';
 
+export function isSystemEngineerAccount(user) {
+  if (!user || (user.status && user.status !== 'active')) return false;
+  const role = String(user.role || '').trim().toLowerCase();
+  if (role === 'system_engineer') return true;
+  const uNorm = normalizeArabicText(user.username || '');
+  return uNorm === 'يحي' || uNorm === 'يحيي' || String(user.username || '').trim().toLowerCase() === 'yahya';
+}
+
 /**
- * التحقق الصارم مما إذا كان الحساب يعود لسيادة مدير الأمن / المدير الأعلى للمنظومة
+ * التحقق الصارم مما إذا كان الحساب يعود لسيادة مدير الأمن (حساب قراءة ومتابعة فقط)
  */
 export function isDirectorAccount(user) {
   if (!user || (user.status && user.status !== 'active')) return false;
-  if (Number(user.id) === 1 || String(user.username || '').toLowerCase() === 'admin') return true;
-  if (user.role === 'super_admin' || user.role === 'director') return true;
+  if (isSystemEngineerAccount(user)) return false;
+  const role = String(user.role || '').trim().toLowerCase();
+  const username = String(user.username || '').trim().toLowerCase();
+  if (username === 'admin' || Number(user.id) === 1 || role === 'super_admin') return false;
+  if (role === 'director' || username === 'director') return true;
   const rankNorm = normalizeArabicText(user.rank_title || '');
   return rankNorm.includes('مدير امن') || rankNorm.includes('مدير الامن');
+}
+
+export function isReadOnlyDirectorAccount(user) {
+  return isDirectorAccount(user);
 }
 
 /**
@@ -82,7 +97,7 @@ export async function requireAdmin(req, res, next) {
     const hasFullPermissions =
       dbUser.role === 'super_admin' ||
       dbUser.role === 'admin' ||
-      dbUser.role === 'director' ||
+      dbUser.role === 'system_engineer' ||
       (Array.isArray(userSections) && (userSections.includes('all') || userSections.includes('user_management')));
 
     if (hasFullPermissions) {
@@ -118,7 +133,7 @@ export function requireSectionAccess(...allowedSectionIds) {
         return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
       }
 
-      if (dbUser.role === 'super_admin' || dbUser.role === 'admin' || dbUser.role === 'director') {
+      if (dbUser.role === 'super_admin' || dbUser.role === 'admin' || dbUser.role === 'director' || dbUser.role === 'system_engineer') {
         return next();
       }
 
@@ -160,10 +175,10 @@ export async function requireDirectorOnly(req, res, next) {
       return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
     }
 
-    if (!isDirectorAccount(dbUser)) {
+    if (!isDirectorAccount(dbUser) && !isSystemEngineerAccount(dbUser)) {
       return res.status(403).json({
         success: false,
-        message: 'عذراً، لوحة مراقبة المنظومة والإشعارات مخصصة حصرياً لسيادة مدير الأمن فقط'
+        message: 'عذراً، لوحة مراقبة المنظومة والإشعارات مخصصة حصرياً لسيادة مدير الأمن ومهندس المنظومة فقط'
       });
     }
 
