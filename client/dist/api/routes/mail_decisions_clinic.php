@@ -45,6 +45,78 @@ function handleMailRoutes($method, $subPath) {
         ));
     }
 
+    if ($subPath === '/trash' && $method === 'GET') {
+        $rawTrash = (string)$pdo->query("SELECT value FROM app_meta WHERE key = 'deleted_mail_archive' LIMIT 1")->fetchColumn();
+        $trash = $rawTrash !== '' ? json_decode($rawTrash, true) : array();
+        if (!is_array($trash)) $trash = array();
+        jsonResponse(array('success' => true, 'count' => count($trash), 'trash' => $trash));
+    }
+
+    if ($subPath === '/restore' && $method === 'POST') {
+        $b = readJsonBody();
+        $trashKey = isset($b['trash_key']) ? (string)$b['trash_key'] : '';
+        $rawTrash = (string)$pdo->query("SELECT value FROM app_meta WHERE key = 'deleted_mail_archive' LIMIT 1")->fetchColumn();
+        $trash = $rawTrash !== '' ? json_decode($rawTrash, true) : array();
+        if (!is_array($trash) || empty($trash)) {
+            jsonResponse(array('success' => false, 'message' => 'سلة المحذوفات فارغة'), 404);
+        }
+        $found = null;
+        $remaining = array();
+        foreach ($trash as $entry) {
+            if ($found === null && ($trashKey === '' || (isset($entry['trash_key']) && (string)$entry['trash_key'] === $trashKey))) {
+                $found = $entry;
+            } else {
+                $remaining[] = $entry;
+            }
+        }
+        if (!$found || empty($found['record'])) {
+            jsonResponse(array('success' => false, 'message' => 'المعاملة المطلوب استعادتها غير موجودة في المحذوفات'), 404);
+        }
+        $r = $found['record'];
+        $pdo->prepare("INSERT INTO mail_records (type, code_no, record_number, reference, reply_to_reference, reply_date, recipient, recipient_title, source_entity, date, time, subject, delivery_method, sender_employee, editor_employee, receiver_employee, print_employee, status, attachment_name, attachment_data, letter_body, cc_list, signer_name, signer_title, phone, email, template_type, force_member_id, director_notes, target_dept, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, datetime('now','localtime'), datetime('now','localtime'))")
+            ->execute(array(
+                isset($r['type']) ? $r['type'] : 'official_letter',
+                isset($r['code_no']) ? $r['code_no'] : '',
+                isset($r['record_number']) ? $r['record_number'] : '',
+                isset($r['reference']) ? $r['reference'] : '',
+                isset($r['reply_to_reference']) ? $r['reply_to_reference'] : '',
+                isset($r['reply_date']) ? $r['reply_date'] : '',
+                isset($r['recipient']) ? $r['recipient'] : '',
+                isset($r['recipient_title']) ? $r['recipient_title'] : '',
+                isset($r['source_entity']) ? $r['source_entity'] : '',
+                isset($r['date']) ? $r['date'] : date('d/m/Y'),
+                isset($r['time']) ? $r['time'] : '',
+                isset($r['subject']) ? $r['subject'] : 'معاملة مستعادة',
+                isset($r['delivery_method']) ? $r['delivery_method'] : '',
+                isset($r['sender_employee']) ? $r['sender_employee'] : '',
+                isset($r['editor_employee']) ? $r['editor_employee'] : '',
+                isset($r['receiver_employee']) ? $r['receiver_employee'] : '',
+                isset($r['print_employee']) ? $r['print_employee'] : '',
+                isset($r['status']) ? $r['status'] : 'issued',
+                isset($r['attachment_name']) ? $r['attachment_name'] : '',
+                isset($r['attachment_data']) ? $r['attachment_data'] : '',
+                isset($r['letter_body']) ? $r['letter_body'] : '',
+                isset($r['cc_list']) ? $r['cc_list'] : '[]',
+                isset($r['signer_name']) ? $r['signer_name'] : '',
+                isset($r['signer_title']) ? $r['signer_title'] : '',
+                isset($r['phone']) ? $r['phone'] : '0921250071',
+                isset($r['email']) ? $r['email'] : 'moderytamnobari@gmail.com',
+                isset($r['template_type']) ? $r['template_type'] : '',
+                !empty($r['force_member_id']) ? (int)$r['force_member_id'] : null,
+                isset($r['director_notes']) ? $r['director_notes'] : '',
+                isset($r['target_dept']) ? $r['target_dept'] : '',
+                isset($r['notes']) ? $r['notes'] : ''
+            ));
+        $restoredId = (int)$pdo->lastInsertId();
+        $pdo->prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('deleted_mail_archive', ?)")
+            ->execute(array(json_encode(array_slice($remaining, 0, 30), JSON_UNESCAPED_UNICODE)));
+        $stNew = $pdo->prepare('SELECT * FROM mail_records WHERE id = ?');
+        $stNew->execute(array($restoredId));
+        $restoredRow = $stNew->fetch(PDO::FETCH_ASSOC);
+        logActorChange($pdo, $actor, 'استعادة قيد بريد محذوف', (isset($r['reference']) ? $r['reference'] : "#$restoredId"));
+        jsonResponse(array('success' => true, 'message' => 'تمت استعادة المعاملة بنجاح', 'mail' => formatMailRow($restoredRow)));
+    }
+
     if (($subPath === '' || $subPath === '/') && $method === 'GET') {
         $type = isset($_GET['type']) ? trim((string)$_GET['type']) : '';
         $status = isset($_GET['status']) ? trim((string)$_GET['status']) : '';
@@ -248,6 +320,26 @@ function handleMailRoutes($method, $subPath) {
             $st->execute(array($id));
             $ex = $st->fetch(PDO::FETCH_ASSOC);
             if (!$ex) jsonResponse(array('success' => false, 'message' => 'المعاملة البريدية غير موجودة أو تم حذفها مسبقاً'), 404);
+
+            // حفظ نسخة أمان مؤقتة للمعاملة المحذوفة (آخر 30 معاملة) لمنع الفقدان العرضي
+            try {
+                $rawTrash = (string)$pdo->query("SELECT value FROM app_meta WHERE key = 'deleted_mail_archive' LIMIT 1")->fetchColumn();
+                $trash = $rawTrash !== '' ? json_decode($rawTrash, true) : array();
+                if (!is_array($trash)) $trash = array();
+                $recordCopy = $ex;
+                if (isset($recordCopy['attachment_data']) && strlen((string)$recordCopy['attachment_data']) > 524288) {
+                    $recordCopy['attachment_data'] = '';
+                }
+                array_unshift($trash, array(
+                    'trash_key' => $id . '_' . time(),
+                    'deleted_at' => date('Y-m-d H:i:s'),
+                    'deleted_by' => isset($actor['username']) ? $actor['username'] : 'system',
+                    'record' => $recordCopy
+                ));
+                $pdo->prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('deleted_mail_archive', ?)")
+                    ->execute(array(json_encode(array_slice($trash, 0, 30), JSON_UNESCAPED_UNICODE)));
+            } catch (Exception $e) {}
+
             $pdo->prepare('DELETE FROM mail_records WHERE id = ?')->execute(array($id));
             logActorChange($pdo, $actor, 'حذف قيد بريد', $ex['reference'] ?: "#$id");
             jsonResponse(array('success' => true, 'message' => 'تم حذف القيد البريدي بنجاح من قاعدة البيانات المركزية'));

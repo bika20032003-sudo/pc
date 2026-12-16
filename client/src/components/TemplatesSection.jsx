@@ -190,18 +190,21 @@ const mapMailRecordToTemplateDoc = (m) => ({
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
   const [notificationMsg, setNotificationMsg] = useState('');
 
+  const isSubmittingRef = useRef(false);
+
   // 3. Saved Templates History Archive
   const [savedTemplates, setSavedTemplates] = useState(() => {
     const saved = localStorage.getItem('ubari_generated_templates');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch (e) { }
     }
     return [
       {
-        id: 1,
+        id: 'starter-free-letter',
+        isLocalStarter: true,
         code_no: '2026-T01',
         record_number: '14',
         reference: '14/2026',
@@ -225,8 +228,43 @@ const mapMailRecordToTemplateDoc = (m) => ({
 
   const [archiveSearch, setArchiveSearch] = useState('');
   const [subjectFilterQuery, setSubjectFilterQuery] = useState('');
+  const [trashItems, setTrashItems] = useState([]);
+  const [showTrashDrawer, setShowTrashDrawer] = useState(false);
 
-  // جلب النماذج والمكاتبات الرسمية المحفوظة في قاعدة بيانات SQLite
+  const fetchTrashArchive = async () => {
+    try {
+      const res = await apiFetch('/api/mail/trash');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.trash)) {
+        setTrashItems(data.trash);
+      }
+    } catch (_) {}
+  };
+
+  const handleRestoreFromTrash = async (trashKey) => {
+    const mut = await executeApiMutation('/api/mail/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trash_key: trashKey })
+    });
+    if (!mut.ok || !mut.json?.mail) {
+      setNotificationMsg(`⚠️ ${mut.message || 'تعذر استعادة المراسلة'}`);
+      setTimeout(() => setNotificationMsg(''), 4000);
+      return;
+    }
+    const restoredDoc = mapMailRecordToTemplateDoc(mut.json.mail);
+    setSavedTemplates((prev) => {
+      const next = [restoredDoc, ...prev.filter((x) => !x.isLocalStarter && x.id !== restoredDoc.id)];
+      localStorage.setItem('ubari_generated_templates', JSON.stringify(next));
+      return next;
+    });
+    setTrashItems((prev) => prev.filter((t) => String(t.trash_key) !== String(trashKey)));
+    setNotificationMsg(`✅ تمت استعادة المراسلة (${restoredDoc.reference}) بنجاح`);
+    setTimeout(() => setNotificationMsg(''), 4000);
+  };
+
+  // جلب النماذج والمكاتبات الرسمية المحفوظة في قاعدة بيانات SQLite بدون مسح المسودات المحلية عند فراغ السيرفر
   useEffect(() => {
     let isMounted = true;
     const fetchSavedTemplates = async () => {
@@ -234,16 +272,24 @@ const mapMailRecordToTemplateDoc = (m) => ({
         const res = await apiFetch('/api/mail?type=official_letter');
         if (!res.ok) return;
         const data = await res.json();
-        if (isMounted && data.success && Array.isArray(data.mail)) {
+        if (isMounted && data.success && Array.isArray(data.mail) && data.mail.length > 0) {
           const mapped = data.mail.map(mapMailRecordToTemplateDoc);
-          setSavedTemplates(mapped);
-          localStorage.setItem('ubari_generated_templates', JSON.stringify(mapped));
+          setSavedTemplates((prev) => {
+            const serverRefs = new Set(mapped.map((m) => String(m.id)));
+            const localUnsynced = Array.isArray(prev)
+              ? prev.filter((item) => item && !item.isLocalStarter && !serverRefs.has(String(item.id)) && Number(item.id) > 1000000000000)
+              : [];
+            const merged = [...mapped, ...localUnsynced];
+            localStorage.setItem('ubari_generated_templates', JSON.stringify(merged));
+            return merged;
+          });
         }
       } catch (e) {
         console.warn('Templates sync note:', e.message);
       }
     };
     fetchSavedTemplates();
+    fetchTrashArchive();
     return () => { isMounted = false; };
   }, []);
 
@@ -495,121 +541,133 @@ const mapMailRecordToTemplateDoc = (m) => ({
 
   // 1. حفظ وطباعة النموذج فوراً وبشكل حقيقي (A4 Direct Print)
   const handleCreateAndPrintDirectly = async () => {
+    if (isSubmittingRef.current) return;
     if (selectedTemplateType !== 'free_letter' && !employeeSearch.trim()) {
       alert('يرجى إدخال أو اختيار اسم الموظف أولاً للطباعة الفورية');
       return;
     }
 
-    let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
+    isSubmittingRef.current = true;
+    try {
+      let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
 
-    // حفظ حقيقي في خادم وقاعدة بيانات SQLite المركزية
-    const mut = await executeApiMutation('/api/mail', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'official_letter',
-        code_no: newDoc.code_no,
-        record_number: newDoc.record_number,
-        reference: newDoc.reference,
-        reply_to_reference: newDoc.employee_job_no,
-        recipient: newDoc.employee_name,
-        recipient_title: newDoc.employee_role,
-        subject: newDoc.subject,
-        letter_body: newDoc.body_text,
-        date: newDoc.date,
-        template_type: newDoc.template_type_id,
-        signer_name: newDoc.signer_name,
-        signer_title: newDoc.signer_title,
-        editor_employee: newDoc.editor,
-        print_employee: newDoc.printer,
-        phone: newDoc.phone,
-        email: newDoc.email,
-        notes: newDoc.template_name,
-        cc_list: JSON.stringify(newDoc.cc_list),
-        status: 'issued'
-      })
-    });
-    if (!mut.offline && !mut.ok) {
-      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
-      setTimeout(() => setNotificationMsg(''), 4500);
-      return;
-    }
-    if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
-      newDoc = { ...newDoc, id: mut.json.mail.id, code_no: mut.json.mail.code_no || newDoc.code_no };
-    }
-
-    const updatedList = [newDoc, ...savedTemplates.filter(item => item.id !== newDoc.id)];
-    setSavedTemplates(updatedList);
-    localStorage.setItem('ubari_generated_templates', JSON.stringify(updatedList));
-
-    setActiveDocument(newDoc);
-    setShowDocModal(true);
-
-    // طباعة ورقية فورية بدون أي تأخير
-    setTimeout(() => {
-      const el = document.getElementById('official-template-to-print');
-      if (el) {
-        printDocumentInIframe(el.outerHTML, `نموذج_${newDoc.template_name}_${newDoc.code_no}`);
+      // حفظ حقيقي في خادم وقاعدة بيانات SQLite المركزية
+      const mut = await executeApiMutation('/api/mail', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'official_letter',
+          code_no: newDoc.code_no,
+          record_number: newDoc.record_number,
+          reference: newDoc.reference,
+          reply_to_reference: newDoc.employee_job_no,
+          recipient: newDoc.employee_name,
+          recipient_title: newDoc.employee_role,
+          subject: newDoc.subject,
+          letter_body: newDoc.body_text,
+          date: newDoc.date,
+          template_type: newDoc.template_type_id,
+          signer_name: newDoc.signer_name,
+          signer_title: newDoc.signer_title,
+          editor_employee: newDoc.editor,
+          print_employee: newDoc.printer,
+          phone: newDoc.phone,
+          email: newDoc.email,
+          notes: newDoc.template_name,
+          cc_list: JSON.stringify(newDoc.cc_list),
+          status: 'issued'
+        })
+      });
+      if (!mut.offline && !mut.ok) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+        return;
       }
-    }, 350);
+      if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
+        newDoc = { ...newDoc, id: mut.json.mail.id, code_no: mut.json.mail.code_no || newDoc.code_no };
+      }
 
-    setNotificationMsg(`تم حفظ وطباعة نموذج «${newDoc.template_name}» برقم إشاري (${newDoc.reference}) فوراً`);
-    setTimeout(() => setNotificationMsg(''), 4500);
+      const updatedList = [newDoc, ...savedTemplates.filter(item => item.id !== newDoc.id)];
+      setSavedTemplates(updatedList);
+      localStorage.setItem('ubari_generated_templates', JSON.stringify(updatedList));
+
+      setActiveDocument(newDoc);
+      setShowDocModal(true);
+
+      // طباعة ورقية فورية بدون أي تأخير
+      setTimeout(() => {
+        const el = document.getElementById('official-template-to-print');
+        if (el) {
+          printDocumentInIframe(el.outerHTML, `نموذج_${newDoc.template_name}_${newDoc.code_no}`);
+        }
+      }, 350);
+
+      setNotificationMsg(`تم حفظ وطباعة نموذج «${newDoc.template_name}» برقم إشاري (${newDoc.reference}) فوراً`);
+      setTimeout(() => setNotificationMsg(''), 4500);
+    } finally {
+      isSubmittingRef.current = false;
+    }
   };
 
   // 2. معاينة وتحرير النموذج (فتح المحرر الشامل والشاشة المزدوجة)
   const handlePreviewTemplateModal = async () => {
+    if (isSubmittingRef.current) return;
     if (selectedTemplateType !== 'free_letter' && !employeeSearch.trim()) {
       alert('يرجى إدخال أو اختيار اسم الموظف أولاً للمعاينة والتحرير');
       return;
     }
 
-    let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
+    isSubmittingRef.current = true;
+    try {
+      let newDoc = buildTemplateDocumentObject(selectedTemplateType, employeeSearch, selectedEmployee, referenceNumber, letterSubjectInput);
 
-    const mut = await executeApiMutation('/api/mail', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'official_letter',
-        code_no: newDoc.code_no,
-        record_number: newDoc.record_number,
-        reference: newDoc.reference,
-        reply_to_reference: newDoc.employee_job_no,
-        recipient: newDoc.employee_name,
-        recipient_title: newDoc.employee_role,
-        subject: newDoc.subject,
-        letter_body: newDoc.body_text,
-        date: newDoc.date,
-        template_type: newDoc.template_type_id,
-        signer_name: newDoc.signer_name,
-        signer_title: newDoc.signer_title,
-        editor_employee: newDoc.editor,
-        print_employee: newDoc.printer,
-        phone: newDoc.phone,
-        email: newDoc.email,
-        notes: newDoc.template_name,
-        cc_list: JSON.stringify(newDoc.cc_list),
-        status: 'issued'
-      })
-    });
-    if (!mut.offline && !mut.ok) {
-      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
+      const mut = await executeApiMutation('/api/mail', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'official_letter',
+          code_no: newDoc.code_no,
+          record_number: newDoc.record_number,
+          reference: newDoc.reference,
+          reply_to_reference: newDoc.employee_job_no,
+          recipient: newDoc.employee_name,
+          recipient_title: newDoc.employee_role,
+          subject: newDoc.subject,
+          letter_body: newDoc.body_text,
+          date: newDoc.date,
+          template_type: newDoc.template_type_id,
+          signer_name: newDoc.signer_name,
+          signer_title: newDoc.signer_title,
+          editor_employee: newDoc.editor,
+          print_employee: newDoc.printer,
+          phone: newDoc.phone,
+          email: newDoc.email,
+          notes: newDoc.template_name,
+          cc_list: JSON.stringify(newDoc.cc_list),
+          status: 'issued'
+        })
+      });
+      if (!mut.offline && !mut.ok) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+        return;
+      }
+      if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
+        newDoc = { ...newDoc, id: mut.json.mail.id, code_no: mut.json.mail.code_no || newDoc.code_no };
+      }
+
+      const updatedList = [newDoc, ...savedTemplates.filter(item => item.id !== newDoc.id)];
+      setSavedTemplates(updatedList);
+      localStorage.setItem('ubari_generated_templates', JSON.stringify(updatedList));
+
+      setActiveDocument(newDoc);
+      setEditorViewMode('split');
+      setShowDocModal(true);
+      setNotificationMsg(`تم فتح محرر نموذج «${newDoc.template_name}» في الشاشة المزدوجة`);
       setTimeout(() => setNotificationMsg(''), 4500);
-      return;
+    } finally {
+      isSubmittingRef.current = false;
     }
-    if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
-      newDoc = { ...newDoc, id: mut.json.mail.id, code_no: mut.json.mail.code_no || newDoc.code_no };
-    }
-
-    const updatedList = [newDoc, ...savedTemplates.filter(item => item.id !== newDoc.id)];
-    setSavedTemplates(updatedList);
-    localStorage.setItem('ubari_generated_templates', JSON.stringify(updatedList));
-
-    setActiveDocument(newDoc);
-    setEditorViewMode('split');
-    setShowDocModal(true);
-    setNotificationMsg(`تم فتح محرر نموذج «${newDoc.template_name}» في الشاشة المزدوجة`);
-    setTimeout(() => setNotificationMsg(''), 4500);
   };
 
   // 3. تفريغ حقول النموذج والبدء من جديد
@@ -618,7 +676,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
     setSelectedEmployee(null);
     setReferenceNumber('');
     setLetterSubjectInput('');
-    setSelectedTemplateType('job_conduct');
+    setSelectedTemplateType('free_letter');
     setNotificationMsg('تم تفريغ حقول النموذج بنجاح');
     setTimeout(() => setNotificationMsg(''), 3000);
   };
@@ -752,8 +810,10 @@ const mapMailRecordToTemplateDoc = (m) => ({
   // Save current active document edits to backend SQLite & localStorage archive
   const handleSaveDocEdits = async () => {
     if (!activeDocument) return;
-    // تحديث حقيقي في قاعدة بيانات SQLite
-    if (activeDocument.id) {
+    let savedDoc = { ...activeDocument };
+    const isRealDbRow = Number.isInteger(Number(activeDocument.id)) && !activeDocument.isLocalStarter && Number(activeDocument.id) < 1000000000000;
+
+    if (isRealDbRow) {
       const mut = await executeApiMutation(`/api/mail/${activeDocument.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -776,14 +836,47 @@ const mapMailRecordToTemplateDoc = (m) => ({
         setTimeout(() => setNotificationMsg(''), 4500);
         return;
       }
+    } else {
+      const mut = await executeApiMutation('/api/mail', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'official_letter',
+          code_no: activeDocument.code_no,
+          record_number: activeDocument.record_number,
+          reference: activeDocument.reference,
+          reply_to_reference: activeDocument.employee_job_no,
+          recipient: activeDocument.employee_name || activeDocument.recipient,
+          recipient_title: activeDocument.employee_role,
+          subject: activeDocument.subject,
+          letter_body: activeDocument.body_text,
+          date: activeDocument.date,
+          template_type: activeDocument.template_type_id || 'free_letter',
+          signer_name: activeDocument.signer_name,
+          signer_title: activeDocument.signer_title,
+          editor_employee: activeDocument.editor,
+          print_employee: activeDocument.printer,
+          notes: activeDocument.template_name,
+          cc_list: JSON.stringify(activeDocument.cc_list || []),
+          status: 'issued'
+        })
+      });
+      if (!mut.offline && !mut.ok) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حفظ النموذج في قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+        return;
+      }
+      if (!mut.offline && mut.json?.success && mut.json.mail && mut.json.mail.id) {
+        savedDoc = { ...savedDoc, id: mut.json.mail.id, isLocalStarter: false, code_no: mut.json.mail.code_no || savedDoc.code_no };
+        setActiveDocument(savedDoc);
+      }
     }
 
     const updatedList = savedTemplates.map(item =>
-      item.id === activeDocument.id ? activeDocument : item
+      item.id === activeDocument.id ? savedDoc : item
     );
-    // If not in list yet, append
-    if (!updatedList.some(item => item.id === activeDocument.id)) {
-      updatedList.unshift(activeDocument);
+    if (!updatedList.some(item => item.id === savedDoc.id)) {
+      updatedList.unshift(savedDoc);
     }
     setSavedTemplates(updatedList);
     localStorage.setItem('ubari_generated_templates', JSON.stringify(updatedList));
@@ -861,11 +954,16 @@ const mapMailRecordToTemplateDoc = (m) => ({
   // Delete from archive & backend SQLite
   const handleDeleteTemplate = async (id, name) => {
     if (!window.confirm(`هل أنت متأكد من حذف المستند الخاص بـ "${name}" نهائياً من قاعدة البيانات؟`)) return;
-    const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
-    if (!mut.offline && !mut.ok && mut.status !== 404) {
-      setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف المستند من قاعدة البيانات'}`);
-      setTimeout(() => setNotificationMsg(''), 4500);
-      return;
+    const isRealDbRow = Number.isInteger(Number(id)) && Number(id) < 1000000000000;
+    let offlineDeleted = !isRealDbRow;
+    if (isRealDbRow) {
+      const mut = await executeApiMutation(`/api/mail/${id}`, { method: 'DELETE' });
+      if (!mut.offline && !mut.ok && mut.status !== 404) {
+        setNotificationMsg(`⚠️ ${mut.message || 'تعذر حذف المستند من قاعدة البيانات'}`);
+        setTimeout(() => setNotificationMsg(''), 4500);
+        return;
+      }
+      offlineDeleted = Boolean(mut.offline);
     }
     const updated = savedTemplates.filter(t => t.id !== id);
     setSavedTemplates(updated);
@@ -873,7 +971,7 @@ const mapMailRecordToTemplateDoc = (m) => ({
     if (activeDocument && activeDocument.id === id) {
       setShowDocModal(false);
     }
-    setNotificationMsg(mut.offline ? '✅ تم حذف النموذج محلياً' : '✅ تم حذف النموذج رسمياً من قاعدة البيانات');
+    setNotificationMsg(offlineDeleted ? '✅ تم حذف النموذج محلياً' : '✅ تم حذف النموذج رسمياً من قاعدة البيانات');
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 
@@ -1155,6 +1253,19 @@ const mapMailRecordToTemplateDoc = (m) => ({
             </button>
             <button
               type="button"
+              className="btn-toolbar-table-action"
+              onClick={() => {
+                fetchTrashArchive();
+                setShowTrashDrawer((prev) => !prev);
+              }}
+              title="استرجاع المراسلات المحذوفة"
+              style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74' }}
+            >
+              <RotateCcw size={14} />
+              <span>المحذوفات ({trashItems.length})</span>
+            </button>
+            <button
+              type="button"
               className="btn-toolbar-table-action btn-refresh-table"
               onClick={handleRefreshArchive}
               title="تحديث ومزامنة بيانات السجل المركزي"
@@ -1164,6 +1275,38 @@ const mapMailRecordToTemplateDoc = (m) => ({
             </button>
           </div>
         </div>
+
+        {showTrashDrawer && (
+          <div style={{ margin: '0 0 14px', padding: '12px 14px', borderRadius: '10px', background: '#fff7ed', border: '1px solid #fed7aa' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', fontWeight: 800, fontSize: '13px', color: '#9a3412' }}>
+              <span>سلة استرجاع المراسلات المحذوفة ({trashItems.length})</span>
+              <button type="button" onClick={() => setShowTrashDrawer(false)} style={{ background: 'transparent', border: 'none', color: '#9a3412', cursor: 'pointer', fontWeight: 800 }}>إغلاق ✕</button>
+            </div>
+            {trashItems.length === 0 ? (
+              <div style={{ fontSize: '12.5px', color: '#7c2d12' }}>لا توجد مراسلات محذوفة محفوظة في سلة الاسترجاع حالياً.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {trashItems.map((entry) => (
+                  <div key={entry.trash_key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '8px', background: '#ffffff', border: '1px solid #fed7aa', fontSize: '12.5px' }}>
+                    <div>
+                      <strong>{entry.record?.reference || '—'}</strong> — {entry.record?.subject || 'بدون موضوع'}
+                      <span style={{ color: '#64748b', marginRight: '8px', fontSize: '11.5px' }}>
+                        (حذف بواسطة {entry.deleted_by} • {entry.deleted_at})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreFromTrash(entry.trash_key)}
+                      style={{ padding: '5px 11px', borderRadius: '7px', border: 'none', background: '#15803d', color: '#ffffff', fontWeight: 800, fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      استعادة
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Dedicated Search Bar */}
         <div className="mail-table-search-bar">
