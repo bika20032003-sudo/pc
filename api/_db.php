@@ -45,6 +45,8 @@ function getDbConnection($reset = false) {
         initializeDatabaseAndSeed($pdo, $dataDir, $schemaMarker);
     }
 
+    attachAccountsDatabase($pdo, $dataDir);
+
     $engineerSeedMarker = $dataDir . '/.engineer_user_seeded_v1';
     if (!is_file($engineerSeedMarker)) {
         ensureEngineerAccountSeeded($pdo, $engineerSeedMarker);
@@ -56,6 +58,72 @@ function getDbConnection($reset = false) {
     }
 
     return $pdo;
+}
+
+function attachAccountsDatabase(PDO $pdo, $dataDir) {
+    $authDbPath = $dataDir . '/moi_accounts.db';
+    $pdo->exec('ATTACH DATABASE ' . $pdo->quote($authDbPath) . ' AS auth_db;');
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS auth_db.users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE,
+            password_hash TEXT NOT NULL,
+            full_name TEXT NOT NULL,
+            badge_number TEXT DEFAULT 'MOI-001',
+            rank_title TEXT DEFAULT 'مشرف المنظومة والإدارة العامة',
+            department TEXT DEFAULT 'ديوان مديرية أمن أوباري',
+            role TEXT DEFAULT 'super_admin',
+            allowed_sections TEXT DEFAULT '[\"all\"]',
+            status TEXT DEFAULT 'active',
+            avatar TEXT,
+            last_login TEXT,
+            created_at TEXT DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE INDEX IF NOT EXISTS auth_db.idx_users_username ON users(username);
+
+        CREATE TABLE IF NOT EXISTS auth_db.monitoring_read_state (
+            user_id INTEGER PRIMARY KEY,
+            last_seen_audit_id INTEGER DEFAULT 0,
+            updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+        );
+    ");
+
+    // ترحيل لمرة واحدة فقط من moi_system.db إذا كانت auth_db.users فارغة، ثم فصلها نهائياً عن قاعدة النسخ الاحتياطي
+    $hasMainUsers = (bool)$pdo->query("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='users' LIMIT 1")->fetchColumn();
+    if ($hasMainUsers) {
+        if ((int)$pdo->query('SELECT COUNT(*) FROM auth_db.users')->fetchColumn() === 0) {
+            $pdo->exec('INSERT OR IGNORE INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at, updated_at) SELECT id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, created_at, updated_at FROM main.users');
+        }
+        $pdo->exec('DROP TABLE IF EXISTS main.users;');
+    }
+
+    $hasMainMon = (bool)$pdo->query("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='monitoring_read_state' LIMIT 1")->fetchColumn();
+    if ($hasMainMon) {
+        if ((int)$pdo->query('SELECT COUNT(*) FROM auth_db.monitoring_read_state')->fetchColumn() === 0) {
+            $pdo->exec('INSERT OR IGNORE INTO auth_db.monitoring_read_state (user_id, last_seen_audit_id, updated_at) SELECT user_id, last_seen_audit_id, updated_at FROM main.monitoring_read_state');
+        }
+        $pdo->exec('DROP TABLE IF EXISTS main.monitoring_read_state;');
+    }
+
+    if ((int)$pdo->query('SELECT COUNT(*) FROM auth_db.users')->fetchColumn() === 0) {
+        $defaultHash = password_hash('admin1234', PASSWORD_BCRYPT, array('cost' => 10));
+        $stmt = $pdo->prepare('INSERT INTO auth_db.users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute(array(
+            'admin',
+            'admin@moi.gov.ly',
+            $defaultHash,
+            'عبدالصمد موسى محمد الشيخ الانصارى',
+            'MOI-10492',
+            'مشرف المنظومة والإدارة العامة',
+            'ديوان مديرية أمن أوباري',
+            'super_admin',
+            '["all"]',
+            'active',
+            ''
+        ));
+    }
 }
 
 function ensureDirectorAndAbdulsamadSplit(PDO $pdo, $markerPath) {
@@ -157,25 +225,6 @@ function initializeDatabaseAndSeed(PDO $pdo, $dataDir, $schemaMarker) {
             key TEXT PRIMARY KEY,
             value TEXT
         );
-
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            email TEXT UNIQUE,
-            password_hash TEXT NOT NULL,
-            full_name TEXT NOT NULL,
-            badge_number TEXT DEFAULT 'MOI-001',
-            rank_title TEXT DEFAULT 'لواء شرطة / مدير النظام',
-            department TEXT DEFAULT 'الإدارة العامة للعمليات والأمن',
-            role TEXT DEFAULT 'super_admin',
-            allowed_sections TEXT DEFAULT '[\"all\"]',
-            status TEXT DEFAULT 'active',
-            avatar TEXT,
-            last_login TEXT,
-            created_at TEXT DEFAULT (datetime('now', 'localtime')),
-            updated_at TEXT DEFAULT (datetime('now', 'localtime'))
-        );
-        CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
         CREATE TABLE IF NOT EXISTS force_members (
             id INTEGER PRIMARY KEY,
@@ -522,12 +571,6 @@ function initializeDatabaseAndSeed(PDO $pdo, $dataDir, $schemaMarker) {
         CREATE INDEX IF NOT EXISTS idx_clinic_patients_sheet ON clinic_patients(sheet_id);
         CREATE INDEX IF NOT EXISTS idx_clinic_patients_force ON clinic_patients(force_member_id);
         CREATE INDEX IF NOT EXISTS idx_clinic_patients_name ON clinic_patients(full_name_normalized);
-
-        CREATE TABLE IF NOT EXISTS monitoring_read_state (
-            user_id INTEGER PRIMARY KEY,
-            last_seen_audit_id INTEGER DEFAULT 0,
-            updated_at TEXT DEFAULT (datetime('now', 'localtime'))
-        );
     ");
 
     // تهيئة أولية محمية بمعاملة حصرية لمنع التكرار عند الطلبات المتزامنة
@@ -535,25 +578,6 @@ function initializeDatabaseAndSeed(PDO $pdo, $dataDir, $schemaMarker) {
     if (!$seedDone) {
         $pdo->beginTransaction();
         try {
-            // 1. حساب المدير الأعلى الافتراضي
-            if ((int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0) {
-                $defaultHash = password_hash('admin1234', PASSWORD_BCRYPT, array('cost' => 10));
-                $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-                $stmt->execute(array(
-                    'admin',
-                    'admin@moi.gov.ly',
-                    $defaultHash,
-                    'عبدالصمد موسى محمد الشيخ الانصارى',
-                    'MOI-001',
-                    'لواء شرطة / مدير أمن أوباري',
-                    'مديرية أمن أوباري',
-                    'super_admin',
-                    '["all"]',
-                    'active',
-                    './director-ubari.jpg'
-                ));
-            }
-
             // 2. القوة العمومية
             if ((int)$pdo->query('SELECT COUNT(*) FROM force_members')->fetchColumn() === 0) {
                 $forceData = readSeedJson($dataDir . '/force_data.json');
