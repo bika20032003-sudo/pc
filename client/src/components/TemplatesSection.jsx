@@ -264,25 +264,58 @@ const mapMailRecordToTemplateDoc = (m) => ({
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 
-  // جلب النماذج والمكاتبات الرسمية المحفوظة في قاعدة بيانات SQLite بدون مسح المسودات المحلية عند فراغ السيرفر
+  // جلب النماذج والمكاتبات الرسمية المحفوظة في قاعدة بيانات SQLite ومزامنة أي مسودات محلية تلقائياً
   useEffect(() => {
     let isMounted = true;
     const fetchSavedTemplates = async () => {
       try {
+        // رفع أي مسودات محلية لم تُرسل بعد للخادم المركزي حتى لا تضيع أبداً
+        let localList = [];
+        try {
+          const raw = localStorage.getItem('ubari_generated_templates');
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) localList = parsed;
+        } catch (_) {}
+
+        const unsynced = localList.filter(
+          (item) => item && !item.isLocalStarter && Number(item.id) > 1000000000000
+        );
+        for (const draft of unsynced) {
+          try {
+            await executeApiMutation('/api/mail', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                type: 'official_letter',
+                code_no: draft.code_no,
+                record_number: draft.record_number,
+                reference: draft.reference,
+                reply_to_reference: draft.employee_job_no || '-',
+                recipient: draft.employee_name || draft.recipient || '',
+                recipient_title: draft.employee_role || '',
+                subject: draft.subject || draft.template_name || 'مراسلة رسمية',
+                letter_body: draft.body_text || '',
+                date: draft.date || new Date().toLocaleDateString('ar-LY'),
+                template_type: draft.template_type_id || 'free_letter',
+                signer_name: draft.signer_name || 'لواء / موسى سعد محمد البدين',
+                signer_title: draft.signer_title || 'مدير مديرية أمن أوباري',
+                editor_employee: draft.editor || actorName,
+                print_employee: draft.printer || actorName,
+                notes: draft.template_name || 'مراسلة حرة',
+                cc_list: JSON.stringify(draft.cc_list || []),
+                status: 'issued'
+              })
+            });
+          } catch (_) {}
+        }
+
         const res = await apiFetch('/api/mail?type=official_letter');
         if (!res.ok) return;
         const data = await res.json();
         if (isMounted && data.success && Array.isArray(data.mail) && data.mail.length > 0) {
           const mapped = data.mail.map(mapMailRecordToTemplateDoc);
-          setSavedTemplates((prev) => {
-            const serverRefs = new Set(mapped.map((m) => String(m.id)));
-            const localUnsynced = Array.isArray(prev)
-              ? prev.filter((item) => item && !item.isLocalStarter && !serverRefs.has(String(item.id)) && Number(item.id) > 1000000000000)
-              : [];
-            const merged = [...mapped, ...localUnsynced];
-            localStorage.setItem('ubari_generated_templates', JSON.stringify(merged));
-            return merged;
-          });
+          setSavedTemplates(mapped);
+          localStorage.setItem('ubari_generated_templates', JSON.stringify(mapped));
         }
       } catch (e) {
         console.warn('Templates sync note:', e.message);
@@ -971,7 +1004,8 @@ const mapMailRecordToTemplateDoc = (m) => ({
     if (activeDocument && activeDocument.id === id) {
       setShowDocModal(false);
     }
-    setNotificationMsg(offlineDeleted ? '✅ تم حذف النموذج محلياً' : '✅ تم حذف النموذج رسمياً من قاعدة البيانات');
+    setNotificationMsg(offlineDeleted ? '✅ تم حذف النموذج محلياً' : '✅ تم حذف النموذج مع حفظ نسخة في سلة الاسترجاع بالخادم');
+    fetchTrashArchive();
     setTimeout(() => setNotificationMsg(''), 4000);
   };
 

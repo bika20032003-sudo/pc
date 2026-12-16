@@ -112,6 +112,8 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
 
   // Modals state
   const [isNewLeaveModalOpen, setIsNewLeaveModalOpen] = useState(false);
+  const [isAllLeavesReportModalOpen, setIsAllLeavesReportModalOpen] = useState(false);
+  const [allLeavesReportScope, setAllLeavesReportScope] = useState('all'); // 'all' | 'filtered'
   const [isResumeModalOpen, setIsResumeModalOpen] = useState(false);
   const [activeLeaveForResumption, setActiveLeaveForResumption] = useState(null);
   const [resumptionNotes, setResumptionNotes] = useState('باشر مهامه الرسمية بالقسم دون تأخير');
@@ -986,6 +988,152 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     printDocumentInIframe(printHtml, `نموذج إجازة سنوية ن ش 1-99 - ${leaveForm.name || 'طلب إجازة'}`);
   };
 
+  const escapeReportHtml = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  // بناء كشف رسمي شامل لجميع الإجازات (A4 Landscape)
+  const buildAllLeavesStatementHtml = (list, scopeLabel) => {
+    const rowsList = Array.isArray(list) ? list : [];
+    const preparedBy = user?.full_name || user?.username || 'شؤون القوة والذاتية';
+    const todayFormatted = new Date().toLocaleDateString('ar-LY', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+
+    const summary = rowsList.reduce(
+      (acc, l) => {
+        if (l.isResumed) acc.resumed += 1;
+        else if (l.isOverdue) acc.overdue += 1;
+        else if (l.diffDays <= 2) acc.endingSoon += 1;
+        else acc.active += 1;
+        return acc;
+      },
+      { resumed: 0, overdue: 0, endingSoon: 0, active: 0 }
+    );
+
+    const rowsHtml = rowsList.length === 0
+      ? '<tr><td colspan="11" style="padding:18px;text-align:center;color:#64748b;">لا توجد قيود إجازات مسجلة ضمن هذا النطاق.</td></tr>'
+      : rowsList
+          .map((l, idx) => {
+            const statusText = l.isResumed
+              ? `باشر (${l.ActualResumptionDate || '---'})`
+              : l.isOverdue
+                ? `متأخر ${Math.abs(l.diffDays)} يوم`
+                : l.diffDays === 0
+                  ? 'تنتهي اليوم'
+                  : `سارية (متبقي ${l.diffDays} يوم)`;
+            const statusColor = l.isResumed
+              ? '#15803d'
+              : l.isOverdue
+                ? '#b91c1c'
+                : l.diffDays <= 2
+                  ? '#b45309'
+                  : '#1e3a8a';
+
+            return `
+              <tr style="break-inside:avoid;page-break-inside:avoid;background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+                <td style="text-align:center;font-weight:700;">${idx + 1}</td>
+                <td style="font-weight:800;color:#0a192f;">${escapeReportHtml(l.FullName || '—')}</td>
+                <td>${escapeReportHtml(l.Rank || 'عضو هيئة شرطة')}</td>
+                <td style="text-align:center;font-family:monospace;">${escapeReportHtml(l.NationalNumber || '—')}</td>
+                <td>${escapeReportHtml(l.DepartmentName || 'ديوان المديرية')}</td>
+                <td style="text-align:center;">${escapeReportHtml(l.LeaveType || '—')}</td>
+                <td style="text-align:center;white-space:nowrap;">${escapeReportHtml(l.StartDate ? String(l.StartDate).slice(0, 10) : '—')}</td>
+                <td style="text-align:center;white-space:nowrap;">${escapeReportHtml(l.EndDate ? String(l.EndDate).slice(0, 10) : '—')}</td>
+                <td style="text-align:center;font-weight:800;">${escapeReportHtml(l.totalDays || l.TotalDays || 0)} يوم</td>
+                <td style="text-align:center;font-weight:800;color:${statusColor};">${escapeReportHtml(statusText)}</td>
+                <td>${escapeReportHtml(l.Notes || '—')}</td>
+              </tr>
+            `;
+          })
+          .join('');
+
+    return `
+      <style>
+        @page { size: A4 landscape; margin: 10mm; }
+        body { font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #0f172a; margin: 0; }
+        .leaves-report-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .leaves-report-table thead { display: table-header-group; }
+        .leaves-report-table th { background: #0a192f; color: #ffffff; padding: 7px 6px; border: 1px solid #0a192f; font-weight: 800; text-align: right; }
+        .leaves-report-table td { padding: 6px; border: 1px solid #cbd5e1; vertical-align: middle; }
+      </style>
+      <div dir="rtl" style="font-family:'Cairo',Arial,sans-serif;padding:4px;color:#0f172a;">
+        <div style="height:4px;background:linear-gradient(90deg,#e70013 0%,#000000 35%,#239e46 70%,#d4af37 100%);margin-bottom:10px;border-radius:2px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1e3a8a;padding-bottom:10px;margin-bottom:12px;">
+          <div style="line-height:1.5;">
+            <div style="font-size:12px;font-weight:800;color:#475569;">دولة ليبيا - وزارة الداخلية</div>
+            <div style="font-size:16px;font-weight:900;color:#0a192f;">مديرية أمن أوبــــــاري</div>
+            <div style="font-size:11.5px;color:#334155;">قسم شؤون القوة والذاتية — وحدة الإجازات</div>
+          </div>
+          <div style="text-align:center;">
+            <div style="font-size:18px;font-weight:900;color:#1e3a8a;">${escapeReportHtml(scopeLabel)}</div>
+            <div style="font-size:11.5px;color:#475569;margin-top:2px;">إجمالي القيود بالكشف: <strong>${rowsList.length}</strong> إجازة</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="font-size:11px;text-align:left;line-height:1.6;">
+              <div><strong>تاريخ الكشف:</strong> ${todayFormatted}</div>
+              <div><strong>أعدّه:</strong> ${escapeReportHtml(preparedBy)}</div>
+            </div>
+            <img src="${MOI_LOGO_BASE64}" alt="شعار وزارة الداخلية" style="width:54px;height:54px;object-fit:contain;" />
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:11.5px;">
+          <div style="flex:1;min-width:120px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;">الإجمالي: <strong>${rowsList.length}</strong></div>
+          <div style="flex:1;min-width:120px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:6px 10px;color:#1e3a8a;">سارية منتظمة: <strong>${summary.active}</strong></div>
+          <div style="flex:1;min-width:120px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 10px;color:#b45309;">تنتهي خلال يومين: <strong>${summary.endingSoon}</strong></div>
+          <div style="flex:1;min-width:120px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:6px 10px;color:#b91c1c;">متأخرة عن المباشرة: <strong>${summary.overdue}</strong></div>
+          <div style="flex:1;min-width:120px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:6px 10px;color:#15803d;">باشر العمل: <strong>${summary.resumed}</strong></div>
+        </div>
+
+        <table class="leaves-report-table">
+          <thead>
+            <tr>
+              <th style="text-align:center;width:28px;">م</th>
+              <th>الاسم الكامل</th>
+              <th>الرتبة / الصفة</th>
+              <th style="text-align:center;">الرقم الوطني / المالي</th>
+              <th>جهة العمل</th>
+              <th style="text-align:center;">نوع الإجازة</th>
+              <th style="text-align:center;">تاريخ البدء</th>
+              <th style="text-align:center;">تاريخ الانتهاء</th>
+              <th style="text-align:center;">المدة</th>
+              <th style="text-align:center;">الحالة والمباشرة</th>
+              <th>ملاحظات</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+
+        <div style="display:flex;justify-content:space-between;margin-top:24px;padding:0 24px;font-size:12px;font-weight:800;">
+          <div style="text-align:center;">
+            <div>رئيس وحدة الإجازات والشؤون الإدارية</div>
+            <div style="margin-top:26px;color:#64748b;">................................................</div>
+          </div>
+          <div style="text-align:center;">
+            <div>يُعتمد / مدير مديرية أمن أوباري</div>
+            <div style="margin-top:26px;color:#64748b;">................................................</div>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  const handlePrintAllLeavesReport = () => {
+    const targetList = allLeavesReportScope === 'filtered' ? filteredLeaves : enrichedLeaves;
+    const scopeTitle =
+      allLeavesReportScope === 'filtered'
+        ? 'كشف إجازات القوة العمومية (حسب التصفية الحالية)'
+        : 'الكشف الشامل لجميع إجازات القوة العمومية';
+    const html = buildAllLeavesStatementHtml(targetList, scopeTitle);
+    printDocumentInIframe(html, `كشف_إجازات_مديرية_أمن_أوباري_${new Date().toISOString().slice(0, 10)}`);
+  };
+
   // دالة مساعدة لتنسيق أجزاء التاريخ / /
   const formatDateParts = (dateStr) => {
     if (!dateStr) return { day: '──', month: '──', year: '────' };
@@ -1397,6 +1545,18 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
           >
             <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
             <span>تحديث</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setAllLeavesReportScope('all');
+              setIsAllLeavesReportModalOpen(true);
+            }}
+            title="استعراض وطباعة كشف رسمي شامل لجميع الإجازات"
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '8px', border: '1px solid #1e3a8a', background: '#eff6ff', color: '#1e3a8a', fontWeight: 800, cursor: 'pointer' }}
+          >
+            <Printer size={15} />
+            <span>كشف لجميع الإجازات</span>
           </button>
 
           <button
@@ -3102,6 +3262,183 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
                     fontSize: '13.5px',
                     cursor: 'pointer'
                   }}
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* نافذة كشف جميع الإجازات الشامل والطباعة (A4 Landscape) */}
+      {isAllLeavesReportModalOpen && (
+        <div
+          className="moi-modal-overlay"
+          onClick={() => setIsAllLeavesReportModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.7)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1300,
+            padding: '16px'
+          }}
+        >
+          <div
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '1150px',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 25px 60px rgba(0, 0, 0, 0.35)'
+            }}
+          >
+            <div style={{ background: 'linear-gradient(135deg, #0a192f 0%, #1e3a8a 100%)', padding: '16px 22px', color: '#ffffff', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', borderBottom: '3px solid #d4af37' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 900 }}>
+                  كشف إجازات القوة العمومية الرسمي (A4)
+                </h3>
+                <span style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                  استعراض وطباعة شاملة لبيانات الإجازات ومددها وحالات مباشرة العمل
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setAllLeavesReportScope('all')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255,255,255,0.35)',
+                    background: allLeavesReportScope === 'all' ? '#d4af37' : 'rgba(255,255,255,0.1)',
+                    color: allLeavesReportScope === 'all' ? '#0a192f' : '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  جميع الإجازات ({enrichedLeaves.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllLeavesReportScope('filtered')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255,255,255,0.35)',
+                    background: allLeavesReportScope === 'filtered' ? '#d4af37' : 'rgba(255,255,255,0.1)',
+                    color: allLeavesReportScope === 'filtered' ? '#0a192f' : '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  حسب التصفية الحالية ({filteredLeaves.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAllLeavesReportModalOpen(false)}
+                  style={{ background: 'rgba(255,255,255,0.14)', border: 'none', color: '#ffffff', width: '32px', height: '32px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: '18px 20px', overflowY: 'auto', flex: 1 }}>
+              {(() => {
+                const list = allLeavesReportScope === 'filtered' ? filteredLeaves : enrichedLeaves;
+                return (
+                  <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '10px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                      <thead>
+                        <tr style={{ background: '#0a192f', color: '#ffffff', textAlign: 'right' }}>
+                          <th style={{ padding: '9px 8px', textAlign: 'center' }}>#</th>
+                          <th style={{ padding: '9px 8px' }}>الاسم الكامل</th>
+                          <th style={{ padding: '9px 8px' }}>الرتبة / الصفة</th>
+                          <th style={{ padding: '9px 8px' }}>الرقم الوطني / المالي</th>
+                          <th style={{ padding: '9px 8px' }}>جهة العمل</th>
+                          <th style={{ padding: '9px 8px' }}>نوع الإجازة</th>
+                          <th style={{ padding: '9px 8px' }}>تاريخ البدء</th>
+                          <th style={{ padding: '9px 8px' }}>تاريخ الانتهاء</th>
+                          <th style={{ padding: '9px 8px' }}>المدة</th>
+                          <th style={{ padding: '9px 8px' }}>الحالة والمباشرة</th>
+                          <th style={{ padding: '9px 8px' }}>ملاحظات</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.length === 0 ? (
+                          <tr>
+                            <td colSpan={11} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                              لا توجد إجازات مسجلة ضمن النطاق المختار.
+                            </td>
+                          </tr>
+                        ) : (
+                          list.map((l, idx) => (
+                            <tr key={l.LeaveID || l.id || idx} style={{ borderTop: '1px solid #e2e8f0', background: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
+                              <td style={{ padding: '8px', textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
+                              <td style={{ padding: '8px', fontWeight: 800, color: '#0a192f' }}>{l.FullName || '—'}</td>
+                              <td style={{ padding: '8px' }}>{l.Rank || 'عضو هيئة شرطة'}</td>
+                              <td style={{ padding: '8px', fontFamily: 'monospace' }}>{l.NationalNumber || '—'}</td>
+                              <td style={{ padding: '8px' }}>{l.DepartmentName || '—'}</td>
+                              <td style={{ padding: '8px' }}>{l.LeaveType || '—'}</td>
+                              <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>{l.StartDate ? String(l.StartDate).slice(0, 10) : '—'}</td>
+                              <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>{l.EndDate ? String(l.EndDate).slice(0, 10) : '—'}</td>
+                              <td style={{ padding: '8px', fontWeight: 800 }}>{l.totalDays || l.TotalDays || 0} يوم</td>
+                              <td style={{ padding: '8px', fontWeight: 800, color: l.isResumed ? '#15803d' : l.isOverdue ? '#dc2626' : '#1e3a8a' }}>
+                                {l.isResumed
+                                  ? `باشر (${l.ActualResumptionDate || '---'})`
+                                  : l.isOverdue
+                                    ? `متأخر ${Math.abs(l.diffDays)} يوم`
+                                    : l.diffDays === 0
+                                      ? 'تنتهي اليوم'
+                                      : `سارية (متبقي ${l.diffDays} يوم)`}
+                              </td>
+                              <td style={{ padding: '8px', color: '#475569' }}>{l.Notes || '—'}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div style={{ padding: '12px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <span style={{ fontSize: '12px', color: '#475569', fontWeight: 700 }}>
+                تُطبع الورقة بتنسيق A4 أفقي معتمد مع ترويسة وزارة الداخلية وجدول متكرر العناوين تلقائياً.
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={handlePrintAllLeavesReport}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 18px', borderRadius: '8px', border: 'none', background: '#1e3a8a', color: '#ffffff', fontWeight: 800, fontSize: '13px', cursor: 'pointer' }}
+                >
+                  <Printer size={16} />
+                  <span>طباعة الكشف (A4)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 16px', borderRadius: '8px', border: '1px solid #047857', background: '#ecfdf5', color: '#047857', fontWeight: 800, fontSize: '13px', cursor: 'pointer' }}
+                >
+                  <Download size={16} />
+                  <span>تصدير Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAllLeavesReportModalOpen(false)}
+                  style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#475569', fontWeight: 800, fontSize: '13px', cursor: 'pointer' }}
                 >
                   إغلاق
                 </button>
