@@ -1,7 +1,7 @@
 // Service Worker for Static Shell & Hashed Vite Assets (Zero-Lag Caching on GitHub Pages)
 // Strictly caches static frontend shell/assets/images ONLY; NEVER caches /api/ or external servers.
 
-const CACHE_NAME = 'moi-ubari-static-v3';
+const CACHE_NAME = 'moi-ubari-static-v4';
 
 function getScopeIndexRequest() {
   return new Request(new URL('./index.html', self.registration.scope).href);

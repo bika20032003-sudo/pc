@@ -215,7 +215,9 @@ function handleLeavesRoutes($method, $subPath) {
 function handlePenaltiesRoutes($method, $subPath) {
     $jwtUser = requireApiAuth();
     $pdo = getDbConnection();
-    $actor = requireSectionAccess($pdo, $jwtUser, array('penalties'));
+    $actor = ($method === 'GET')
+        ? requireSectionAccess($pdo, $jwtUser, array('penalties', 'force'))
+        : requireSectionAccess($pdo, $jwtUser, array('penalties'));
 
     if (($subPath === '' || $subPath === '/') && $method === 'GET') {
         $rows = $pdo->query('SELECT * FROM penalties ORDER BY id DESC')->fetchAll(PDO::FETCH_ASSOC);

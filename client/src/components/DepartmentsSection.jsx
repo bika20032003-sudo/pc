@@ -19,6 +19,7 @@ import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 
 const STORAGE_KEY = 'ubari_departments';
 
@@ -59,12 +60,11 @@ export default function DepartmentsSection({ forceMembers = [] }) {
   const [formName, setFormName] = useState('');
   const [formHead, setFormHead] = useState('');
 
-  useEffect(() => {
-    let isMounted = true;
+  const loadDepartmentsFromServer = () => {
     apiFetch('/api/departments')
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
-        if (isMounted && json?.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
           setDepartments(json.data);
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(json.data));
@@ -72,8 +72,13 @@ export default function DepartmentsSection({ forceMembers = [] }) {
         }
       })
       .catch(() => {});
-    return () => { isMounted = false; };
+  };
+
+  useEffect(() => {
+    loadDepartmentsFromServer();
   }, []);
+
+  useResumeSync(loadDepartmentsFromServer, 30000);
 
   useEffect(() => {
     try {

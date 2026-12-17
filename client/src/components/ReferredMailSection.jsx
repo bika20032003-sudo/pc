@@ -5,6 +5,7 @@ import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { normalizeArabicText } from '../utils/arabicUtils';
 
 const STATUS_OPTIONS = [
@@ -93,39 +94,40 @@ export default function ReferredMailSection({ user = {} }) {
   };
 
   // مزامنة البريد المحال والأقسام مع قاعدة بيانات SQLite
-  useEffect(() => {
-    let isMounted = true;
-    const loadData = async () => {
-      try {
-        const [mailRes, deptRes] = await Promise.all([
-          apiFetch('/api/mail?type=referred'),
-          apiFetch('/api/departments').catch(() => null)
-        ]);
+  const loadReferredAndDepartments = async () => {
+    try {
+      const [mailRes, deptRes] = await Promise.all([
+        apiFetch('/api/mail?type=referred'),
+        apiFetch('/api/departments').catch(() => null)
+      ]);
 
-        if (isMounted && mailRes.ok) {
-          const data = await mailRes.json();
-          if (data.success && Array.isArray(data.mail)) {
-            const mapped = data.mail.map(mapServerMailToReferred);
-            setReferredList(mapped);
-            try {
-              localStorage.setItem('ubari_referred_mail', JSON.stringify(mapped));
-            } catch (_) {}
-          }
+      if (mailRes.ok) {
+        const data = await mailRes.json();
+        if (data.success && Array.isArray(data.mail)) {
+          const mapped = data.mail.map(mapServerMailToReferred);
+          setReferredList(mapped);
+          try {
+            localStorage.setItem('ubari_referred_mail', JSON.stringify(mapped));
+          } catch (_) {}
         }
-
-        if (isMounted && deptRes && deptRes.ok) {
-          const dJson = await deptRes.json();
-          if (dJson.success && Array.isArray(dJson.data) && dJson.data.length > 0) {
-            setDepartmentsList(dJson.data.map((d) => d.DepartmentName || d.department_name).filter(Boolean));
-          }
-        }
-      } catch (e) {
-        console.warn('Referred sync note:', e.message);
       }
-    };
-    loadData();
-    return () => { isMounted = false; };
+
+      if (deptRes && deptRes.ok) {
+        const dJson = await deptRes.json();
+        if (dJson.success && Array.isArray(dJson.data) && dJson.data.length > 0) {
+          setDepartmentsList(dJson.data.map((d) => d.DepartmentName || d.department_name).filter(Boolean));
+        }
+      }
+    } catch (e) {
+      console.warn('Referred sync note:', e.message);
+    }
+  };
+
+  useEffect(() => {
+    loadReferredAndDepartments();
   }, []);
+
+  useResumeSync(loadReferredAndDepartments, 30000);
 
   // New Referral Form
   const [form, setForm] = useState({

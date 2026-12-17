@@ -22,6 +22,7 @@ import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import {
@@ -167,36 +168,37 @@ export default function DecisionsSection({ user = {} }) {
     } catch (_) {}
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    const syncFromBackend = async () => {
-      try {
-        const [decRes, deptRes] = await Promise.all([
-          apiFetch('/api/decisions?lite=1'),
-          apiFetch('/api/departments').catch(() => null)
-        ]);
+  const syncFromBackend = useCallback(async () => {
+    try {
+      const [decRes, deptRes] = await Promise.all([
+        apiFetch('/api/decisions?lite=1'),
+        apiFetch('/api/departments').catch(() => null)
+      ]);
 
-        if (mounted && decRes && decRes.ok) {
-          const dJson = await decRes.json();
-          if (dJson.success && Array.isArray(dJson.data)) {
-            const normalized = dJson.data.map(normalizeClientDecision);
-            setDecisions(normalized);
-            persistLocalDecisions(normalized);
-          }
+      if (decRes && decRes.ok) {
+        const dJson = await decRes.json();
+        if (dJson.success && Array.isArray(dJson.data)) {
+          const normalized = dJson.data.map(normalizeClientDecision);
+          setDecisions(normalized);
+          persistLocalDecisions(normalized);
         }
+      }
 
-        if (mounted && deptRes && deptRes.ok) {
-          const depJson = await deptRes.json();
-          if (depJson.success && Array.isArray(depJson.data) && depJson.data.length > 0) {
-            const names = depJson.data.map((d) => d.DepartmentName || d.department_name).filter(Boolean);
-            setDepartmentsList(Array.from(new Set(['غرفة العمليات والسيطرة', 'كافة الأقسام والمراكز بالمديرية', ...names])));
-          }
+      if (deptRes && deptRes.ok) {
+        const depJson = await deptRes.json();
+        if (depJson.success && Array.isArray(depJson.data) && depJson.data.length > 0) {
+          const names = depJson.data.map((d) => d.DepartmentName || d.department_name).filter(Boolean);
+          setDepartmentsList(Array.from(new Set(['غرفة العمليات والسيطرة', 'كافة الأقسام والمراكز بالمديرية', ...names])));
         }
-      } catch (_) {}
-    };
-    syncFromBackend();
-    return () => { mounted = false; };
+      }
+    } catch (_) {}
   }, [persistLocalDecisions]);
+
+  useEffect(() => {
+    syncFromBackend();
+  }, [syncFromBackend]);
+
+  useResumeSync(syncFromBackend, 30000);
 
   const statusCounts = useMemo(() => {
     const counts = { all: decisions.length };

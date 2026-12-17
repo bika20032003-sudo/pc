@@ -25,37 +25,22 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import {
   findMatchingForceMember,
   resolveLocalOfficerPhoto,
   fetchRemoteOfficerPhoto
 } from '../utils/forcePhotoHelper';
+import {
+  readCachedPenalties,
+  savePenaltiesCache,
+  syncLivePenaltiesCache
+} from '../utils/penaltiesHelper';
 
 export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   // State for penalties ledger
-  const [penalties, setPenalties] = useState(() => {
-    try {
-      const saved = localStorage.getItem('ubari_penalties');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Guarantee that all official initial penalties (including suspended "إيقاف عن العمل") are preserved
-          const parsedIds = new Set(parsed.map(p => p.PenaltyID));
-          const missingInitial = initialPenalties.filter(p => !parsedIds.has(p.PenaltyID));
-          if (missingInitial.length > 0) {
-            const merged = [...parsed, ...missingInitial];
-            localStorage.setItem('ubari_penalties', JSON.stringify(merged));
-            return merged;
-          }
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to parse ubari_penalties from storage', e);
-    }
-    return initialPenalties;
-  });
+  const [penalties, setPenalties] = useState(() => readCachedPenalties(initialPenalties));
 
   const [isLoading, setIsLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState('جاهز');
@@ -112,43 +97,24 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   };
 
   // Live API Fetching & Synchronization
-  const fetchLivePenalties = async () => {
+  const fetchLivePenalties = async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       setSyncStatus('جارٍ المزامنة...');
-      // 1. Try Node.js Express server
-      let res = await apiFetch('/api/penalties').catch(() => null);
-      if (res && res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data?.penalties || data?.data);
-        if (Array.isArray(list) && list.length > 0) {
-          setPenalties(list);
-          localStorage.setItem('ubari_penalties', JSON.stringify(list));
-          setSyncStatus('متزامن مع الخادم المركزي');
-          return;
-        }
-      }
-
-      // 2. Try PHP backend endpoint (cPanel / Hostinger / Apache)
-      res = await apiFetch('api/get-penalties.php').catch(() => null);
-      if (res && res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data?.penalties || data?.data);
-        if (Array.isArray(list) && list.length > 0) {
-          setPenalties(list);
-          localStorage.setItem('ubari_penalties', JSON.stringify(list));
-          setSyncStatus('متزامن عبر بوابة cPanel');
-          return;
-        }
+      const syncRes = await syncLivePenaltiesCache({ force: true });
+      if (syncRes?.synced && Array.isArray(syncRes.list) && syncRes.list.length > 0) {
+        setPenalties(syncRes.list);
+        setSyncStatus(syncRes.source === 'cpanel' ? 'متزامن عبر بوابة cPanel' : 'متزامن مع الخادم المركزي');
+        return;
       }
 
       // 3. Try Static JSON endpoint in public directory
-      res = await fetch('api/data/penalties_data.json').catch(() => null);
+      const res = await fetch('api/data/penalties_data.json').catch(() => null);
       if (res && res.ok) {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
           setPenalties(data);
-          localStorage.setItem('ubari_penalties', JSON.stringify(data));
+          savePenaltiesCache(data, true);
           setSyncStatus('متزامن مع البيانات المعتمدة');
           return;
         }
@@ -166,6 +132,8 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   useEffect(() => {
     fetchLivePenalties();
   }, []);
+
+  useResumeSync(() => fetchLivePenalties(true), 30000);
 
   const [departmentsList, setDepartmentsList] = useState(() =>
     (initialDepartments || []).map((d) => d.DepartmentName).filter(Boolean)
@@ -203,13 +171,9 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
     }
   }, [selectedMember]);
 
-  // Save to localStorage
+  // Save to localStorage & broadcast live updates across open screens
   useEffect(() => {
-    try {
-      localStorage.setItem('ubari_penalties', JSON.stringify(penalties));
-    } catch (e) {
-      console.error('Failed to save ubari_penalties', e);
-    }
+    savePenaltiesCache(penalties, true);
   }, [penalties]);
 
   // Ensure all official suspended/penalized cases from initial data are preserved

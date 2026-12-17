@@ -24,7 +24,16 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { fetchRemoteOfficerPhoto } from '../utils/forcePhotoHelper';
+import {
+  clearCachedOfficerPhoto,
+  fetchRemoteOfficerPhoto,
+  isOfficerPhotoCacheStale
+} from '../utils/forcePhotoHelper';
+import {
+  readCachedPenalties,
+  syncLivePenaltiesCache,
+  PENALTIES_UPDATED_EVENT
+} from '../utils/penaltiesHelper';
 import IndictmentSheetModal from './IndictmentSheetModal';
 
 export default function OfficerCardModal({
@@ -55,18 +64,30 @@ export default function OfficerCardModal({
   const [printTarget, setPrintTarget] = useState('card'); // 'card' or 'dossier'
   const [isIndictmentOpen, setIsIndictmentOpen] = useState(false);
   const [selectedIndictmentPenalty, setSelectedIndictmentPenalty] = useState(null);
+  const [livePenalties, setLivePenalties] = useState(() => readCachedPenalties(initialPenalties));
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    syncLivePenaltiesCache({ force: false }).then((res) => {
+      if (active && res?.synced && Array.isArray(res.list) && res.list.length > 0) {
+        setLivePenalties(res.list);
+      }
+    });
+    const onUpdated = (e) => {
+      const next = e?.detail?.list;
+      if (Array.isArray(next)) setLivePenalties(next);
+    };
+    window.addEventListener(PENALTIES_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(PENALTIES_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
 
   // Disciplinary history for this officer
   const officerPenalties = useMemo(() => {
-    let list = initialPenalties;
-    try {
-      const saved = localStorage.getItem('ubari_penalties');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) list = parsed;
-      }
-    } catch (e) { }
+    const list = Array.isArray(livePenalties) && livePenalties.length > 0 ? livePenalties : initialPenalties;
 
     const memName = normalizeArabicText(member.name || '');
     const memNat = String(member.national_id || '').trim();
@@ -86,7 +107,7 @@ export default function OfficerCardModal({
         (memJob && pJob && memJob === pJob)
       );
     });
-  }, [member]);
+  }, [member, livePenalties]);
 
   // Dedicated Print for Individual Penalty Decree
   const handlePrintDecree = (penalty) => {
@@ -541,15 +562,25 @@ export default function OfficerCardModal({
     };
   }, []);
 
-  // Sync photo if member changes (prefer local/prop, otherwise hydrate from central server)
+  // Sync photo if member changes (verify against updated_at so updated/removed server photos refresh immediately)
   useEffect(() => {
     let active = true;
-    const savedPhoto = member.photo || localStorage.getItem(`ubari_officer_photo_${member.id}`) || '';
-    setCurrentPhoto(savedPhoto);
-    if (!savedPhoto && member?.id && (member.has_photo || member.id)) {
-      fetchRemoteOfficerPhoto(member.id).then((remote) => {
-        if (active && remote) setCurrentPhoto(remote);
-      });
+    const serverHasPhoto = member.has_photo === undefined ? true : Boolean(member.has_photo || member.photo);
+    const cacheStale = isOfficerPhotoCacheStale(member.id, member.updated_at, serverHasPhoto);
+
+    if (!serverHasPhoto && !member.photo) {
+      clearCachedOfficerPhoto(member.id);
+      setCurrentPhoto('');
+    } else {
+      const savedPhoto = cacheStale
+        ? (member.photo || '')
+        : (member.photo || localStorage.getItem(`ubari_officer_photo_${member.id}`) || '');
+      setCurrentPhoto(savedPhoto);
+      if (member?.id && (!savedPhoto || cacheStale)) {
+        fetchRemoteOfficerPhoto(member.id, member.updated_at || '').then((remote) => {
+          if (active) setCurrentPhoto(remote || '');
+        });
+      }
     }
     return () => {
       active = false;

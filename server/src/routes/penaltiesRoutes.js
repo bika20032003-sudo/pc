@@ -4,8 +4,8 @@ import { authenticateToken, requireSectionAccess } from '../middleware/authMiddl
 
 const router = express.Router();
 
-// GET all penalties (authenticated)
-router.get('/', authenticateToken, requireSectionAccess('penalties'), getPenalties);
+// GET all penalties (authenticated: penalties or force badge reader)
+router.get('/', authenticateToken, requireSectionAccess('penalties', 'force'), getPenalties);
 
 // POST create penalty (authenticated)
 router.post('/', authenticateToken, requireSectionAccess('penalties'), createPenalty);

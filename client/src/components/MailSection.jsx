@@ -47,6 +47,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { getCurrentActorName } from '../utils/clientAudit';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
@@ -350,6 +351,10 @@ export default function MailSection({ user, forceMembers = [] }) {
     init();
     return () => { isMounted = false; };
   }, []);
+
+  useResumeSync(() => {
+    loadMailFromServer().catch(() => {});
+  }, 30000);
 
   const [editingOutgoingId, setEditingOutgoingId] = useState(null);
   const [editingIncomingId, setEditingIncomingId] = useState(null);

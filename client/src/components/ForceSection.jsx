@@ -27,7 +27,17 @@ import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation, addOfflineDeletedForceIds, saveLightForceMembersCache } from '../utils/apiClient';
-import { fetchRemoteOfficerPhoto } from '../utils/forcePhotoHelper';
+import {
+  cacheOfficerPhoto,
+  clearCachedOfficerPhoto,
+  fetchRemoteOfficerPhoto,
+  isOfficerPhotoCacheStale
+} from '../utils/forcePhotoHelper';
+import {
+  readCachedPenalties,
+  syncLivePenaltiesCache,
+  PENALTIES_UPDATED_EVENT
+} from '../utils/penaltiesHelper';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 const EMPTY_FORCE_FORM = {
@@ -187,14 +197,27 @@ export default function ForceSection({
         if (!res.ok) return;
         const json = await res.json().catch(() => null);
         if (json?.success && json.data) {
+          const remotePhoto = json.data.photo || '';
+          const serverVer = json.data.updated_at || '';
+          if (member.id) {
+            if (remotePhoto) {
+              cacheOfficerPhoto(member.id, remotePhoto, serverVer);
+            } else {
+              clearCachedOfficerPhoto(member.id);
+            }
+          }
           setForceFormData((prev) =>
             prev && Number(prev.id) === Number(member.id)
-              ? { ...prev, ...json.data, photo: json.data.photo || prev.photo || '' }
+              ? { ...prev, ...json.data, photo: remotePhoto }
               : prev
           );
-          if (json.data.photo && setForceMembers) {
+          if (setForceMembers) {
             setForceMembers((prevList) =>
-              prevList.map((m) => (Number(m.id) === Number(member.id) ? { ...m, photo: json.data.photo, has_photo: 1 } : m))
+              prevList.map((m) =>
+                Number(m.id) === Number(member.id)
+                  ? { ...m, photo: remotePhoto, has_photo: remotePhoto ? 1 : 0, updated_at: serverVer || m.updated_at }
+                  : m
+              )
             );
           }
         }
@@ -449,18 +472,40 @@ export default function ForceSection({
     }
   };
 
-  // Disciplinary penalties fast lookup map
+  // Disciplinary penalties fast lookup map (hydrated live from central server & reactive to updates)
   const [indictmentTarget, setIndictmentTarget] = useState(null);
-  const penalizedMembersMap = useMemo(() => {
-    let list = initialPenalties;
-    try {
-      const saved = localStorage.getItem('ubari_penalties');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) list = parsed;
-      }
-    } catch (e) {}
+  const [livePenalties, setLivePenalties] = useState(() => readCachedPenalties(initialPenalties));
 
+  useEffect(() => {
+    let active = true;
+    const refreshPenalties = (force = false) => {
+      syncLivePenaltiesCache({ force }).then((res) => {
+        if (active && res?.synced && Array.isArray(res.list) && res.list.length > 0) {
+          setLivePenalties(res.list);
+        }
+      });
+    };
+    refreshPenalties(false);
+    const onUpdated = (e) => {
+      const next = e?.detail?.list;
+      if (Array.isArray(next)) setLivePenalties(next);
+    };
+    const onFocus = () => {
+      if (typeof document === 'undefined' || !document.hidden) refreshPenalties(false);
+    };
+    window.addEventListener(PENALTIES_UPDATED_EVENT, onUpdated);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener(PENALTIES_UPDATED_EVENT, onUpdated);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
+
+  const penalizedMembersMap = useMemo(() => {
+    const list = Array.isArray(livePenalties) && livePenalties.length > 0 ? livePenalties : initialPenalties;
     const map = new Map();
     list.forEach(p => {
       if (p.NationalNumber && p.NationalNumber !== '---') {
@@ -477,7 +522,7 @@ export default function ForceSection({
       }
     });
     return map;
-  }, []);
+  }, [livePenalties]);
 
   // Precompute rank scores, search blobs, and type totals in a single pass when forceMembers updates
   const { rankScoreMap, searchBlobMap, policeTotal, civilTotal, uniqueDepartments, statusStats } = useMemo(() => {
@@ -607,36 +652,48 @@ export default function ForceSection({
     return filteredMembers.slice(start, start + rowsPerPage);
   }, [filteredMembers, currentPage, rowsPerPage]);
 
-  // Lazily hydrate missing remote photos for currently visible page rows only
-  const fetchedRowPhotoIdsRef = React.useRef(new Set());
+  // Lazily hydrate missing or stale remote photos for currently visible page rows only
+  const fetchedRowPhotoVersionRef = React.useRef(new Map());
   useEffect(() => {
     let active = true;
     const candidates = paginatedMembers.filter((m) => {
-      if (!m?.id || !m.has_photo || m.photo) return false;
-      if (fetchedRowPhotoIdsRef.current.has(m.id)) return false;
+      if (!m?.id) return false;
+      if (!m.has_photo) {
+        clearCachedOfficerPhoto(m.id);
+        return false;
+      }
+      const verKey = String(m.updated_at || '');
+      const prevFetchedVer = fetchedRowPhotoVersionRef.current.get(String(m.id));
+      const stale = isOfficerPhotoCacheStale(m.id, verKey, true);
+      if (m.photo && !stale) return false;
+      if (prevFetchedVer === verKey && (m.photo || !stale)) return false;
       try {
-        if (localStorage.getItem(`ubari_officer_photo_${m.id}`)) return false;
+        if (!stale && localStorage.getItem(`ubari_officer_photo_${m.id}`)) return false;
       } catch (_) {}
       return true;
     }).slice(0, 8);
 
     if (candidates.length === 0) return;
-    candidates.forEach((m) => fetchedRowPhotoIdsRef.current.add(m.id));
+    candidates.forEach((m) => fetchedRowPhotoVersionRef.current.set(String(m.id), String(m.updated_at || '')));
 
     Promise.all(
       candidates.map(async (m) => {
-        const remotePhoto = await fetchRemoteOfficerPhoto(m.id);
-        return remotePhoto ? { id: m.id, photo: remotePhoto } : null;
+        const remotePhoto = await fetchRemoteOfficerPhoto(m.id, m.updated_at || '');
+        return { id: m.id, photo: remotePhoto || '' };
       })
     ).then((results) => {
       if (!active) return;
       const updates = new Map();
       results.forEach((item) => {
-        if (item?.photo) updates.set(Number(item.id), item.photo);
+        updates.set(Number(item.id), item.photo);
       });
       if (updates.size > 0 && setForceMembers) {
         setForceMembers((prevList) =>
-          prevList.map((m) => (updates.has(Number(m.id)) ? { ...m, photo: updates.get(Number(m.id)), has_photo: 1 } : m))
+          prevList.map((m) =>
+            updates.has(Number(m.id))
+              ? { ...m, photo: updates.get(Number(m.id)), has_photo: updates.get(Number(m.id)) ? 1 : 0 }
+              : m
+          )
         );
       }
     });
@@ -2043,7 +2100,7 @@ export default function ForceSection({
                   <td style={{ fontWeight: 800, color: '#0f172a' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       {(() => {
-                        const rowPhoto = m.photo || localStorage.getItem(`ubari_officer_photo_${m.id}`);
+                        const rowPhoto = m.photo || (m.has_photo && !isOfficerPhotoCacheStale(m.id, m.updated_at, m.has_photo) ? localStorage.getItem(`ubari_officer_photo_${m.id}`) : '');
                         return rowPhoto ? (
                           <img
                             src={rowPhoto}

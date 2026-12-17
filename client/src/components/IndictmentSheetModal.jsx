@@ -20,7 +20,8 @@ import {
   resolveLocalOfficerPhoto,
   fetchRemoteOfficerPhoto,
   saveOfficerPhotoEverywhere,
-  compressImageToDataUrl
+  compressImageToDataUrl,
+  isOfficerPhotoCacheStale
 } from '../utils/forcePhotoHelper';
 
 export default function IndictmentSheetModal({
@@ -65,13 +66,20 @@ export default function IndictmentSheetModal({
 
   useEffect(() => {
     let active = true;
-    const local = resolveLocalOfficerPhoto({ member, matchedMember, penalty });
+    const serverHasPhoto = matchedMember?.has_photo === undefined && member?.has_photo === undefined
+      ? true
+      : Boolean(matchedMember?.has_photo || matchedMember?.photo || member?.has_photo || member?.photo);
+    const verStamp = matchedMember?.updated_at || member?.updated_at || '';
+    const stale = resolvedMemberId ? isOfficerPhotoCacheStale(resolvedMemberId, verStamp, serverHasPhoto) : false;
+    const local = stale
+      ? (matchedMember?.photo || member?.photo || '')
+      : resolveLocalOfficerPhoto({ member, matchedMember, penalty });
     setOfficerPhoto(local);
 
-    if (!local && resolvedMemberId) {
-      fetchRemoteOfficerPhoto(resolvedMemberId).then((remote) => {
-        if (active && remote) {
-          setOfficerPhoto(remote);
+    if (resolvedMemberId && serverHasPhoto && (!local || stale)) {
+      fetchRemoteOfficerPhoto(resolvedMemberId, verStamp).then((remote) => {
+        if (active) {
+          setOfficerPhoto(remote || '');
         }
       });
     }

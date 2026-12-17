@@ -23,6 +23,7 @@ import initialFuelData from '../data/fuel_data.json';
 import vehiclesData from '../data/vehicles_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 
@@ -103,12 +104,11 @@ export default function FuelSection({ user, forceMembers = [] }) {
   }, [voucherModalTx]);
 
   // Sync real fuel state and vehicles fleet from SQLite backend
-  useEffect(() => {
-    let isMounted = true;
+  const syncFuelAndVehicles = () => {
     apiFetch('/api/fuel')
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
-        if (isMounted && json?.success && json.data) {
+        if (json?.success && json.data) {
           setFuelData(json.data);
           try {
             localStorage.setItem('ubari_fuel_data', JSON.stringify(json.data));
@@ -120,7 +120,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
     apiFetch('/api/vehicles')
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
-        if (isMounted && json?.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
           setRegisteredVehicles(json.data);
           try {
             localStorage.setItem('ubari_vehicles_data', JSON.stringify(json.data));
@@ -128,9 +128,13 @@ export default function FuelSection({ user, forceMembers = [] }) {
         }
       })
       .catch(() => {});
+  };
 
-    return () => { isMounted = false; };
+  useEffect(() => {
+    syncFuelAndVehicles();
   }, []);
+
+  useResumeSync(syncFuelAndVehicles, 30000);
 
   // State for Inbound Shipment
   const [shipmentForm, setShipmentForm] = useState({

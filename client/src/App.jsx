@@ -80,6 +80,12 @@ import GlobalToast from './components/GlobalToast';
 import DirectorNotificationsBell from './components/DirectorNotificationsBell';
 import { isSecurityDirector, isSystemEngineer, isReadOnlyDirector } from './utils/directorAccess';
 import { recordLocalAuditEvent } from './utils/clientAudit';
+import {
+  cacheOfficerPhoto,
+  clearCachedOfficerPhoto,
+  getCachedOfficerPhotoVersion,
+  isOfficerPhotoCacheStale
+} from './utils/forcePhotoHelper';
 
 const handleLogoImgError = (e) => {
   const img = e.currentTarget;
@@ -544,8 +550,10 @@ export default function App() {
 
         setForceMembers((prevMembers) => {
           const prevPhotos = new Map();
+          const prevUpdatedAts = new Map();
           for (const pm of prevMembers) {
             if (pm?.photo) prevPhotos.set(String(pm.id), pm.photo);
+            if (pm?.updated_at) prevUpdatedAts.set(String(pm.id), String(pm.updated_at));
           }
 
           // Read only pending unsynced self-updates registry
@@ -559,14 +567,37 @@ export default function App() {
             const sNat = serverMember.national_id ? String(serverMember.national_id).replace(/\D/g, '') : '';
             const sFin = serverMember.financial_number ? String(serverMember.financial_number).replace(/\D/g, '') : '';
             const regUpdate = registry[String(serverMember.id)] || (sNat && registry[sNat]) || (sFin && registry[sFin]);
+            const hasPendingSelfPhoto = Boolean(regUpdate && regUpdate.updates && regUpdate.pendingSync && regUpdate.updates.photo !== undefined);
 
             const sid = String(serverMember.id);
-            const resolvedPhoto = serverMember.photo || prevPhotos.get(sid) || (serverMember.has_photo ? (localPhotoMap.get(sid) || '') : '') || '';
+            const serverHasPhoto = Boolean(serverMember.photo) || Number(serverMember.has_photo) === 1;
+            const cachedStamp = getCachedOfficerPhotoVersion(sid);
+            const serverStamp = serverMember.updated_at ? String(serverMember.updated_at).trim() : '';
+            const updatedAtChanged = Boolean(prevUpdatedAts.get(sid) && serverStamp && prevUpdatedAts.get(sid) !== serverStamp);
+
+            let resolvedPhoto = '';
+            if (serverMember.photo) {
+              resolvedPhoto = serverMember.photo;
+              cacheOfficerPhoto(sid, serverMember.photo, serverStamp);
+            } else if (!serverHasPhoto && !hasPendingSelfPhoto) {
+              resolvedPhoto = '';
+              if (localPhotoMap.has(sid) || cachedStamp) {
+                clearCachedOfficerPhoto(sid);
+              }
+            } else if (serverHasPhoto) {
+              const knownVersionMismatch = Boolean(updatedAtChanged || (cachedStamp && serverStamp && cachedStamp !== serverStamp));
+              if (knownVersionMismatch && !hasPendingSelfPhoto) {
+                clearCachedOfficerPhoto(sid);
+                resolvedPhoto = '';
+              } else {
+                resolvedPhoto = prevPhotos.get(sid) || localPhotoMap.get(sid) || '';
+              }
+            }
 
             let mergedItem = {
               ...serverMember,
               photo: resolvedPhoto,
-              has_photo: (serverMember.has_photo || resolvedPhoto) ? 1 : 0
+              has_photo: (serverHasPhoto || resolvedPhoto) ? 1 : 0
             };
 
             // Only re-apply registry updates that have not yet been acknowledged by the server
@@ -789,6 +820,14 @@ export default function App() {
 
           // Immediately merge authoritative server record into state & cache (works even when unauthenticated)
           if (data.data) {
+            const targetId = data.data.id || effectiveId;
+            if (targetId) {
+              if (data.data.photo) {
+                cacheOfficerPhoto(targetId, data.data.photo, data.data.updated_at || '');
+              } else {
+                clearCachedOfficerPhoto(targetId);
+              }
+            }
             const syncedList = applyUpdateToList(updated.length > 0 ? updated : workingList, data.data, false);
             if (syncedList.length > 0) {
               setForceMembers(syncedList);
@@ -798,6 +837,7 @@ export default function App() {
               } catch (_) { }
             }
           }
+          lastForceVersionRef.current = '';
           fetchForceFromServer(true);
         }
         return data;
@@ -1107,6 +1147,9 @@ export default function App() {
     };
 
     syncUsers(true);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) syncUsers(false);
+    }, 45000);
     const handleFocus = () => {
       if (document.visibilityState === 'visible') syncUsers(false);
     };
@@ -1114,6 +1157,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleFocus);
     return () => {
       cancelled = true;
+      clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleFocus);
     };
@@ -1207,8 +1251,13 @@ export default function App() {
             if (isDir && merged.avatar) {
               localStorage.setItem('ubari_user_avatar', merged.avatar);
               localStorage.removeItem('ubari_director_avatar_cleared');
-            } else if (!isDir && merged.avatar) {
-              localStorage.setItem(`ubari_avatar_${merged.id || merged.username}`, merged.avatar);
+            } else if (!isDir) {
+              const userAvatarKey = `ubari_avatar_${merged.id || merged.username}`;
+              if (merged.avatar) {
+                localStorage.setItem(userAvatarKey, merged.avatar);
+              } else {
+                localStorage.removeItem(userAvatarKey);
+              }
             }
           } catch (_) {}
         })
@@ -1653,71 +1702,110 @@ export default function App() {
 
   // Open Preview Modal for Member (معاينة بطاقة الهوية والملف الشامل مع جلب أحدث صورة من الخادم)
   const handleOpenPreview = async (member) => {
-    const savedPhoto = member.photo || localStorage.getItem(`ubari_officer_photo_${member.id}`) || '';
+    const cacheStale = isOfficerPhotoCacheStale(member.id, member.updated_at, member.has_photo);
+    const savedPhoto = !cacheStale ? (member.photo || localStorage.getItem(`ubari_officer_photo_${member.id}`) || '') : '';
     setPreviewMember({ ...member, photo: savedPhoto });
     setShowPreviewModal(true);
 
-    if (member.has_photo || !savedPhoto) {
+    if (member.id && (member.has_photo || !savedPhoto || cacheStale)) {
       try {
         const res = await apiFetch(`/api/force/${member.id}`);
         if (!res.ok) return;
         const json = await res.json();
-        const remotePhoto = json?.data?.photo || '';
-        if (remotePhoto && remotePhoto !== savedPhoto) {
-          try { localStorage.setItem(`ubari_officer_photo_${member.id}`, remotePhoto); } catch (_) { }
-          setPreviewMember((prev) => (prev && String(prev.id) === String(member.id) ? { ...prev, photo: remotePhoto, has_photo: 1 } : prev));
-          setForceMembers((prev) => prev.map((m) => (String(m.id) === String(member.id) ? { ...m, photo: remotePhoto, has_photo: 1 } : m)));
+        const remoteMember = json?.data;
+        if (!remoteMember) return;
+        const remotePhoto = remoteMember.photo || '';
+        const serverVer = remoteMember.updated_at || member.updated_at || '';
+        if (remotePhoto) {
+          cacheOfficerPhoto(member.id, remotePhoto, serverVer);
+        } else {
+          clearCachedOfficerPhoto(member.id);
+        }
+        if (remotePhoto !== savedPhoto || remoteMember.updated_at !== member.updated_at) {
+          setPreviewMember((prev) =>
+            prev && String(prev.id) === String(member.id)
+              ? { ...prev, photo: remotePhoto, has_photo: remotePhoto ? 1 : 0, updated_at: serverVer || prev.updated_at }
+              : prev
+          );
+          setForceMembers((prev) =>
+            prev.map((m) =>
+              String(m.id) === String(member.id)
+                ? { ...m, photo: remotePhoto, has_photo: remotePhoto ? 1 : 0, updated_at: serverVer || m.updated_at }
+                : m
+            )
+          );
         }
       } catch (_) { }
     }
   };
 
-  // Update Officer Photo in Force State and Storage
-  const handleUpdateMemberPhoto = (memberId, photoDataUrl) => {
-    // 1. Prioritize saving the dedicated individual photo key first (lightweight, guaranteed not to exceed quota)
-    try {
-      if (photoDataUrl) {
-        localStorage.setItem(`ubari_officer_photo_${memberId}`, photoDataUrl);
-      } else {
-        localStorage.removeItem(`ubari_officer_photo_${memberId}`);
-      }
-    } catch (err) {
-      console.warn('Dedicated officer photo storage warning:', err);
+  // Update Officer Photo in Force State and Storage + Central SQLite
+  const handleUpdateMemberPhoto = async (memberId, photoDataUrl) => {
+    forceMutationEpochRef.current += 1;
+
+    // 1. Update local photo cache immediately
+    if (photoDataUrl) {
+      cacheOfficerPhoto(memberId, photoDataUrl, '');
+    } else {
+      clearCachedOfficerPhoto(memberId);
     }
 
     // 2. Update React in-memory state
+    const hasPhotoFlag = photoDataUrl ? 1 : 0;
     const updated = forceMembers.map((m) => {
       if (String(m.id) === String(memberId)) {
-        return { ...m, photo: photoDataUrl };
+        return { ...m, photo: photoDataUrl, has_photo: hasPhotoFlag };
       }
       return m;
     });
     setForceMembers(updated);
 
     if (previewMember && String(previewMember.id) === String(memberId)) {
-      setPreviewMember({ ...previewMember, photo: photoDataUrl });
+      setPreviewMember({ ...previewMember, photo: photoDataUrl, has_photo: hasPhotoFlag });
     }
 
     // 3. Safely sync forceMembers to localStorage without embedding bloated base64 data into all 2,211 records
+    saveLightForceMembersCache(updated);
+
     try {
-      const cleanForceForStorage = updated.map((m) => {
-        if (m.photo && m.photo.startsWith('data:')) {
-          const { photo, ...rest } = m;
-          return rest;
-        }
-        return m;
-      });
-      localStorage.setItem('ubari_force_members', JSON.stringify(cleanForceForStorage));
-    } catch (e) {
-      console.warn('Storage warning for ubari_force_members:', e);
+      window.dispatchEvent(new CustomEvent('moi-force-photo-updated', {
+        detail: { memberId, photo: photoDataUrl }
+      }));
+    } catch (_) { }
+
+    const mut = await executeApiMutation(`/api/force/${memberId}`, {
+      method: 'PUT',
+      body: JSON.stringify(photoDataUrl ? { photo: photoDataUrl } : { photo: '', clear_photo: true })
+    });
+
+    if (mut.ok && mut.json?.data) {
+      const serverVer = mut.json.data.updated_at || '';
+      const serverPhoto = mut.json.data.photo !== undefined ? mut.json.data.photo : photoDataUrl;
+      if (serverPhoto) {
+        cacheOfficerPhoto(memberId, serverPhoto, serverVer);
+      } else {
+        clearCachedOfficerPhoto(memberId);
+      }
+      lastForceVersionRef.current = '';
+      setForceMembers((prev) =>
+        prev.map((m) =>
+          String(m.id) === String(memberId)
+            ? { ...m, photo: serverPhoto, has_photo: serverPhoto ? 1 : 0, updated_at: serverVer || m.updated_at }
+            : m
+        )
+      );
+      setPreviewMember((prev) =>
+        prev && String(prev.id) === String(memberId)
+          ? { ...prev, photo: serverPhoto, has_photo: serverPhoto ? 1 : 0, updated_at: serverVer || prev.updated_at }
+          : prev
+      );
     }
 
-    apiFetch(`/api/force/${memberId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ photo: photoDataUrl })
-    }).catch(() => { });
-
-    setNotificationMsg(photoDataUrl ? '✅ تم حفظ وتحديث صورة المنتسب في السجل الأمني' : '🗑️ تم إزالة الصورة الشخصية');
+    setNotificationMsg(
+      !mut.offline && !mut.ok
+        ? `⚠️ ${mut.message || 'تعذر مزامنة الصورة مع الخادم المركزي'}`
+        : (photoDataUrl ? '✅ تم حفظ وتحديث صورة المنتسب ومزامنتها لجميع الأجهزة' : '🗑️ تم إزالة الصورة الشخصية ومزامنتها لجميع الأجهزة')
+    );
     setTimeout(() => setNotificationMsg(''), 4500);
   };
 

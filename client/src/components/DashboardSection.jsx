@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import './FinanceDashboard.css';
 import { apiFetch } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import initialVehiclesData from '../data/vehicles_data.json';
 import initialPenaltiesData from '../data/penalties_data.json';
 
@@ -70,18 +71,22 @@ export default function DashboardSection({
     };
   });
 
-  useEffect(() => {
-    let isMounted = true;
+  const fetchDashboardStats = () => {
     apiFetch('/api/dashboard/stats')
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
-        if (isMounted && json?.success && json.data) {
+        if (json?.success && json.data) {
           setLiveModules(prev => ({ ...prev, ...json.data }));
         }
       })
       .catch(() => {});
-    return () => { isMounted = false; };
+  };
+
+  useEffect(() => {
+    fetchDashboardStats();
   }, []);
+
+  useResumeSync(fetchDashboardStats, 30000);
 
   // ==========================================================================
   // REAL FORCE COMPUTATIONS (100% Dynamic and verified from forceMembers)

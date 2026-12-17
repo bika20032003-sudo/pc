@@ -10,6 +10,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import QRCode from 'qrcode';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 // دالة احتساب الحالات الزمنية والتنبيهات بدقة عالية
@@ -197,8 +198,8 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
   });
 
   // مزامنة البيانات مع الخادم المركزي
-  const fetchLeavesFromApi = async () => {
-    setIsLoading(true);
+  const fetchLeavesFromApi = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       let res = await apiFetch('/api/leaves').catch(() => null);
       if (res && res.ok) {
@@ -227,13 +228,15 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
     } catch (err) {
       console.warn('خادم الإجازات غير متصل، تم الاعتماد على التخزين المحلي:', err.message);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchLeavesFromApi();
+    fetchLeavesFromApi(false);
   }, []);
+
+  useResumeSync(() => fetchLeavesFromApi(true), 30000);
 
   // حفظ في localStorage
   useEffect(() => {

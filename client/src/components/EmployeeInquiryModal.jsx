@@ -39,6 +39,7 @@ import {
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { printInquirySurveyForm } from '../utils/inquiryFormPrintTemplate';
 import { isUnlinkedStaticHost, resolveApiUrl } from '../utils/apiClient';
+import { cacheOfficerPhoto, clearCachedOfficerPhoto } from '../utils/forcePhotoHelper';
 
 // Helper: Normalize Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to standard English ASCII digits (0123456789)
 function sanitizeDigits(val) {
@@ -219,13 +220,23 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
     return !val || String(val).trim() === '' || String(val).trim() === '-';
   };
 
-  // Load matched member record into form
-  const loadMemberIntoForm = (match, autoEmail = null) => {
+  // Load matched member record into form (authoritative server result updates/clears local photo cache cleanly)
+  const loadMemberIntoForm = (match, autoEmail = null, fromServer = false) => {
     let savedLocalPhoto = '';
-    try {
-      savedLocalPhoto = match?.id ? (localStorage.getItem(`ubari_officer_photo_${match.id}`) || '') : '';
-    } catch (_) {}
-    const initialPhoto = (match.photo && match.photo !== '-' ? match.photo : '') || savedLocalPhoto;
+    if (!fromServer) {
+      try {
+        savedLocalPhoto = match?.id ? (localStorage.getItem(`ubari_officer_photo_${match.id}`) || '') : '';
+      } catch (_) {}
+    }
+    const serverPhoto = match.photo && match.photo !== '-' ? match.photo : '';
+    const initialPhoto = fromServer ? serverPhoto : (serverPhoto || savedLocalPhoto);
+    if (fromServer && match?.id) {
+      if (initialPhoto) {
+        cacheOfficerPhoto(match.id, initialPhoto, match.updated_at || '');
+      } else {
+        clearCachedOfficerPhoto(match.id);
+      }
+    }
     setVerifiedMember({ ...match, photo: initialPhoto });
     setPhotoStatus(null);
     setFormData({
@@ -319,7 +330,7 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
             if (onMemberVerified) {
               onMemberVerified(verifiedObj, { boundRecord: Boolean(json.boundRecord) });
             }
-            loadMemberIntoForm(verifiedObj);
+            loadMemberIntoForm(verifiedObj, null, true);
             return;
           }
           if (res.status === 403 || res.status === 400 || res.status === 429) {
@@ -447,7 +458,15 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
         return;
       }
       if (res && res.data) {
-        setVerifiedMember((prev) => ({ ...prev, ...res.data, photo: res.data.photo ?? nextPhotoDataUrl }));
+        const srvPhoto = res.data.photo ?? nextPhotoDataUrl;
+        if (verifiedMember.id) {
+          if (srvPhoto) {
+            cacheOfficerPhoto(verifiedMember.id, srvPhoto, res.data.updated_at || '');
+          } else {
+            clearCachedOfficerPhoto(verifiedMember.id);
+          }
+        }
+        setVerifiedMember((prev) => ({ ...prev, ...res.data, photo: srvPhoto }));
       }
     }
 

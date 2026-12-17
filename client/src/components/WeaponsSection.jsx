@@ -24,6 +24,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import initialWeaponsData from '../data/weapons_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
 const API_BASE_URL = '/api/weapons';
@@ -124,29 +125,28 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
   };
 
   // Sync with Backend API if available
-  useEffect(() => {
-    let isMounted = true;
-    async function fetchFromBackend() {
-      try {
-        const res = await apiFetch(API_BASE_URL);
-        if (res.ok) {
-          const result = await res.json();
-          if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-            if (isMounted) {
-              setWeapons(result.data);
-              try {
-                localStorage.setItem('ubari_weapons_data', JSON.stringify(result.data));
-              } catch (e) {}
-            }
-          }
+  const fetchFromBackend = async () => {
+    try {
+      const res = await apiFetch(API_BASE_URL);
+      if (res.ok) {
+        const result = await res.json();
+        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+          setWeapons(result.data);
+          try {
+            localStorage.setItem('ubari_weapons_data', JSON.stringify(result.data));
+          } catch (e) {}
         }
-      } catch (err) {
-        // Backend offline or unreachable, local data is already active
       }
+    } catch (err) {
+      // Backend offline or unreachable, local data is already active
     }
+  };
+
+  useEffect(() => {
     fetchFromBackend();
-    return () => { isMounted = false; };
   }, []);
+
+  useResumeSync(fetchFromBackend, 30000);
 
   // Save to localStorage whenever weapons change
   const saveWeaponsState = (newList) => {

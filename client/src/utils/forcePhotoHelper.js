@@ -1,5 +1,61 @@
 import { normalizeArabicText } from './arabicUtils';
-import { apiFetch } from './apiClient';
+import { apiFetch, executeApiMutation } from './apiClient';
+
+const PHOTO_STORAGE_PREFIX = 'ubari_officer_photo_';
+const PHOTO_VERSION_PREFIX = 'ubari_officer_photo_ver_';
+
+export function getCachedOfficerPhotoVersion(memberId) {
+  if (!memberId) return '';
+  try {
+    return localStorage.getItem(`${PHOTO_VERSION_PREFIX}${memberId}`) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+export function cacheOfficerPhoto(memberId, photoDataUrl, versionStamp = '') {
+  if (!memberId) return;
+  try {
+    if (photoDataUrl && String(photoDataUrl).trim()) {
+      localStorage.setItem(`${PHOTO_STORAGE_PREFIX}${memberId}`, photoDataUrl);
+      if (versionStamp) {
+        localStorage.setItem(`${PHOTO_VERSION_PREFIX}${memberId}`, String(versionStamp));
+      } else {
+        localStorage.removeItem(`${PHOTO_VERSION_PREFIX}${memberId}`);
+      }
+    } else {
+      localStorage.removeItem(`${PHOTO_STORAGE_PREFIX}${memberId}`);
+      if (versionStamp) {
+        localStorage.setItem(`${PHOTO_VERSION_PREFIX}${memberId}`, String(versionStamp));
+      } else {
+        localStorage.removeItem(`${PHOTO_VERSION_PREFIX}${memberId}`);
+      }
+    }
+  } catch (_) { }
+}
+
+export function clearCachedOfficerPhoto(memberId) {
+  if (!memberId) return;
+  try {
+    localStorage.removeItem(`${PHOTO_STORAGE_PREFIX}${memberId}`);
+    localStorage.removeItem(`${PHOTO_VERSION_PREFIX}${memberId}`);
+  } catch (_) { }
+}
+
+export function isOfficerPhotoCacheStale(memberId, serverUpdatedAt, hasPhoto = true) {
+  if (!memberId) return false;
+  if (!hasPhoto) {
+    try {
+      return Boolean(localStorage.getItem(`${PHOTO_STORAGE_PREFIX}${memberId}`));
+    } catch (_) {
+      return false;
+    }
+  }
+  const serverStamp = serverUpdatedAt ? String(serverUpdatedAt).trim() : '';
+  if (!serverStamp) return false;
+  const cachedStamp = getCachedOfficerPhotoVersion(memberId);
+  return cachedStamp !== serverStamp;
+}
 
 function digitsOnly(val) {
   return String(val || '').replace(/\D/g, '').trim();
@@ -102,7 +158,7 @@ export function resolveLocalOfficerPhoto({ member = null, matchedMember = null, 
   return '';
 }
 
-export async function fetchRemoteOfficerPhoto(memberId) {
+export async function fetchRemoteOfficerPhoto(memberId, expectedVersion = '') {
   if (!memberId) return '';
   try {
     const res = await apiFetch(`/api/force/${memberId}`);
@@ -110,22 +166,33 @@ export async function fetchRemoteOfficerPhoto(memberId) {
     const ct = res.headers?.get('content-type') || '';
     if (!ct.includes('application/json')) return '';
     const json = await res.json();
+    if (!json?.success || !json?.data) return '';
     const photo = json?.data?.photo || '';
+    const serverVer = json?.data?.updated_at || expectedVersion || '';
     if (photo && String(photo).trim()) {
+      cacheOfficerPhoto(memberId, photo, serverVer);
       try {
-        localStorage.setItem(`ubari_officer_photo_${memberId}`, photo);
+        window.dispatchEvent(new CustomEvent('moi-force-photo-updated', {
+          detail: { memberId, photo, updated_at: serverVer }
+        }));
       } catch (_) { }
       return photo;
     }
+    // Clear stale local cache if server explicitly has no photo
+    clearCachedOfficerPhoto(memberId);
+    try {
+      window.dispatchEvent(new CustomEvent('moi-force-photo-updated', {
+        detail: { memberId, photo: '', updated_at: serverVer }
+      }));
+    } catch (_) { }
+    return '';
   } catch (_) { }
   return '';
 }
 
 export async function saveOfficerPhotoEverywhere({ memberId, photoDataUrl }) {
   if (!memberId || !photoDataUrl) return false;
-  try {
-    localStorage.setItem(`ubari_officer_photo_${memberId}`, photoDataUrl);
-  } catch (_) { }
+  cacheOfficerPhoto(memberId, photoDataUrl, '');
 
   try {
     window.dispatchEvent(new CustomEvent('moi-force-photo-updated', {
@@ -134,11 +201,20 @@ export async function saveOfficerPhotoEverywhere({ memberId, photoDataUrl }) {
   } catch (_) { }
 
   try {
-    const res = await apiFetch(`/api/force/${memberId}`, {
+    const mut = await executeApiMutation(`/api/force/${memberId}`, {
       method: 'PUT',
       body: JSON.stringify({ photo: photoDataUrl })
     });
-    return res.ok;
+    if (mut.ok && mut.json?.data) {
+      const serverVer = mut.json.data.updated_at || '';
+      cacheOfficerPhoto(memberId, photoDataUrl, serverVer);
+      try {
+        window.dispatchEvent(new CustomEvent('moi-force-photo-updated', {
+          detail: { memberId, photo: photoDataUrl, updated_at: serverVer }
+        }));
+      } catch (_) { }
+    }
+    return mut.ok;
   } catch (_) {
     return false;
   }

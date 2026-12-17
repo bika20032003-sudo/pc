@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import initialVehiclesData from '../data/vehicles_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 
@@ -74,10 +75,12 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
   };
   const [formData, setFormData] = useState(defaultFormData);
 
-  // Load vehicles from backend on mount
+  // Load vehicles from backend on mount & keep synced across devices
   useEffect(() => {
-    fetchVehicles();
+    fetchVehicles(false);
   }, []);
+
+  useResumeSync(() => fetchVehicles(true), 30000);
 
   // Keyboard Escape listener to close any open modal
   useEffect(() => {
@@ -93,20 +96,23 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const fetchVehicles = async () => {
-    setIsLoading(true);
+  const fetchVehicles = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const res = await apiFetch(API_BASE_URL);
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
           setVehicles(json.data);
+          try {
+            localStorage.setItem('ubari_vehicles_data', JSON.stringify(json.data));
+          } catch (_) {}
         }
       }
     } catch (e) {
       console.warn('Backend not responding, using offline vehicles cache:', e);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 

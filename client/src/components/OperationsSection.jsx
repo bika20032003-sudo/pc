@@ -22,6 +22,7 @@ import {
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 
 // Ubari valley tactical locations & checkpoints with verified coordinates
 const UBRI_LOCATIONS = [
@@ -416,32 +417,33 @@ export default function OperationsSection() {
     ];
   });
 
-  // Fetch persistent operations locations & radio logs from backend SQLite on mount
-  useEffect(() => {
-    let isMounted = true;
-    const loadOperations = async () => {
-      try {
-        const res = await apiFetch('/api/operations');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!isMounted || !data.success) return;
+  // Fetch persistent operations locations & radio logs from backend SQLite on mount & resume
+  const loadOperations = async () => {
+    try {
+      const res = await apiFetch('/api/operations');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.success) return;
 
-        if (Array.isArray(data.data) && data.data.length > 0) {
-          setLocations(data.data);
-          try { localStorage.setItem('ubari_ops_locations', JSON.stringify(data.data)); } catch (e) {}
-          setSelectedLocation((prev) => data.data.find((l) => l.id === prev?.id) || data.data[0]);
-        }
-        if (Array.isArray(data.logs)) {
-          setLiveLog(data.logs);
-          try { localStorage.setItem('ubari_ops_logs', JSON.stringify(data.logs)); } catch (e) {}
-        }
-      } catch (e) {
-        // Offline resilience: retain localStorage / seed locations
+      if (Array.isArray(data.data) && data.data.length > 0) {
+        setLocations(data.data);
+        try { localStorage.setItem('ubari_ops_locations', JSON.stringify(data.data)); } catch (e) {}
+        setSelectedLocation((prev) => data.data.find((l) => l.id === prev?.id) || data.data[0]);
       }
-    };
+      if (Array.isArray(data.logs)) {
+        setLiveLog(data.logs);
+        try { localStorage.setItem('ubari_ops_logs', JSON.stringify(data.logs)); } catch (e) {}
+      }
+    } catch (e) {
+      // Offline resilience: retain localStorage / seed locations
+    }
+  };
+
+  useEffect(() => {
     loadOperations();
-    return () => { isMounted = false; };
   }, []);
+
+  useResumeSync(loadOperations, 30000);
 
   // Statistics
   const checkpointsCount = locations.filter(l => l.category === 'gate').length;

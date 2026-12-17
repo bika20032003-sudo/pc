@@ -47,6 +47,7 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { OFFICIAL_EDITOR_FONTS, OFFICIAL_CONTACT_DEFAULTS, resolveOfficialPhone, resolveOfficialEmail } from '../utils/editorFonts';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { getCurrentActorName } from '../utils/clientAudit';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
@@ -369,23 +370,27 @@ async function syncTemplatesWithServer(actorName) {
   };
 
   // جلب النماذج والمكاتبات الرسمية المحفوظة في قاعدة بيانات SQLite ومزامنة أي مسودات محلية تلقائياً
-  useEffect(() => {
-    let isMounted = true;
-    const fetchSavedTemplates = async () => {
-      try {
-        const result = await syncTemplatesWithServer(actorName);
-        if (isMounted && result.synced && Array.isArray(result.list) && result.list.length > 0) {
-          setSavedTemplates(result.list);
-          localStorage.setItem('ubari_generated_templates', JSON.stringify(result.list));
-        }
-      } catch (e) {
-        console.warn('Templates sync note:', e.message);
+  const fetchSavedTemplates = async () => {
+    try {
+      const result = await syncTemplatesWithServer(actorName);
+      if (result.synced && Array.isArray(result.list) && result.list.length > 0) {
+        setSavedTemplates(result.list);
+        localStorage.setItem('ubari_generated_templates', JSON.stringify(result.list));
       }
-    };
+    } catch (e) {
+      console.warn('Templates sync note:', e.message);
+    }
+  };
+
+  useEffect(() => {
     fetchSavedTemplates();
     fetchTrashArchive();
-    return () => { isMounted = false; };
   }, []);
+
+  useResumeSync(() => {
+    fetchSavedTemplates();
+    if (showTrashDrawer) fetchTrashArchive();
+  }, 30000);
 
   // Close suggestions dropdown when clicking outside
   useEffect(() => {

@@ -21,6 +21,7 @@ import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { buildClinicForm128PrintHtml, normalizeFormRows } from '../utils/clinicPrintHtml';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
+import { useResumeSync } from '../utils/useResumeSync';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
@@ -120,40 +121,39 @@ export default function ClinicSection({ forceMembers = [], user = {} }) {
     } catch (_) {}
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    const syncAll = async () => {
-      try {
-        const [clinicRes, deptRes] = await Promise.all([
-          apiFetch('/api/clinic'),
-          apiFetch('/api/departments').catch(() => null)
-        ]);
-        if (mounted && clinicRes && clinicRes.ok) {
-          const json = await clinicRes.json().catch(() => null);
-          if (json && json.success && Array.isArray(json.data)) {
-            const normalized = json.data.map(normalizeSheetFromApi).filter(Boolean);
-            setSheets(normalized);
-            persistLocal(normalized);
+  const syncAll = useCallback(async () => {
+    try {
+      const [clinicRes, deptRes] = await Promise.all([
+        apiFetch('/api/clinic'),
+        apiFetch('/api/departments').catch(() => null)
+      ]);
+      if (clinicRes && clinicRes.ok) {
+        const json = await clinicRes.json().catch(() => null);
+        if (json && json.success && Array.isArray(json.data)) {
+          const normalized = json.data.map(normalizeSheetFromApi).filter(Boolean);
+          setSheets(normalized);
+          persistLocal(normalized);
+        }
+      }
+      if (deptRes && deptRes.ok) {
+        const deptJson = await deptRes.json().catch(() => null);
+        if (deptJson && Array.isArray(deptJson.data)) {
+          const names = deptJson.data
+            .map((d) => d.department_name || d.DepartmentName)
+            .filter(Boolean);
+          if (names.length > 0) {
+            setDepartmentsList((prev) => Array.from(new Set([...prev, ...names])));
           }
         }
-        if (mounted && deptRes && deptRes.ok) {
-          const deptJson = await deptRes.json().catch(() => null);
-          if (deptJson && Array.isArray(deptJson.data)) {
-            const names = deptJson.data
-              .map((d) => d.department_name || d.DepartmentName)
-              .filter(Boolean);
-            if (names.length > 0) {
-              setDepartmentsList((prev) => Array.from(new Set([...prev, ...names])));
-            }
-          }
-        }
-      } catch (_) {}
-    };
-    syncAll();
-    return () => {
-      mounted = false;
-    };
+      }
+    } catch (_) {}
   }, [persistLocal]);
+
+  useEffect(() => {
+    syncAll();
+  }, [syncAll]);
+
+  useResumeSync(syncAll, 30000);
 
   // استخلاص كافة حالات الشرطة المرضى من جميع الأوراق المحفوظة
   const allPatients = useMemo(() => {
