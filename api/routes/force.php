@@ -125,13 +125,19 @@ function verifyForceMemberIdentity(PDO $pdo, $opts, $allowBindIfEmpty = true) {
 function handleForceRoutes($method, $subPath) {
     $pdo = getDbConnection();
 
-    // بوابة الاستعلام الذاتي للمنتسب (مفتوحة مع التحقق الثنائي 1-إلى-1)
+    // بوابة الاستعلام الذاتي للمنتسب (مفتوحة مع التحقق الثنائي 1-إلى-1 وحماية ضد التخمين)
     if ($subPath === '/self-inquiry' && $method === 'POST') {
         $body = readJsonBody();
+        $identForLimit = isset($body['identifier']) ? $body['identifier'] : (isset($body['national_id']) ? $body['national_id'] : (isset($body['financial_number']) ? $body['financial_number'] : ''));
+        $rateBuckets = buildAuthRateLimitBuckets('self_inquiry', $identForLimit);
+        enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات الاستعلام لهذا الرقم. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
+
         $check = verifyForceMemberIdentity($pdo, $body, true);
         if (!$check['ok']) {
+            recordPhpRateLimitFailure($rateBuckets);
             jsonResponse(array('success' => false, 'message' => $check['message']), $check['status']);
         }
+        clearPhpRateLimitFailures($rateBuckets);
         jsonResponse(array(
             'success' => true,
             'boundRecord' => !empty($check['boundRecord']),
@@ -146,6 +152,10 @@ function handleForceRoutes($method, $subPath) {
             jsonResponse(array('success' => false, 'message' => 'لم يتم تقديم أي حقول للتحديث'), 400);
         }
 
+        $identForLimit = !empty($body['national_id']) ? $body['national_id'] : (isset($body['financial_number']) ? $body['financial_number'] : (isset($body['id']) ? (string)$body['id'] : ''));
+        $rateBuckets = buildAuthRateLimitBuckets('self_inquiry', $identForLimit);
+        enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات التحديث الذاتي لهذا السجل. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
+
         $recVal = !empty($body['verified_record_number'])
             ? $body['verified_record_number']
             : (!empty($body['record_number']) ? $body['record_number'] : (isset($updates['family_record']) ? $updates['family_record'] : ''));
@@ -158,18 +168,19 @@ function handleForceRoutes($method, $subPath) {
         ), true);
 
         if (!$check['ok']) {
+            recordPhpRateLimitFailure($rateBuckets);
             jsonResponse(array('success' => false, 'message' => $check['message']), $check['status']);
         }
+        clearPhpRateLimitFailures($rateBuckets);
 
         $existing = $check['member'];
         $nextPhoto = isset($existing['photo']) ? (string)$existing['photo'] : '';
         if (array_key_exists('photo', $updates)) {
-            $trimmedPhoto = trim((string)$updates['photo']);
-            if ($trimmedPhoto === '') {
-                $nextPhoto = '';
-            } elseif (preg_match('/^data:image\/(png|jpe?g|webp|gif);base64,/i', $trimmedPhoto) && strlen($trimmedPhoto) <= 2000000) {
-                $nextPhoto = $trimmedPhoto;
+            $photoCheck = validateUploadedImageDataUrl($updates['photo'], 2 * 1024 * 1024);
+            if (!$photoCheck['ok']) {
+                jsonResponse(array('success' => false, 'message' => $photoCheck['message']), 400);
             }
+            $nextPhoto = $photoCheck['value'];
         }
 
         $pick = function($key, $altKey = null) use ($updates, $existing) {
@@ -261,6 +272,7 @@ function handleForceRoutes($method, $subPath) {
 
     // GET /api/force
     if (($subPath === '' || $subPath === '/') && $method === 'GET') {
+        requireSectionAccess($pdo, $jwtUser, array('force'));
         $search = isset($_GET['search']) ? trim((string)$_GET['search']) : '';
         $type = isset($_GET['type']) ? trim((string)$_GET['type']) : '';
         $lite = isset($_GET['lite']) ? $_GET['lite'] : '';
@@ -348,6 +360,20 @@ function handleForceRoutes($method, $subPath) {
             ), 400);
         }
 
+        $validatedPhotos = array();
+        foreach ($members as $idx => $m) {
+            $rawPhoto = isset($m['photo']) ? (string)$m['photo'] : '';
+            if (trim($rawPhoto) === '') {
+                $validatedPhotos[$idx] = '';
+                continue;
+            }
+            $pCheck = validateUploadedImageDataUrl($rawPhoto, 2 * 1024 * 1024);
+            if (!$pCheck['ok']) {
+                jsonResponse(array('success' => false, 'message' => $pCheck['message']), 400);
+            }
+            $validatedPhotos[$idx] = $pCheck['value'];
+        }
+
         $pdo->beginTransaction();
         try {
             $pdo->exec('DELETE FROM force_members');
@@ -399,7 +425,7 @@ function handleForceRoutes($method, $subPath) {
                     isset($m['bank_branch']) ? (string)$m['bank_branch'] : '',
                     isset($m['account_number']) ? (string)$m['account_number'] : '',
                     isset($m['notes']) ? (string)$m['notes'] : '',
-                    isset($m['photo']) ? (string)$m['photo'] : ''
+                    $validatedPhotos[$idx]
                 ));
             }
             $pdo->commit();
@@ -464,6 +490,10 @@ function handleForceRoutes($method, $subPath) {
         $jobNo = isset($m['job_number']) ? (normalizeDigits($m['job_number']) ?: trim((string)$m['job_number'])) : '';
         $natId = isset($m['national_id']) ? (normalizeDigits($m['national_id']) ?: trim((string)$m['national_id'])) : '';
         $famRec = isset($m['family_record']) ? trim((string)$m['family_record']) : (isset($m['record_number']) ? trim((string)$m['record_number']) : '');
+        $photoCheck = validateUploadedImageDataUrl(isset($m['photo']) ? $m['photo'] : '', 2 * 1024 * 1024);
+        if (!$photoCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $photoCheck['message']), 400);
+        }
 
         $pdo->prepare('INSERT INTO force_members (id, type, name, name_normalized, job_number, national_id, birth_date, birth_place, mother_name, marital_status, wife_name, children_count, tribe_city, residence, phone, email, languages, education_level, family_book, family_paper, family_record, passport_number, suit_number, shoe_size, headwear_size, shirt_size, blood_type, diseases, height, weight, department, job_title, job_status, start_date, appointment_decision, appointment_date, last_promotion_decision, last_promotion_date, financial_number, basic_salary, bank_name, bank_branch, account_number, notes, photo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
             ->execute(array(
@@ -511,7 +541,7 @@ function handleForceRoutes($method, $subPath) {
                 isset($m['bank_branch']) ? (string)$m['bank_branch'] : '',
                 isset($m['account_number']) ? (string)$m['account_number'] : '',
                 isset($m['notes']) ? (string)$m['notes'] : '',
-                isset($m['photo']) ? (string)$m['photo'] : ''
+                $photoCheck['value']
             ));
 
         $stmt = $pdo->prepare('SELECT * FROM force_members WHERE id = ?');
@@ -531,6 +561,7 @@ function handleForceRoutes($method, $subPath) {
         $id = (int)$mId[1];
 
         if ($method === 'GET') {
+            requireSectionAccess($pdo, $jwtUser, array('force'));
             $stmt = $pdo->prepare('SELECT * FROM force_members WHERE id = ?');
             $stmt->execute(array($id));
             $member = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -559,7 +590,11 @@ function handleForceRoutes($method, $subPath) {
             $photoVal = null;
             if (array_key_exists('photo', $m)) {
                 if (!($m['photo'] === '' && empty($m['clear_photo']) && count($m) > 2)) {
-                    $photoVal = (string)$m['photo'];
+                    $photoCheck = validateUploadedImageDataUrl($m['photo'], 2 * 1024 * 1024);
+                    if (!$photoCheck['ok']) {
+                        jsonResponse(array('success' => false, 'message' => $photoCheck['message']), 400);
+                    }
+                    $photoVal = $photoCheck['value'];
                 }
             }
 

@@ -73,6 +73,9 @@ function handleMailRoutes($method, $subPath) {
             jsonResponse(array('success' => false, 'message' => 'المعاملة المطلوب استعادتها غير موجودة في المحذوفات'), 404);
         }
         $r = $found['record'];
+        $restoredAttCheck = validateUploadedAttachment(isset($r['attachment_data']) ? $r['attachment_data'] : '', 5 * 1024 * 1024, 5);
+        $restoredAttName = !empty($restoredAttCheck['ok']) ? sanitizeUploadFilename(isset($r['attachment_name']) ? $r['attachment_name'] : '') : '';
+        $restoredAttData = !empty($restoredAttCheck['ok']) ? $restoredAttCheck['value'] : '';
         $pdo->prepare("INSERT INTO mail_records (type, code_no, record_number, reference, reply_to_reference, reply_date, recipient, recipient_title, source_entity, date, time, subject, delivery_method, sender_employee, editor_employee, receiver_employee, print_employee, status, attachment_name, attachment_data, letter_body, cc_list, signer_name, signer_title, phone, email, template_type, force_member_id, director_notes, target_dept, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, datetime('now','localtime'), datetime('now','localtime'))")
             ->execute(array(
                 isset($r['type']) ? $r['type'] : 'official_letter',
@@ -93,8 +96,8 @@ function handleMailRoutes($method, $subPath) {
                 isset($r['receiver_employee']) ? $r['receiver_employee'] : '',
                 isset($r['print_employee']) ? $r['print_employee'] : '',
                 isset($r['status']) ? $r['status'] : 'issued',
-                isset($r['attachment_name']) ? $r['attachment_name'] : '',
-                isset($r['attachment_data']) ? $r['attachment_data'] : '',
+                $restoredAttName,
+                $restoredAttData,
                 isset($r['letter_body']) ? $r['letter_body'] : '',
                 isset($r['cc_list']) ? $r['cc_list'] : '[]',
                 isset($r['signer_name']) ? $r['signer_name'] : '',
@@ -210,6 +213,12 @@ function handleMailRoutes($method, $subPath) {
         $ccJson = isset($b['cc_list']) ? (is_array($b['cc_list']) ? json_encode($b['cc_list'], JSON_UNESCAPED_UNICODE) : (string)$b['cc_list']) : '[]';
         $actorName = !empty($actor['full_name']) ? $actor['full_name'] : 'عبدالصمد';
 
+        $attCheck = validateUploadedAttachment(isset($b['attachment_data']) ? $b['attachment_data'] : '', 5 * 1024 * 1024, 5);
+        if (!$attCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $attCheck['message']), 400);
+        }
+        $cleanAttName = sanitizeUploadFilename(isset($b['attachment_name']) ? $b['attachment_name'] : '');
+
         $pdo->prepare("INSERT INTO mail_records (type, code_no, record_number, reference, reply_to_reference, reply_date, recipient, recipient_title, source_entity, date, time, subject, delivery_method, sender_employee, editor_employee, receiver_employee, print_employee, status, attachment_name, attachment_data, letter_body, cc_list, signer_name, signer_title, phone, email, template_type, force_member_id, director_notes, target_dept, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, datetime('now','localtime'), datetime('now','localtime'))")
             ->execute(array(
                 $type, $compCode, $compRec, $compRef, (string)$effReplyTo,
@@ -223,8 +232,8 @@ function handleMailRoutes($method, $subPath) {
                 isset($b['receiver_employee']) ? (string)$b['receiver_employee'] : '',
                 !empty($b['print_employee']) ? (string)$b['print_employee'] : $actorName,
                 !empty($b['status']) ? (string)$b['status'] : ($type === 'incoming' ? 'in_progress' : 'delivered'),
-                isset($b['attachment_name']) ? (string)$b['attachment_name'] : '',
-                isset($b['attachment_data']) ? (string)$b['attachment_data'] : '',
+                $cleanAttName,
+                $attCheck['value'],
                 isset($b['letter_body']) ? (string)$b['letter_body'] : '',
                 $ccJson,
                 !empty($b['signer_name']) ? (string)$b['signer_name'] : 'لواء / موسى سعد محمد البدين',
@@ -275,6 +284,18 @@ function handleMailRoutes($method, $subPath) {
             $effMethod = array_key_exists('delivery_method', $b) ? $b['delivery_method'] : (array_key_exists('receive_method', $b) ? $b['receive_method'] : null);
             $ccJson = array_key_exists('cc_list', $b) ? (is_array($b['cc_list']) ? json_encode($b['cc_list'], JSON_UNESCAPED_UNICODE) : (string)$b['cc_list']) : $ex['cc_list'];
 
+            $attDataParam = null;
+            if (array_key_exists('attachment_data', $b) && $b['attachment_data'] !== null) {
+                $attCheck = validateUploadedAttachment($b['attachment_data'], 5 * 1024 * 1024, 5);
+                if (!$attCheck['ok']) {
+                    jsonResponse(array('success' => false, 'message' => $attCheck['message']), 400);
+                }
+                $attDataParam = $attCheck['value'];
+            }
+            $attNameParam = (array_key_exists('attachment_name', $b) && $b['attachment_name'] !== null)
+                ? sanitizeUploadFilename($b['attachment_name'])
+                : null;
+
             $pdo->prepare("UPDATE mail_records SET code_no = COALESCE(?, code_no), record_number = COALESCE(?, record_number), reference = COALESCE(?, reference), reply_to_reference = COALESCE(?, reply_to_reference), reply_date = COALESCE(?, reply_date), recipient = COALESCE(?, recipient), recipient_title = COALESCE(?, recipient_title), source_entity = COALESCE(?, source_entity), date = COALESCE(?, date), time = COALESCE(?, time), subject = COALESCE(?, subject), delivery_method = COALESCE(?, delivery_method), sender_employee = COALESCE(?, sender_employee), editor_employee = COALESCE(?, editor_employee), receiver_employee = COALESCE(?, receiver_employee), print_employee = COALESCE(?, print_employee), status = COALESCE(?, status), attachment_name = COALESCE(?, attachment_name), attachment_data = COALESCE(?, attachment_data), letter_body = COALESCE(?, letter_body), cc_list = ?, signer_name = COALESCE(?, signer_name), signer_title = COALESCE(?, signer_title), phone = COALESCE(?, phone), email = COALESCE(?, email), template_type = COALESCE(?, template_type), director_notes = COALESCE(?, director_notes), target_dept = COALESCE(?, target_dept), notes = COALESCE(?, notes), updated_at = datetime('now','localtime') WHERE id = ?")
                 ->execute(array(
                     isset($b['code_no']) ? $b['code_no'] : null,
@@ -293,8 +314,8 @@ function handleMailRoutes($method, $subPath) {
                     isset($b['receiver_employee']) ? $b['receiver_employee'] : null,
                     isset($b['print_employee']) ? $b['print_employee'] : null,
                     isset($b['status']) ? $b['status'] : null,
-                    isset($b['attachment_name']) ? $b['attachment_name'] : null,
-                    isset($b['attachment_data']) ? $b['attachment_data'] : null,
+                    $attNameParam,
+                    $attDataParam,
                     isset($b['letter_body']) ? $b['letter_body'] : null,
                     $ccJson,
                     isset($b['signer_name']) ? $b['signer_name'] : null,
@@ -400,14 +421,21 @@ function handleDecisionsRoutes($method, $subPath) {
         $rawStatus = trim((string)(!empty($b['status']) ? $b['status'] : 'عاجل (لم ينفذ بعد)'));
         $status = in_array($rawStatus, $allowedStatuses, true) ? $rawStatus : 'عاجل (لم ينفذ بعد)';
         $content = trim((string)(isset($b['content']) ? $b['content'] : ''));
-        $attName = trim((string)(isset($b['attachment_name']) ? $b['attachment_name'] : ''));
+        $attName = sanitizeUploadFilename(isset($b['attachment_name']) ? $b['attachment_name'] : '');
         $attType = trim((string)(isset($b['attachment_type']) ? $b['attachment_type'] : ''));
-        $attData = isset($b['attachment_data']) ? trim((string)$b['attachment_data']) : '';
+        $rawAttData = isset($b['attachment_data']) ? (string)$b['attachment_data'] : '';
 
         if ($decNum === '') jsonResponse(array('success' => false, 'message' => 'يرجى إدخال رقم القرار'), 400);
         if ($subject === '') jsonResponse(array('success' => false, 'message' => 'يرجى إدخال موضوع القرار وفحواه'), 400);
-        if ($attData !== '' && strlen($attData) > 10 * 1024 * 1024) {
-            jsonResponse(array('success' => false, 'message' => 'حجم المرفق يتجاوز الحد المسموح'), 400);
+        $attCheck = validateUploadedAttachment($rawAttData, 10 * 1024 * 1024, 10);
+        if (!$attCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $attCheck['message']), 400);
+        }
+        $attData = $attCheck['value'];
+        if ($attCheck['mime'] !== '') {
+            $attType = $attCheck['mime'];
+        } elseif ($attData === '') {
+            $attType = sanitizeUploadFilename($attType);
         }
 
         $createdBy = !empty($actor['full_name']) ? $actor['full_name'] : $actor['username'];
@@ -450,9 +478,21 @@ function handleDecisionsRoutes($method, $subPath) {
             $status = in_array($rawSt, $allowedStatuses, true) ? $rawSt : $ex['status'];
             $content = array_key_exists('content', $b) ? trim((string)$b['content']) : $ex['content'];
             $removed = !empty($b['attachment_removed']);
-            $attName = $removed ? '' : (array_key_exists('attachment_name', $b) ? trim((string)$b['attachment_name']) : $ex['attachment_name']);
-            $attType = $removed ? '' : (array_key_exists('attachment_type', $b) ? trim((string)$b['attachment_type']) : $ex['attachment_type']);
-            $attData = $removed ? '' : (array_key_exists('attachment_data', $b) ? trim((string)$b['attachment_data']) : $ex['attachment_data']);
+            $attName = $removed ? '' : (array_key_exists('attachment_name', $b) ? sanitizeUploadFilename($b['attachment_name']) : $ex['attachment_name']);
+            $attType = $removed ? '' : (array_key_exists('attachment_type', $b) ? sanitizeUploadFilename($b['attachment_type']) : $ex['attachment_type']);
+            $attData = $ex['attachment_data'];
+            if ($removed) {
+                $attData = '';
+            } elseif (array_key_exists('attachment_data', $b) && $b['attachment_data'] !== null) {
+                $attCheck = validateUploadedAttachment($b['attachment_data'], 10 * 1024 * 1024, 10);
+                if (!$attCheck['ok']) {
+                    jsonResponse(array('success' => false, 'message' => $attCheck['message']), 400);
+                }
+                $attData = $attCheck['value'];
+                if ($attCheck['mime'] !== '') {
+                    $attType = $attCheck['mime'];
+                }
+            }
 
             if ($decNum === '' || $subject === '') {
                 jsonResponse(array('success' => false, 'message' => 'رقم القرار وموضوع القرار مطلوبان'), 400);

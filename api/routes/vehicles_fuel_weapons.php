@@ -7,6 +7,7 @@ function handleVehiclesRoutes($method, $subPath) {
 
     // GET /api/vehicles
     if (($subPath === '' || $subPath === '/') && $method === 'GET') {
+        requireSectionAccess($pdo, $jwtUser, array('vehicles', 'fuel'));
         $search = isset($_GET['search']) ? trim((string)$_GET['search']) : '';
         $category = isset($_GET['category']) ? trim((string)$_GET['category']) : '';
         $status = isset($_GET['status']) ? trim((string)$_GET['status']) : '';
@@ -311,10 +312,11 @@ function handleFuelRoutes($method, $subPath) {
 
     if ($subPath === '/shipment' && $method === 'POST') {
         $b = readJsonBody();
-        $qty = isset($b['quantity']) ? (float)$b['quantity'] : 0;
-        if ($qty <= 0) {
-            jsonResponse(array('success' => false, 'message' => 'يرجى إدخال كمية شحنة صحيحة باللتر'), 400);
+        $qtyCheck = parseBoundedFloat(isset($b['quantity']) ? $b['quantity'] : null, 0.01, 1000000, null, 'يرجى إدخال كمية شحنة صحيحة بين 0.01 و 1,000,000 لتر');
+        if (!$qtyCheck['ok'] || $qtyCheck['value'] === null) {
+            jsonResponse(array('success' => false, 'message' => $qtyCheck['message'] ?: 'يرجى إدخال كمية شحنة صحيحة باللتر'), 400);
         }
+        $qty = $qtyCheck['value'];
         $station = (isset($b['station']) && $b['station'] === 'المحطة الفرعية') ? 'المحطة الفرعية' : 'المحطة الرئيسية';
         $col = $station === 'المحطة الفرعية' ? 'sub_balance' : 'main_balance';
         $fuelType = !empty($b['fuel_type']) ? (string)$b['fuel_type'] : 'بنزين 95 ممتاز';
@@ -380,11 +382,17 @@ function handleFuelRoutes($method, $subPath) {
 
     if ($subPath === '/dispense' && $method === 'POST') {
         $b = readJsonBody();
-        $amount = isset($b['liters']) ? (float)$b['liters'] : 0;
-        if ($amount <= 0) {
-            jsonResponse(array('success' => false, 'message' => 'يرجى تحديد كمية الوقود المنصرفة باللتر'), 400);
+        $amountCheck = parseBoundedFloat(isset($b['liters']) ? $b['liters'] : null, 0.01, 50000, null, 'كمية الوقود المنصرفة يجب أن تكون بين 0.01 و 50,000 لتر');
+        if (!$amountCheck['ok'] || $amountCheck['value'] === null) {
+            jsonResponse(array('success' => false, 'message' => $amountCheck['message'] ?: 'يرجى تحديد كمية الوقود المنصرفة باللتر'), 400);
         }
-        $station = !empty($b['station']) ? (string)$b['station'] : 'المحطة الرئيسية';
+        $amount = $amountCheck['value'];
+        $odoCheck = parseBoundedFloat(isset($b['odometer']) ? $b['odometer'] : null, 0, 10000000, 0, 'قراءة العداد يجب أن تكون رقماً غير سالب لا يتجاوز 10,000,000');
+        if (!$odoCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $odoCheck['message']), 400);
+        }
+        $cleanOdometer = $odoCheck['value'];
+        $station = (isset($b['station']) && $b['station'] === 'المحطة الفرعية') ? 'المحطة الفرعية' : 'المحطة الرئيسية';
 
         $matchedVehicle = null;
         if (!empty($b['vehicle_id'])) {
@@ -439,7 +447,7 @@ function handleFuelRoutes($method, $subPath) {
                     $finalYear,
                     $finalFuel,
                     $amount,
-                    isset($b['odometer']) ? (float)$b['odometer'] : 0,
+                    $cleanOdometer,
                     $balanceBefore,
                     $balanceAfter,
                     $txDate,
@@ -579,13 +587,28 @@ function handleWeaponsRoutes($method, $subPath) {
             jsonResponse(array('success' => false, 'message' => 'بيانات الأسلحة غير صحيحة أو فارغة'), 400);
         }
 
+        $validatedImportCounts = array();
+        foreach ($weapons as $idx => $w) {
+            $rawAmmo = isset($w['ammo_count']) ? $w['ammo_count'] : (isset($w['AmmoCount']) ? $w['AmmoCount'] : null);
+            $rawMags = isset($w['magazines_count']) ? $w['magazines_count'] : (isset($w['MagazinesCount']) ? $w['MagazinesCount'] : null);
+            $aChk = parseBoundedInt($rawAmmo, 0, 100000, 0, 'عدد الطلقات في كشف الاستيراد يجب أن يكون عدداً صحيحاً بين 0 و 100,000');
+            if (!$aChk['ok']) {
+                jsonResponse(array('success' => false, 'message' => $aChk['message']), 400);
+            }
+            $mChk = parseBoundedInt($rawMags, 0, 1000, 0, 'عدد المخازن في كشف الاستيراد يجب أن يكون عدداً صحيحاً بين 0 و 1,000');
+            if (!$mChk['ok']) {
+                jsonResponse(array('success' => false, 'message' => $mChk['message']), 400);
+            }
+            $validatedImportCounts[$idx] = array('ammo' => $aChk['value'], 'mags' => $mChk['value']);
+        }
+
         $imported = 0;
         $skipped = 0;
         $pdo->beginTransaction();
         try {
             $chkStmt = $pdo->prepare('SELECT id FROM weapons WHERE weapon_number = ?');
             $insStmt = $pdo->prepare('INSERT INTO weapons (weapon_type, weapon_number, serial_number, caliber, ammo_count, magazines_count, receiving_entity, receiver_name, status, issue_date, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
-            foreach ($weapons as $w) {
+            foreach ($weapons as $idx => $w) {
                 $num = trim((string)(isset($w['weapon_number']) ? $w['weapon_number'] : (isset($w['WeaponNumber']) ? $w['WeaponNumber'] : (isset($w['serial_number']) ? $w['serial_number'] : ''))));
                 if ($num === '') { $skipped++; continue; }
                 $chkStmt->execute(array($num));
@@ -597,8 +620,8 @@ function handleWeaponsRoutes($method, $subPath) {
 
                 $insStmt->execute(array(
                     $type, $num, $num, $caliber,
-                    (int)(isset($w['ammo_count']) ? $w['ammo_count'] : (isset($w['AmmoCount']) ? $w['AmmoCount'] : 0)),
-                    (int)(isset($w['magazines_count']) ? $w['magazines_count'] : (isset($w['MagazinesCount']) ? $w['MagazinesCount'] : 0)),
+                    $validatedImportCounts[$idx]['ammo'],
+                    $validatedImportCounts[$idx]['mags'],
                     !empty($w['receiving_entity']) ? $w['receiving_entity'] : (!empty($w['ReceivingEntity']) ? $w['ReceivingEntity'] : 'مخزن المديرية'),
                     isset($w['receiver_name']) ? $w['receiver_name'] : (isset($w['ReceiverName']) ? $w['ReceiverName'] : ''),
                     !empty($w['status']) ? $w['status'] : 'صالح للعمل ومصروف',
@@ -629,6 +652,14 @@ function handleWeaponsRoutes($method, $subPath) {
         if ($wType === '' || $wNum === '') {
             jsonResponse(array('success' => false, 'message' => 'نوع السلاح ورقم السلاح التسلسلي حقول مطلوبة'), 400);
         }
+        $ammoCheck = parseBoundedInt(isset($b['ammo_count']) ? $b['ammo_count'] : null, 0, 100000, 0, 'عدد الطلقات يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 100,000');
+        if (!$ammoCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $ammoCheck['message']), 400);
+        }
+        $magsCheck = parseBoundedInt(isset($b['magazines_count']) ? $b['magazines_count'] : null, 0, 1000, 0, 'عدد المخازن يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 1,000');
+        if (!$magsCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $magsCheck['message']), 400);
+        }
         $chk = $pdo->prepare('SELECT id FROM weapons WHERE weapon_number = ?');
         $chk->execute(array($wNum));
         if ($chk->fetch()) {
@@ -639,8 +670,8 @@ function handleWeaponsRoutes($method, $subPath) {
         $pdo->prepare('INSERT INTO weapons (weapon_type, weapon_number, serial_number, caliber, ammo_count, magazines_count, receiving_entity, receiver_name, status, issue_date, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
             ->execute(array(
                 $wType, $wNum, $wNum, $caliber,
-                isset($b['ammo_count']) ? (int)$b['ammo_count'] : 0,
-                isset($b['magazines_count']) ? (int)$b['magazines_count'] : 0,
+                $ammoCheck['value'],
+                $magsCheck['value'],
                 !empty($b['receiving_entity']) ? $b['receiving_entity'] : 'مخزن المديرية',
                 isset($b['receiver_name']) ? (string)$b['receiver_name'] : '',
                 !empty($b['status']) ? $b['status'] : 'صالح للعمل ومصروف',
@@ -671,6 +702,22 @@ function handleWeaponsRoutes($method, $subPath) {
             $ex = $st->fetch(PDO::FETCH_ASSOC);
             if (!$ex) jsonResponse(array('success' => false, 'message' => 'قطعة السلاح غير موجودة'), 404);
             $b = readJsonBody();
+            $nextAmmo = (int)$ex['ammo_count'];
+            if (array_key_exists('ammo_count', $b)) {
+                $ammoCheck = parseBoundedInt($b['ammo_count'], 0, 100000, $nextAmmo, 'عدد الطلقات يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 100,000');
+                if (!$ammoCheck['ok']) {
+                    jsonResponse(array('success' => false, 'message' => $ammoCheck['message']), 400);
+                }
+                $nextAmmo = $ammoCheck['value'];
+            }
+            $nextMags = (int)$ex['magazines_count'];
+            if (array_key_exists('magazines_count', $b)) {
+                $magsCheck = parseBoundedInt($b['magazines_count'], 0, 1000, $nextMags, 'عدد المخازن يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 1,000');
+                if (!$magsCheck['ok']) {
+                    jsonResponse(array('success' => false, 'message' => $magsCheck['message']), 400);
+                }
+                $nextMags = $magsCheck['value'];
+            }
             $nextNum = !empty($b['weapon_number']) ? trim((string)$b['weapon_number']) : $ex['weapon_number'];
             $pdo->prepare("UPDATE weapons SET weapon_type = ?, weapon_number = ?, serial_number = ?, caliber = ?, ammo_count = ?, magazines_count = ?, receiving_entity = ?, receiver_name = ?, status = ?, issue_date = ?, notes = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
                 ->execute(array(
@@ -678,8 +725,8 @@ function handleWeaponsRoutes($method, $subPath) {
                     $nextNum,
                     $nextNum,
                     !empty($b['caliber']) ? $b['caliber'] : $ex['caliber'],
-                    array_key_exists('ammo_count', $b) ? (int)$b['ammo_count'] : (int)$ex['ammo_count'],
-                    array_key_exists('magazines_count', $b) ? (int)$b['magazines_count'] : (int)$ex['magazines_count'],
+                    $nextAmmo,
+                    $nextMags,
                     !empty($b['receiving_entity']) ? $b['receiving_entity'] : $ex['receiving_entity'],
                     array_key_exists('receiver_name', $b) ? $b['receiver_name'] : $ex['receiver_name'],
                     !empty($b['status']) ? $b['status'] : $ex['status'],

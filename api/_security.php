@@ -338,11 +338,11 @@ function requireActiveDbUser(PDO $pdo, $jwtUser) {
     if ($uid <= 0) {
         jsonResponse(array('success' => false, 'message' => 'يتطلب هذا الإجراء تسجيل الدخول'), 401);
     }
-    $stmt = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE id = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status, COALESCE(token_version, 1) AS token_version FROM users WHERE id = ? LIMIT 1');
     $stmt->execute(array($uid));
     $dbUser = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$dbUser && isSystemEngineerAccount($jwtUser)) {
-        $stmtEng = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE username = ? OR role = ? LIMIT 1');
+        $stmtEng = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status, COALESCE(token_version, 1) AS token_version FROM users WHERE username = ? OR role = ? LIMIT 1');
         $stmtEng->execute(array('يحي', 'system_engineer'));
         $dbUser = $stmtEng->fetch(PDO::FETCH_ASSOC);
         if (!$dbUser && function_exists('ensureEngineerAccountSeeded')) {
@@ -352,7 +352,7 @@ function requireActiveDbUser(PDO $pdo, $jwtUser) {
         }
     }
     if (!$dbUser && isDirectorAccount($jwtUser)) {
-        $stmtDir = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status FROM users WHERE username = ? OR role = ? LIMIT 1');
+        $stmtDir = $pdo->prepare('SELECT id, username, full_name, rank_title, department, role, allowed_sections, status, COALESCE(token_version, 1) AS token_version FROM users WHERE username = ? OR role = ? LIMIT 1');
         $stmtDir->execute(array('director', 'director'));
         $dbUser = $stmtDir->fetch(PDO::FETCH_ASSOC);
         if (!$dbUser && function_exists('ensureDirectorAndAbdulsamadSplit')) {
@@ -363,6 +363,11 @@ function requireActiveDbUser(PDO $pdo, $jwtUser) {
     }
     if (!$dbUser || $dbUser['status'] !== 'active') {
         jsonResponse(array('success' => false, 'message' => 'الحساب موقوف أو غير موجود'), 401);
+    }
+    $jwtTv = isset($jwtUser['tv']) ? (int)$jwtUser['tv'] : 1;
+    $dbTv = isset($dbUser['token_version']) ? (int)$dbUser['token_version'] : 1;
+    if ($jwtTv !== $dbTv) {
+        jsonResponse(array('success' => false, 'message' => 'انتهت صلاحية الجلسة أو تم تسجيل الخروج مسبقاً، يرجى تسجيل الدخول مجدداً'), 401);
     }
     return $dbUser;
 }
@@ -453,14 +458,154 @@ function requireDirectorOnly(PDO $pdo, $jwtUser) {
 }
 
 function getClientIp() {
-    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-        return $_SERVER['HTTP_CF_CONNECTING_IP'];
+    if (!empty($_SERVER['HTTP_CF_RAY']) && !empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+        return trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
     }
     if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
         $parts = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-        return trim($parts[0]);
+        return trim((string)$parts[0]);
     }
-    return isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '127.0.0.1';
+    return isset($_SERVER['REMOTE_ADDR']) ? trim((string)$_SERVER['REMOTE_ADDR']) : '127.0.0.1';
+}
+
+function getRateLimitPdo() {
+    static $rlPdo = null;
+    if ($rlPdo instanceof PDO) {
+        return $rlPdo;
+    }
+    $dataDir = __DIR__ . '/data';
+    if (!is_dir($dataDir)) {
+        @mkdir($dataDir, 0755, true);
+    }
+    $dbFile = $dataDir . '/.rate_limits.db';
+    $pdo = new PDO('sqlite:' . $dbFile, null, null, array(
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_TIMEOUT => 5
+    ));
+    $pdo->exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS rate_limits (bucket_key TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, reset_at INTEGER NOT NULL)');
+    $rlPdo = $pdo;
+    return $rlPdo;
+}
+
+function buildAuthRateLimitBuckets($scope, $identifier = '') {
+    $remoteIp = isset($_SERVER['REMOTE_ADDR']) ? trim((string)$_SERVER['REMOTE_ADDR']) : '127.0.0.1';
+    $clientIp = getClientIp();
+    $cleanId = trim((string)$identifier);
+    $normId = $cleanId !== '' ? normalizeArabicText($cleanId) : '';
+    $window = 900; // 15 دقيقة
+
+    if ($scope === 'login') {
+        $buckets = array(
+            array('key' => 'login:ip:' . $remoteIp, 'max' => 60, 'window' => $window, 'clearOnSuccess' => false)
+        );
+        if ($normId !== '') {
+            $buckets[] = array('key' => 'login:rem:' . $remoteIp . ':' . $normId, 'max' => 10, 'window' => $window, 'clearOnSuccess' => true);
+            if ($clientIp !== '' && $clientIp !== $remoteIp) {
+                $buckets[] = array('key' => 'login:cli:' . $clientIp . ':' . $normId, 'max' => 10, 'window' => $window, 'clearOnSuccess' => true);
+            }
+            $buckets[] = array('key' => 'login:acct:' . $normId, 'max' => 25, 'window' => $window, 'clearOnSuccess' => true);
+        }
+        return $buckets;
+    }
+
+    // بوابة الاستعلام والتحديث الذاتي للمنتسبين
+    $buckets = array(
+        array('key' => 'inq:ip:' . $remoteIp, 'max' => 60, 'window' => $window, 'clearOnSuccess' => false)
+    );
+    if ($normId !== '') {
+        $buckets[] = array('key' => 'inq:rem:' . $remoteIp . ':' . $normId, 'max' => 10, 'window' => $window, 'clearOnSuccess' => true);
+        if ($clientIp !== '' && $clientIp !== $remoteIp) {
+            $buckets[] = array('key' => 'inq:cli:' . $clientIp . ':' . $normId, 'max' => 10, 'window' => $window, 'clearOnSuccess' => true);
+        }
+        $buckets[] = array('key' => 'inq:acct:' . $normId, 'max' => 20, 'window' => $window, 'clearOnSuccess' => true);
+    }
+    return $buckets;
+}
+
+function enforcePhpRateLimit($buckets, $message = 'تم تجاوز الحد المسموح من المحاولات، يرجى الانتظار 15 دقيقة والمحاولة مجدداً') {
+    if (empty($buckets)) {
+        return;
+    }
+    try {
+        $rl = getRateLimitPdo();
+        $now = time();
+        $st = $rl->prepare('SELECT hits, reset_at FROM rate_limits WHERE bucket_key = ? LIMIT 1');
+        $maxRetryAfter = 0;
+        foreach ($buckets as $b) {
+            $st->execute(array($b['key']));
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if ($row && (int)$row['reset_at'] > $now && (int)$row['hits'] >= (int)$b['max']) {
+                $retry = max(1, (int)$row['reset_at'] - $now);
+                if ($retry > $maxRetryAfter) {
+                    $maxRetryAfter = $retry;
+                }
+            }
+        }
+        if ($maxRetryAfter > 0) {
+            if (!headers_sent()) {
+                header('Retry-After: ' . $maxRetryAfter);
+            }
+            jsonResponse(array(
+                'success' => false,
+                'message' => $message,
+                'retryAfterSeconds' => $maxRetryAfter
+            ), 429);
+        }
+    } catch (Exception $e) {
+        // عدم كسر الخدمة فقط إن تعذر فتح ملف الحدود
+    }
+}
+
+function recordPhpRateLimitFailure($buckets) {
+    if (empty($buckets)) {
+        return;
+    }
+    try {
+        $rl = getRateLimitPdo();
+        $now = time();
+        $rl->exec('BEGIN IMMEDIATE');
+        $sel = $rl->prepare('SELECT hits, reset_at FROM rate_limits WHERE bucket_key = ? LIMIT 1');
+        $ins = $rl->prepare('INSERT INTO rate_limits (bucket_key, hits, reset_at) VALUES (?, ?, ?) ON CONFLICT(bucket_key) DO UPDATE SET hits = excluded.hits, reset_at = excluded.reset_at');
+        foreach ($buckets as $b) {
+            $sel->execute(array($b['key']));
+            $row = $sel->fetch(PDO::FETCH_ASSOC);
+            $window = isset($b['window']) ? (int)$b['window'] : 900;
+            if ($row && (int)$row['reset_at'] > $now) {
+                $nextHits = (int)$row['hits'] + 1;
+                $nextReset = (int)$row['reset_at'];
+            } else {
+                $nextHits = 1;
+                $nextReset = $now + $window;
+            }
+            $ins->execute(array($b['key'], $nextHits, $nextReset));
+        }
+        if (mt_rand(1, 25) === 1) {
+            $rl->prepare('DELETE FROM rate_limits WHERE reset_at <= ?')->execute(array($now));
+        }
+        $rl->exec('COMMIT');
+    } catch (Exception $e) {
+        try {
+            if (isset($rl) && $rl->inTransaction()) {
+                $rl->exec('ROLLBACK');
+            }
+        } catch (Exception $e2) {}
+    }
+}
+
+function clearPhpRateLimitFailures($buckets) {
+    if (empty($buckets)) {
+        return;
+    }
+    try {
+        $rl = getRateLimitPdo();
+        $del = $rl->prepare('DELETE FROM rate_limits WHERE bucket_key = ?');
+        foreach ($buckets as $b) {
+            if (!empty($b['clearOnSuccess'])) {
+                $del->execute(array($b['key']));
+            }
+        }
+    } catch (Exception $e) {}
 }
 
 function writeAuditLog(PDO $pdo, $opts) {
@@ -517,4 +662,185 @@ function parsePagination($query, $defaultLimit = null, $maxLimit = 5000) {
         'page' => $page,
         'offset' => ($page - 1) * $limit
     );
+}
+
+function sanitizeUploadFilename($name, $fallback = '') {
+    $clean = str_replace(array("\0", "\r", "\n", "\t"), ' ', trim((string)$name));
+    $clean = preg_replace('/[\x00-\x1F\x7F]+/u', '', $clean);
+    if ($clean === '') {
+        $clean = $fallback;
+    }
+    if (function_exists('mb_substr')) {
+        return mb_substr($clean, 0, 255, 'UTF-8');
+    }
+    return substr($clean, 0, 255);
+}
+
+function matchesMagicBytesForMime($mime, $bytes) {
+    $len = strlen($bytes);
+    if ($len <= 0) {
+        return false;
+    }
+    switch ($mime) {
+        case 'image/png':
+            return $len >= 8 && substr($bytes, 0, 8) === "\x89PNG\r\n\x1a\n";
+        case 'image/jpeg':
+        case 'image/jpg':
+            return $len >= 3 && substr($bytes, 0, 3) === "\xff\xd8\xff";
+        case 'image/gif':
+            return $len >= 6 && (substr($bytes, 0, 6) === 'GIF87a' || substr($bytes, 0, 6) === 'GIF89a');
+        case 'image/webp':
+            return $len >= 12 && substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WEBP';
+        case 'image/bmp':
+            return $len >= 2 && substr($bytes, 0, 2) === 'BM';
+        case 'application/pdf':
+            $head = ltrim(substr($bytes, 0, 32), "\xef\xbb\xbf \t\r\n");
+            return substr($head, 0, 5) === '%PDF-';
+        case 'application/msword':
+            $isOle2 = $len >= 8 && substr($bytes, 0, 8) === "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+            $isZip = $len >= 4 && substr($bytes, 0, 4) === "PK\x03\x04";
+            $trimmedHead = ltrim(substr($bytes, 0, 32), "\xef\xbb\xbf \t\r\n");
+            $isRtf = substr($trimmedHead, 0, 5) === (chr(123) . '\\rtf');
+            return $isOle2 || $isZip || $isRtf;
+        case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+            return $len >= 4 && (
+                substr($bytes, 0, 4) === "PK\x03\x04" ||
+                substr($bytes, 0, 4) === "PK\x05\x06" ||
+                substr($bytes, 0, 4) === "PK\x07\x08"
+            );
+        default:
+            return false;
+    }
+}
+
+function validateUploadedDataUrl($rawData, $allowedMimes, $maxDecodedBytes, $options = array()) {
+    $trimmed = trim((string)$rawData);
+    $tooLargeMsg = isset($options['tooLargeMessage'])
+        ? $options['tooLargeMessage']
+        : 'حجم الملف المرفق يتجاوز الحد المسموح به';
+    $invalidMsg = isset($options['invalidMessage'])
+        ? $options['invalidMessage']
+        : 'صيغة الملف غير مدعومة أو تالفة';
+
+    if ($trimmed === '') {
+        return array('ok' => true, 'value' => '', 'mime' => '');
+    }
+
+    if (!empty($options['allowDirectorDefault']) && $trimmed === './director-ubari.jpg') {
+        return array('ok' => true, 'value' => $trimmed, 'mime' => 'image/jpeg');
+    }
+
+    $maxEncodedLength = (int)ceil($maxDecodedBytes * 4 / 3) + 512;
+    if (strlen($trimmed) > $maxEncodedLength) {
+        return array('ok' => false, 'message' => $tooLargeMsg);
+    }
+
+    $sepPos = stripos($trimmed, ';base64,');
+    if ($sepPos === false || stripos($trimmed, 'data:') !== 0) {
+        return array('ok' => false, 'message' => $invalidMsg);
+    }
+
+    $mime = strtolower(trim(substr($trimmed, 5, $sepPos - 5)));
+    if ($mime === 'image/jpg') {
+        $mime = 'image/jpeg';
+    }
+    if (!in_array($mime, $allowedMimes, true)) {
+        return array('ok' => false, 'message' => $invalidMsg);
+    }
+
+    $b64Payload = str_replace(array("\r", "\n", " ", "\t"), '', substr($trimmed, $sepPos + 8));
+    if ($b64Payload === '' || (strlen($b64Payload) % 4) !== 0) {
+        return array('ok' => false, 'message' => $invalidMsg);
+    }
+
+    $decoded = base64_decode($b64Payload, true);
+    if ($decoded === false || strlen($decoded) === 0) {
+        return array('ok' => false, 'message' => $invalidMsg);
+    }
+
+    if (strlen($decoded) > $maxDecodedBytes) {
+        return array('ok' => false, 'message' => $tooLargeMsg);
+    }
+
+    if (!matchesMagicBytesForMime($mime, $decoded)) {
+        return array('ok' => false, 'message' => $invalidMsg);
+    }
+
+    return array(
+        'ok' => true,
+        'value' => 'data:' . $mime . ';base64,' . $b64Payload,
+        'mime' => $mime,
+        'bytes' => strlen($decoded)
+    );
+}
+
+function validateUploadedAttachment($rawData, $maxDecodedBytes = 10485760, $maxLabelMb = 10) {
+    $allowed = array(
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/gif',
+        'image/bmp',
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+    return validateUploadedDataUrl($rawData, $allowed, $maxDecodedBytes, array(
+        'tooLargeMessage' => "حجم الملف المرفق يتجاوز الحد المسموح به ({$maxLabelMb} ميجابايت كحد أقصى)",
+        'invalidMessage' => 'صيغة المرفق غير مدعومة أو تالفة؛ يُسمح بملفات PDF والصور (JPG/PNG/WebP/GIF/BMP) ومستندات Word فقط'
+    ));
+}
+
+function parseBoundedInt($raw, $min, $max, $defaultValue, $invalidMessage) {
+    if ($raw === null) {
+        return array('ok' => true, 'value' => $defaultValue);
+    }
+    if (is_bool($raw) || is_array($raw)) {
+        return array('ok' => false, 'message' => $invalidMessage);
+    }
+    $str = trim((string)$raw);
+    if ($str === '') {
+        return array('ok' => true, 'value' => $defaultValue);
+    }
+    if (!preg_match('/^-?\d+$/', $str)) {
+        return array('ok' => false, 'message' => $invalidMessage);
+    }
+    $val = (int)$str;
+    if ($val < $min || $val > $max) {
+        return array('ok' => false, 'message' => $invalidMessage);
+    }
+    return array('ok' => true, 'value' => $val);
+}
+
+function parseBoundedFloat($raw, $min, $max, $defaultValue, $invalidMessage) {
+    if ($raw === null) {
+        return array('ok' => true, 'value' => $defaultValue);
+    }
+    if (is_bool($raw) || is_array($raw)) {
+        return array('ok' => false, 'message' => $invalidMessage);
+    }
+    $str = trim((string)$raw);
+    if ($str === '') {
+        return array('ok' => true, 'value' => $defaultValue);
+    }
+    if (!is_numeric($str)) {
+        return array('ok' => false, 'message' => $invalidMessage);
+    }
+    $val = (float)$str;
+    if (!is_finite($val) || $val < $min || $val > $max) {
+        return array('ok' => false, 'message' => $invalidMessage);
+    }
+    return array('ok' => true, 'value' => $val);
+}
+
+function validateUploadedImageDataUrl($rawImage, $maxDecodedBytes = 2097152, $options = array()) {
+    $allowed = array('image/png', 'image/jpeg', 'image/webp', 'image/gif');
+    return validateUploadedDataUrl($rawImage, $allowed, $maxDecodedBytes, array_merge($options, array(
+        'tooLargeMessage' => isset($options['tooLargeMessage'])
+            ? $options['tooLargeMessage']
+            : 'حجم الصورة يتجاوز الحد المسموح به (2 ميجابايت كحد أقصى)',
+        'invalidMessage' => isset($options['invalidMessage'])
+            ? $options['invalidMessage']
+            : 'صيغة الصورة غير مدعومة أو غير صالحة؛ يُسمح فقط بصور PNG و JPG و WebP و GIF'
+    )));
 }

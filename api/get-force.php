@@ -47,6 +47,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    $rateBuckets = buildAuthRateLimitBuckets('self_inquiry', $ident);
+    enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات الاستعلام لهذا الرقم. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
+
     $matchedAnyIdent = false;
     $anyHasRecord = false;
     $firstIdentIndex = null;
@@ -69,6 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $anyHasRecord = true;
         }
         if ($itemRec && $itemRec === $rec) {
+            clearPhpRateLimitFailures($rateBuckets);
             echo json_encode(['success' => true, 'data' => $item, 'boundRecord' => false], JSON_UNESCAPED_UNICODE);
             exit;
         }
@@ -92,11 +96,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             return ['save' => false];
         });
         if (!empty($outcome['item'])) {
+            clearPhpRateLimitFailures($rateBuckets);
             echo json_encode(['success' => true, 'data' => $outcome['item'], 'boundRecord' => true], JSON_UNESCAPED_UNICODE);
             exit;
         }
     }
 
+    recordPhpRateLimitFailure($rateBuckets);
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'فشل التحقق الثنائي: البيانات غير متطابقة أو رقم القيد غير مربوط'], JSON_UNESCAPED_UNICODE);
     exit;
