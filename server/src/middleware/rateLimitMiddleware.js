@@ -70,13 +70,13 @@ function composeLimiters(...limiters) {
 export const loginLimiter = composeLimiters(
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 15,
+    max: 10,
     keyGenerator: (req) => String(req.body?.identifier || '').trim().toLowerCase(),
     message: 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول لهذا الحساب. يرجى الانتظار 15 دقيقة والمحاولة مجدداً'
   }),
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 150,
+    max: 60,
     message: 'تم رصد محاولات دخول كثيرة جداً من هذه الشبكة. يرجى الانتظار قليلاً'
   })
 );
@@ -84,13 +84,13 @@ export const loginLimiter = composeLimiters(
 export const selfInquiryLimiter = composeLimiters(
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 30,
+    max: 10,
     keyGenerator: (req) => String(req.body?.identifier || req.body?.national_id || req.body?.financial_number || '').trim(),
     message: 'تم تجاوز الحد المسموح للاستعلام لهذا الرقم. يرجى الانتظار قليلاً ثم إعادة المحاولة'
   }),
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 2500,
+    max: 120,
     message: 'تم رصد ضغط استعلامات مرتفع من هذه الشبكة. يرجى الانتظار لحظات والمحاولة مجدداً'
   })
 );

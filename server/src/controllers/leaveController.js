@@ -1,6 +1,6 @@
 import { getDb } from '../config/db.js';
 import { updateForceMemberStatusDirect } from './forceController.js';
-import { sendServerError, syncJsonPaths, parsePagination, logActorChange } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, logActorChange, parseBoundedInt } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -120,6 +120,14 @@ export async function createLeave(req, res) {
     if (!validStart || !validEnd) {
       return res.status(400).json({ success: false, message: 'صيغة تاريخ البداية أو النهاية غير صحيحة' });
     }
+    if (validEnd.getTime() < validStart.getTime()) {
+      return res.status(400).json({ success: false, message: 'تاريخ نهاية الإجازة لا يمكن أن يسبق تاريخ البداية' });
+    }
+
+    const daysCheck = parseBoundedInt(TotalDays, 1, 3650, 1, 'عدد أيام الإجازة يجب أن يكون عدداً صحيحاً بين 1 و 3650 يوماً');
+    if (!daysCheck.ok) {
+      return res.status(400).json({ success: false, message: daysCheck.message });
+    }
 
     const { db } = getDb();
 
@@ -140,7 +148,7 @@ export async function createLeave(req, res) {
       LeaveType || 'إجازة اعتيادية',
       StartDate,
       EndDate,
-      TotalDays || 1,
+      daysCheck.value,
       req.body.Reason || '',
       'سارية',
       Notes || ''
@@ -223,9 +231,31 @@ export async function updateLeave(req, res) {
     const { db } = getDb();
     const l = req.body;
 
-    const existing = await db.get('SELECT id FROM leaves WHERE id = ?', [leaveId]);
+    const existing = await db.get('SELECT * FROM leaves WHERE id = ?', [leaveId]);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'الإجازة غير موجودة' });
+    }
+
+    let nextDays;
+    if (l.TotalDays !== undefined) {
+      const daysCheck = parseBoundedInt(l.TotalDays, 1, 3650, existing.TotalDays || 1, 'عدد أيام الإجازة يجب أن يكون عدداً صحيحاً بين 1 و 3650 يوماً');
+      if (!daysCheck.ok) {
+        return res.status(400).json({ success: false, message: daysCheck.message });
+      }
+      nextDays = daysCheck.value;
+    }
+
+    const nextStartStr = l.StartDate !== undefined ? l.StartDate : existing.StartDate;
+    const nextEndStr = l.EndDate !== undefined ? l.EndDate : existing.EndDate;
+    if (l.StartDate !== undefined || l.EndDate !== undefined) {
+      const sDate = parseValidDate(nextStartStr);
+      const eDate = parseValidDate(nextEndStr);
+      if (!sDate || !eDate) {
+        return res.status(400).json({ success: false, message: 'صيغة تاريخ البداية أو النهاية غير صحيحة' });
+      }
+      if (eDate.getTime() < sDate.getTime()) {
+        return res.status(400).json({ success: false, message: 'تاريخ نهاية الإجازة لا يمكن أن يسبق تاريخ البداية' });
+      }
     }
 
     await db.run(`
@@ -253,7 +283,7 @@ export async function updateLeave(req, res) {
       l.LeaveType,
       l.StartDate,
       l.EndDate,
-      l.TotalDays,
+      nextDays,
       l.Reason,
       l.Status,
       l.Notes,

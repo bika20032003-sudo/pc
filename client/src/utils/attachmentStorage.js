@@ -69,7 +69,7 @@ export function inferAttachmentMime(file) {
   const rawType = String(file?.type || '').toLowerCase();
   const name = String(file?.name || '').toLowerCase();
 
-  if (rawType === 'application/x-pdf' || name.endsWith('.pdf')) return 'application/pdf';
+  if (rawType === 'application/x-pdf' || rawType === 'application/pdf' || name.endsWith('.pdf')) return 'application/pdf';
   if (rawType === 'image/png' || name.endsWith('.png')) return 'image/png';
   if (rawType === 'image/webp' || name.endsWith('.webp')) return 'image/webp';
   if (rawType === 'image/gif' || name.endsWith('.gif')) return 'image/gif';
@@ -82,7 +82,7 @@ export function inferAttachmentMime(file) {
   ) {
     return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   }
-  return rawType.startsWith('image/') ? 'image/jpeg' : '';
+  return '';
 }
 
 export function normalizeDataUrlMime(rawDataUrl, mimeType) {
@@ -148,13 +148,26 @@ export function readAndOptimizeDecisionFile(file) {
   });
 }
 
+const SAFE_BLOB_PREVIEW_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+  'image/bmp'
+]);
+
 export function dataUrlToBlobUrl(dataUrl) {
   try {
     const str = String(dataUrl || '');
     const parts = str.split(',');
     if (parts.length < 2) return '';
     const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
-    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const mime = mimeMatch ? String(mimeMatch[1]).trim().toLowerCase() : '';
+    if (!SAFE_BLOB_PREVIEW_MIMES.has(mime)) {
+      return '';
+    }
     const binary = atob(parts[1]);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {

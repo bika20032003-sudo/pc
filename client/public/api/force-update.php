@@ -27,6 +27,19 @@ if (!$body || (empty($nationalId) && empty($financialNumber)) || empty($recordNu
     exit;
 }
 
+if (array_key_exists('photo', $updates)) {
+    $photoCheck = validateUploadedImageDataUrl($updates['photo'], 2 * 1024 * 1024);
+    if (!$photoCheck['ok']) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => $photoCheck['message']], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $updates['photo'] = $photoCheck['value'];
+}
+
+$rateBuckets = buildAuthRateLimitBuckets('self_inquiry', $nationalId !== '' ? $nationalId : $financialNumber);
+enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات التحديث الذاتي لهذا السجل. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
+
 $dataFile = __DIR__ . '/data/force_data.json';
 
 if (!file_exists($dataFile) || filesize($dataFile) < 100) {
@@ -100,6 +113,7 @@ $outcome = withLockedJsonFile($dataFile, function ($list) use ($memberId, $natio
 });
 
 if (!empty($outcome['found'])) {
+    clearPhpRateLimitFailures($rateBuckets);
     echo json_encode([
         'success' => true,
         'message' => 'تم حفظ وتحديث واستكمال بيانات المنتسب بنجاح في قاعدة البيانات المركزية',
@@ -110,6 +124,7 @@ if (!empty($outcome['found'])) {
     exit;
 }
 
+recordPhpRateLimitFailure($rateBuckets);
 http_response_code(403);
 echo json_encode([
     'success' => false,

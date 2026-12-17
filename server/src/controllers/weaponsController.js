@@ -1,7 +1,7 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { safeReadJson } from '../utils/fileUtils.js';
-import { sendServerError, syncJsonPaths, parsePagination, logActorChange } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, logActorChange, parseBoundedInt } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -133,6 +133,15 @@ export async function createWeapon(req, res) {
       });
     }
 
+    const ammoCheck = parseBoundedInt(ammo_count, 0, 100000, 0, 'عدد الطلقات يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 100,000');
+    if (!ammoCheck.ok) {
+      return res.status(400).json({ success: false, message: ammoCheck.message });
+    }
+    const magsCheck = parseBoundedInt(magazines_count, 0, 1000, 0, 'عدد المخازن يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 1,000');
+    if (!magsCheck.ok) {
+      return res.status(400).json({ success: false, message: magsCheck.message });
+    }
+
     const { db } = getDb();
 
     // Check duplicate weapon number
@@ -163,8 +172,8 @@ export async function createWeapon(req, res) {
       weapon_number.trim(),
       weapon_number.trim(),
       caliber || (weapon_type.includes('مسدس') ? '9x19 ملم' : '7.62x39 ملم'),
-      parseInt(ammo_count, 10) || 0,
-      parseInt(magazines_count, 10) || 0,
+      ammoCheck.value,
+      magsCheck.value,
       receiving_entity || 'مخزن المديرية',
       receiver_name || '',
       status || 'صالح للعمل ومصروف',
@@ -214,6 +223,24 @@ export async function updateWeapon(req, res) {
       return res.status(404).json({ success: false, message: 'قطعة السلاح غير موجودة' });
     }
 
+    let nextAmmo = existing.ammo_count;
+    if (ammo_count !== undefined) {
+      const ammoCheck = parseBoundedInt(ammo_count, 0, 100000, existing.ammo_count, 'عدد الطلقات يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 100,000');
+      if (!ammoCheck.ok) {
+        return res.status(400).json({ success: false, message: ammoCheck.message });
+      }
+      nextAmmo = ammoCheck.value;
+    }
+
+    let nextMags = existing.magazines_count;
+    if (magazines_count !== undefined) {
+      const magsCheck = parseBoundedInt(magazines_count, 0, 1000, existing.magazines_count, 'عدد المخازن يجب أن يكون عدداً صحيحاً غير سالب بين 0 و 1,000');
+      if (!magsCheck.ok) {
+        return res.status(400).json({ success: false, message: magsCheck.message });
+      }
+      nextMags = magsCheck.value;
+    }
+
     await db.run(`
       UPDATE weapons SET
         weapon_type = ?,
@@ -234,8 +261,8 @@ export async function updateWeapon(req, res) {
       weapon_number ? weapon_number.trim() : existing.weapon_number,
       weapon_number ? weapon_number.trim() : existing.serial_number,
       caliber || existing.caliber,
-      ammo_count !== undefined ? parseInt(ammo_count, 10) : existing.ammo_count,
-      magazines_count !== undefined ? parseInt(magazines_count, 10) : existing.magazines_count,
+      nextAmmo,
+      nextMags,
       receiving_entity || existing.receiving_entity,
       receiver_name !== undefined ? receiver_name : existing.receiver_name,
       status || existing.status,
@@ -296,12 +323,28 @@ export async function importWeapons(req, res) {
     }
 
     const { db } = getDb();
+    const preparedCounts = [];
+    for (const w of weapons) {
+      const rawAmmo = w?.ammo_count !== undefined ? w.ammo_count : w?.AmmoCount;
+      const rawMags = w?.magazines_count !== undefined ? w.magazines_count : w?.MagazinesCount;
+      const aChk = parseBoundedInt(rawAmmo, 0, 100000, 0, 'عدد الطلقات في كشف الاستيراد يجب أن يكون عدداً صحيحاً بين 0 و 100,000');
+      if (!aChk.ok) {
+        return res.status(400).json({ success: false, message: aChk.message });
+      }
+      const mChk = parseBoundedInt(rawMags, 0, 1000, 0, 'عدد المخازن في كشف الاستيراد يجب أن يكون عدداً صحيحاً بين 0 و 1,000');
+      if (!mChk.ok) {
+        return res.status(400).json({ success: false, message: mChk.message });
+      }
+      preparedCounts.push({ ammo: aChk.value, mags: mChk.value });
+    }
+
     let imported = 0;
     let skipped = 0;
 
     await db.run('BEGIN TRANSACTION;');
     try {
-      for (const w of weapons) {
+      for (let i = 0; i < weapons.length; i++) {
+        const w = weapons[i];
         const num = String(w.weapon_number || w.WeaponNumber || w.serial_number || '').trim();
         if (!num) {
           skipped++;
@@ -329,8 +372,8 @@ export async function importWeapons(req, res) {
           num,
           num,
           caliber,
-          parseInt(w.ammo_count || w.AmmoCount, 10) || 0,
-          parseInt(w.magazines_count || w.MagazinesCount, 10) || 0,
+          preparedCounts[i].ammo,
+          preparedCounts[i].mags,
           w.receiving_entity || w.ReceivingEntity || 'مخزن المديرية',
           w.receiver_name || w.ReceiverName || '',
           w.status || 'صالح للعمل ومصروف',

@@ -2161,9 +2161,16 @@ export default function App() {
   // Save profile and update localStorage + backend
   const handleSaveProfile = async (e) => {
     if (e) e.preventDefault();
-    if (profileFormData.new_password && profileFormData.new_password !== profileFormData.confirm_password) {
-      alert('كلمة المرور الجديدة غير متطابقة مع تأكيد كلمة المرور');
-      return;
+    const trimmedNewPass = String(profileFormData.new_password || '').trim();
+    if (trimmedNewPass) {
+      if (!String(profileFormData.current_password || '').trim()) {
+        alert('يرجى إدخال كلمة المرور الحالية لتأكيد تغيير كلمة المرور');
+        return;
+      }
+      if (profileFormData.new_password !== profileFormData.confirm_password) {
+        alert('كلمة المرور الجديدة غير متطابقة مع تأكيد كلمة المرور');
+        return;
+      }
     }
 
     const updatedUser = {
@@ -2188,6 +2195,11 @@ export default function App() {
     if (!mut.offline && !mut.ok) {
       alert(mut.message || 'تعذر حفظ تحديثات الملف الشخصي والصورة في قاعدة البيانات');
       return;
+    }
+
+    if (!mut.offline && mut.json?.token) {
+      setToken(mut.json.token);
+      try { localStorage.setItem('moi_token', mut.json.token); } catch (_) {}
     }
 
     const finalUser = (!mut.offline && mut.json?.user)
@@ -2223,6 +2235,12 @@ export default function App() {
       return nextUsers;
     });
 
+    setProfileFormData((prev) => ({
+      ...prev,
+      current_password: '',
+      new_password: '',
+      confirm_password: ''
+    }));
     setShowProfileModal(false);
     setNotificationMsg(
       mut.offline
@@ -2786,7 +2804,17 @@ export default function App() {
                     <Key size={16} />
                     <span>تغيير كلمة المرور الرسمية (اختياري)</span>
                   </h4>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+                    <div className="input-field-group">
+                      <label>كلمة المرور الحالية</label>
+                      <input
+                        type="password"
+                        value={profileFormData.current_password}
+                        onChange={(e) => setProfileFormData({ ...profileFormData, current_password: e.target.value })}
+                        placeholder="مطلوبة عند تغيير كلمة المرور"
+                        autoComplete="current-password"
+                      />
+                    </div>
                     <div className="input-field-group">
                       <label>كلمة المرور الجديدة</label>
                       <input
@@ -2794,6 +2822,7 @@ export default function App() {
                         value={profileFormData.new_password}
                         onChange={(e) => setProfileFormData({ ...profileFormData, new_password: e.target.value })}
                         placeholder="اتركها فارغة لعدم التغيير"
+                        autoComplete="new-password"
                       />
                     </div>
                     <div className="input-field-group">
@@ -2803,6 +2832,7 @@ export default function App() {
                         value={profileFormData.confirm_password}
                         onChange={(e) => setProfileFormData({ ...profileFormData, confirm_password: e.target.value })}
                         placeholder="أعد إدخال كلمة المرور"
+                        autoComplete="new-password"
                       />
                     </div>
                   </div>
@@ -3604,7 +3634,17 @@ export default function App() {
                       <Key size={16} />
                       <span>تغيير كلمة المرور (اختياري)</span>
                     </h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
+                      <div className="input-field-group">
+                        <label>كلمة المرور الحالية</label>
+                        <input
+                          type="password"
+                          value={profileFormData.current_password}
+                          onChange={(e) => setProfileFormData({ ...profileFormData, current_password: e.target.value })}
+                          placeholder="مطلوبة عند التغيير"
+                          autoComplete="current-password"
+                        />
+                      </div>
                       <div className="input-field-group">
                         <label>كلمة المرور الجديدة</label>
                         <input
@@ -3612,6 +3652,7 @@ export default function App() {
                           value={profileFormData.new_password}
                           onChange={(e) => setProfileFormData({ ...profileFormData, new_password: e.target.value })}
                           placeholder="اتركها فارغة إن لم ترغب في التغيير"
+                          autoComplete="new-password"
                         />
                       </div>
                       <div className="input-field-group">
@@ -3621,6 +3662,7 @@ export default function App() {
                           value={profileFormData.confirm_password}
                           onChange={(e) => setProfileFormData({ ...profileFormData, confirm_password: e.target.value })}
                           placeholder="تأكيد كلمة المرور الجديدة"
+                          autoComplete="new-password"
                         />
                       </div>
                     </div>

@@ -74,24 +74,37 @@ export function optionalAuth(req, res, next) {
   next();
 }
 
+async function fetchVerifiedActiveUser(req) {
+  if (!req.user || !req.user.id) {
+    return { ok: false, status: 401, message: 'يتطلب هذا الإجراء تسجيل الدخول' };
+  }
+  const { db } = getDb();
+  const dbUser = await db.get(
+    'SELECT id, username, rank_title, department, role, allowed_sections, status, COALESCE(token_version, 1) AS token_version FROM users WHERE id = ?',
+    [req.user.id]
+  );
+  if (!dbUser || dbUser.status !== 'active') {
+    return { ok: false, status: 401, message: 'الحساب موقوف أو غير موجود' };
+  }
+  const jwtTv = Number(req.user.tv ?? 1);
+  const dbTv = Number(dbUser.token_version ?? 1);
+  if (!Number.isFinite(jwtTv) || jwtTv !== dbTv) {
+    return { ok: false, status: 401, message: 'انتهت صلاحية الجلسة أو تم تسجيل الخروج مسبقاً، يرجى تسجيل الدخول مجدداً' };
+  }
+  req.dbUser = dbUser;
+  return { ok: true, dbUser };
+}
+
 /**
  * وسيط التحقق من الصلاحيات الإدارية والقيادية (تحقق لحظي من قاعدة البيانات لشمول الحسابات كاملة الصلاحيات)
  */
 export async function requireAdmin(req, res, next) {
   try {
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ success: false, message: 'يتطلب هذا الإجراء تسجيل الدخول' });
+    const auth = await fetchVerifiedActiveUser(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
     }
-
-    const { db } = getDb();
-    const dbUser = await db.get(
-      'SELECT id, username, rank_title, role, allowed_sections, status FROM users WHERE id = ?',
-      [req.user.id]
-    );
-
-    if (!dbUser || dbUser.status !== 'active') {
-      return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
-    }
+    const dbUser = auth.dbUser;
 
     const userSections = parseAllowedSections(dbUser.allowed_sections, dbUser.role, dbUser.username);
     const hasFullPermissions =
@@ -114,30 +127,37 @@ export async function requireAdmin(req, res, next) {
 }
 
 /**
+ * وسيط التحقق اللحظي من أن الحساب ما زال نشطاً وموجوداً في قاعدة البيانات
+ */
+export async function requireActiveDbUser(req, res, next) {
+  try {
+    const auth = await fetchVerifiedActiveUser(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
  * وسيط التحقق من صلاحية الوصول للأقسام التشغيلية من قاعدة البيانات لحظياً
  */
 export function requireSectionAccess(...allowedSectionIds) {
   return async function sectionAccessMiddleware(req, res, next) {
     try {
-      if (!req.user || !req.user.id) {
-        return res.status(401).json({ success: false, message: 'يتطلب هذا الإجراء تسجيل الدخول' });
+      const auth = await fetchVerifiedActiveUser(req);
+      if (!auth.ok) {
+        return res.status(auth.status).json({ success: false, message: auth.message });
       }
-
-      const { db } = getDb();
-      const dbUser = await db.get(
-        'SELECT id, role, allowed_sections, status FROM users WHERE id = ?',
-        [req.user.id]
-      );
-
-      if (!dbUser || dbUser.status !== 'active') {
-        return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
-      }
+      const dbUser = auth.dbUser;
 
       if (dbUser.role === 'super_admin' || dbUser.role === 'admin' || dbUser.role === 'director' || dbUser.role === 'system_engineer') {
         return next();
       }
 
-      const userSections = parseAllowedSections(dbUser.allowed_sections, dbUser.role);
+      const userSections = parseAllowedSections(dbUser.allowed_sections, dbUser.role, dbUser.username);
 
       if (
         Array.isArray(userSections) &&
@@ -161,19 +181,11 @@ export function requireSectionAccess(...allowedSectionIds) {
  */
 export async function requireDirectorOnly(req, res, next) {
   try {
-    if (!req.user || !req.user.id) {
-      return res.status(401).json({ success: false, message: 'يتطلب هذا الإجراء تسجيل الدخول' });
+    const auth = await fetchVerifiedActiveUser(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
     }
-
-    const { db } = getDb();
-    const dbUser = await db.get(
-      'SELECT id, username, rank_title, role, status FROM users WHERE id = ?',
-      [req.user.id]
-    );
-
-    if (!dbUser || dbUser.status !== 'active') {
-      return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
-    }
+    const dbUser = auth.dbUser;
 
     if (!isDirectorAccount(dbUser) && !isSystemEngineerAccount(dbUser)) {
       return res.status(403).json({

@@ -26,6 +26,7 @@ import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { isSystemEngineer } from '../utils/directorAccess';
 import { printDocumentInIframe } from '../utils/printHelper';
+import { escapeHtml } from '../utils/htmlSanitizer';
 import PushNotificationsPanel from './PushNotificationsPanel';
 import {
   ROLE_LABELS_AR,
@@ -219,19 +220,22 @@ export default function MonitoringSection({ user, onNavigateSection }) {
   };
 
   const handlePrintReport = () => {
-    const rowsHtml = filteredLogs.slice(0, 150).map((l, idx) => `
+    const rowsHtml = filteredLogs.slice(0, 150).map((l, idx) => {
+      const actorDisplay = l.actor_full_name ? `${l.actor_full_name} (${l.username})` : (l.username || 'system');
+      return `
       <tr>
         <td>${idx + 1}</td>
-        <td>${formatArabicDateTime(l.created_at)}</td>
-        <td>${l.actor_full_name ? `${l.actor_full_name} (${l.username})` : (l.username || 'system')}</td>
-        <td>${l.action || '-'}</td>
-        <td>${l.details || '-'}</td>
-        <td>${l.ip_address || '-'}</td>
+        <td>${escapeHtml(formatArabicDateTime(l.created_at))}</td>
+        <td>${escapeHtml(actorDisplay)}</td>
+        <td>${escapeHtml(l.action || '-')}</td>
+        <td>${escapeHtml(l.details || '-')}</td>
+        <td>${escapeHtml(l.ip_address || '-')}</td>
         <td style="color:${l.status === 'failed' ? '#b91c1c' : '#166534'};font-weight:700;">
           ${l.status === 'failed' ? 'تنبيه/فشل' : 'ناجح'}
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     const html = `
       <div dir="rtl" style="font-family:'Cairo',sans-serif;padding:18px;color:#0f172a;">

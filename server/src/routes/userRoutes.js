@@ -6,13 +6,13 @@ import {
   deleteUser,
   updateProfile
 } from '../controllers/userController.js';
-import { authenticateToken, requireAdmin } from '../middleware/authMiddleware.js';
+import { authenticateToken, requireActiveDbUser, requireAdmin } from '../middleware/authMiddleware.js';
 
 const router = Router();
 
 router.get('/', authenticateToken, requireAdmin, getAllUsers);
 router.post('/', authenticateToken, requireAdmin, createUser);
-router.put('/profile', authenticateToken, updateProfile);
+router.put('/profile', authenticateToken, requireActiveDbUser, updateProfile);
 router.put('/:id', authenticateToken, requireAdmin, updateUser);
 router.delete('/:id', authenticateToken, requireAdmin, deleteUser);
 

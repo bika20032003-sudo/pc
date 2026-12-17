@@ -22,46 +22,28 @@ import operationsRoutes from './routes/operationsRoutes.js';
 import decisionsRoutes from './routes/decisionsRoutes.js';
 import clinicRoutes from './routes/clinicRoutes.js';
 import monitoringRoutes from './routes/monitoringRoutes.js';
-import { authenticateToken } from './middleware/authMiddleware.js';
+import { authenticateToken, requireSectionAccess } from './middleware/authMiddleware.js';
 import { getDashboardLiveStats } from './controllers/dashboardController.js';
-import { writeAuditLog } from './utils/controllerUtils.js';
+import { writeAuditLog, isAllowedCorsOrigin } from './utils/controllerUtils.js';
 
 const app = express();
 const PORT = process.env.PORT || 5050;
 app.set('trust proxy', 1);
 
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:5050',
-  'http://127.0.0.1:5050',
-  'https://bika20032003-sudo.github.io',
-  'https://ubarighatroad.ly',
-  'http://ubarighatroad.ly',
-  'https://www.ubarighatroad.ly',
-  'http://www.ubarighatroad.ly'
-];
+const extraCorsOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow non-browser requests (curl, server-to-server, Electron, mobile)
-    if (!origin) return callback(null, true);
-
-    // Check against explicit allowed list, LAN IPs, or secure tunnel domains
-    const isPrivateLan = /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(origin);
-    const isAllowed =
-      allowedOrigins.includes(origin) ||
-      isPrivateLan ||
-      origin.endsWith('.ts.net') ||
-      origin.endsWith('.trycloudflare.com') ||
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1');
-
-    if (isAllowed) {
+    if (isAllowedCorsOrigin(origin, extraCorsOrigins)) {
       callback(null, true);
     } else {
       console.warn(`[CORS Blocked] Origin not allowed: ${origin}`);
-      callback(new Error('غير مصرح بهذا النطاق للوصول إلى خوادم وزارة الداخلية'));
+      const corsErr = new Error('غير مصرح بهذا النطاق للوصول إلى خوادم وزارة الداخلية');
+      corsErr.status = 403;
+      callback(corsErr);
     }
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -184,7 +166,7 @@ app.use('/api/operations', operationsRoutes);
 app.use('/api/decisions', decisionsRoutes);
 app.use('/api/clinic', clinicRoutes);
 app.use('/api/monitoring', monitoringRoutes);
-app.get('/api/dashboard/stats', authenticateToken, getDashboardLiveStats);
+app.get('/api/dashboard/stats', authenticateToken, requireSectionAccess('dashboard'), getDashboardLiveStats);
 
 // Health check route
 app.get('/api/health', (req, res) => {

@@ -46,6 +46,8 @@ import initialReferredMail from '../data/referred_mail_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
+import { isSafeAttachmentDataUrl } from '../utils/htmlSanitizer';
+import { inferAttachmentMime, normalizeDataUrlMime } from '../utils/attachmentStorage';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { useResumeSync } from '../utils/useResumeSync';
 import { getCurrentActorName } from '../utils/clientAudit';
@@ -248,8 +250,18 @@ function readFileAsDataUrl(file) {
     if (file.size > MAX_ATTACHMENT_BYTES) {
       return reject(new Error('حجم المرفق يتجاوز الحد المسموح (5 ميجابايت)'));
     }
+    const inferredMime = inferAttachmentMime(file);
+    if (!inferredMime) {
+      return reject(new Error('نوع الملف غير آمن أو غير مدعوم؛ يُسمح فقط بملفات PDF والصور المعتمدة ومستندات Word'));
+    }
     const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, data: String(reader.result || '') });
+    reader.onload = () => {
+      const normalized = normalizeDataUrlMime(String(reader.result || ''), inferredMime);
+      if (!isSafeAttachmentDataUrl(normalized)) {
+        return reject(new Error('صيغة الملف غير مدعومة؛ يُسمح بملفات PDF والصور (JPG/PNG/WebP/GIF) ومستندات Word'));
+      }
+      resolve({ name: file.name, data: normalized });
+    };
     reader.onerror = () => reject(new Error('تعذر قراءة الملف المرفق'));
     reader.readAsDataURL(file);
   });
@@ -674,6 +686,11 @@ export default function MailSection({ user, forceMembers = [] }) {
     if (!fileData) {
       setNotificationMsg(`ℹ️ الملف المرفق (${fileName}) مسجل بالاسم فقط بدون نسخة إلكترونية مرفوعة بعد`);
       setTimeout(() => setNotificationMsg(''), 4000);
+      return;
+    }
+    if (!isSafeAttachmentDataUrl(fileData)) {
+      setNotificationMsg('⚠️ تم حظر تنزيل هذا المرفق لأن صيغته غير مدرجة ضمن الصيغ الآمنة المعتمدة');
+      setTimeout(() => setNotificationMsg(''), 4500);
       return;
     }
     const link = document.createElement('a');

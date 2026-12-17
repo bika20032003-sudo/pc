@@ -9,8 +9,10 @@ import { normalizeArabicText } from '../utils/arabicUtils.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dbPath = path.resolve(__dirname, '../data/moi_system.db');
-const dataDir = path.dirname(dbPath);
+const dataDir = process.env.MOI_DATA_DIR
+  ? path.resolve(process.env.MOI_DATA_DIR)
+  : path.resolve(__dirname, '../data');
+const dbPath = path.join(dataDir, 'moi_system.db');
 
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -59,6 +61,7 @@ export async function initDatabase() {
         allowed_sections TEXT DEFAULT '["all"]',
         status TEXT DEFAULT 'active',
         avatar TEXT,
+        token_version INTEGER NOT NULL DEFAULT 1,
         last_login TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -71,6 +74,14 @@ export async function initDatabase() {
         updated_at TEXT DEFAULT (datetime('now', 'localtime'))
       );
     `);
+
+    try {
+      const userCols = await dbInstance.all('PRAGMA auth_db.table_info(users)');
+      const hasTokenVer = Array.isArray(userCols) && userCols.some((c) => c.name === 'token_version');
+      if (!hasTokenVer) {
+        await dbInstance.exec('ALTER TABLE auth_db.users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;');
+      }
+    } catch (_) {}
 
     // ترحيل أي حسابات موجودة سابقاً في moi_system.db إلى moi_accounts.db ثم إزالتها من قاعدة التشغيل
     try {

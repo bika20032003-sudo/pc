@@ -96,7 +96,8 @@ export async function login(req, res) {
         id: user.id,
         username: user.username,
         role: user.role,
-        badge_number: user.badge_number
+        badge_number: user.badge_number,
+        tv: Number(user.token_version ?? 1)
       },
       JWT_SECRET,
       { expiresIn: '7d' }
@@ -152,12 +153,16 @@ export async function getProfile(req, res) {
 
     const { db } = getDb();
     const user = await db.get(
-      'SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, COALESCE(token_version, 1) AS token_version FROM users WHERE id = ? LIMIT 1',
       [userId]
     );
 
     if (!user || user.status !== 'active') {
       return res.status(401).json({ success: false, message: 'الحساب موقوف أو غير موجود' });
+    }
+    const jwtTv = Number(req.user.tv ?? 1);
+    if (!Number.isFinite(jwtTv) || jwtTv !== Number(user.token_version ?? 1)) {
+      return res.status(401).json({ success: false, message: 'انتهت صلاحية الجلسة أو تم تسجيل الخروج مسبقاً، يرجى تسجيل الدخول مجدداً' });
     }
 
     const isDir = isDirectorAccount(user);
@@ -193,6 +198,10 @@ export async function logout(req, res) {
   try {
     const { db } = getDb();
     if (db && req.user) {
+      await db.run(
+        "UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now', 'localtime') WHERE id = ?",
+        [req.user.id]
+      );
       await writeAuditLog(db, {
         userId: req.user.id || null,
         username: req.user.username || 'system',

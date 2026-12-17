@@ -22,6 +22,7 @@ import {
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
+import { escapeHtml, sanitizePrintableUrl } from '../utils/htmlSanitizer';
 import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import {
@@ -137,10 +138,10 @@ export default function OfficerCardModal({
         </table>
         <div style="text-align: center; margin-bottom: 18px;">
           <h2 style="margin: 0; font-size: 17px; font-weight: 900; color: #b91c1c;">
-            قرار جزاء تأديبي رقم (${penalty.DecisionNumber || penalty.decision_number || '2026/ق.ت/01'})
+            قرار جزاء تأديبي رقم (${escapeHtml(penalty.DecisionNumber || penalty.decision_number || '2026/ق.ت/01')})
           </h2>
           <div style="font-size: 11px; color: #64748b; font-weight: 700; margin-top: 4px;">
-            تاريخ الإجراء: ${penalty.PenaltyDate || penalty.penalty_date || '---'} | قيد المنظومة: MOI-UBR-DISC-${penalty.PenaltyID}
+            تاريخ الإجراء: ${escapeHtml(penalty.PenaltyDate || penalty.penalty_date || '---')} | قيد المنظومة: MOI-UBR-DISC-${escapeHtml(penalty.PenaltyID)}
           </div>
         </div>
         <div style="line-height: 1.8; font-size: 12.5px; margin-bottom: 20px;">
@@ -149,24 +150,24 @@ export default function OfficerCardModal({
             <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
               <tr>
                 <td style="padding: 4px 8px; color: #64748b; width: 25%;">اسم المنتسب المعاقب:</td>
-                <td style="padding: 4px 8px; font-weight: 900; color: #0f172a;">${penalty.FullName || member.name}</td>
+                <td style="padding: 4px 8px; font-weight: 900; color: #0f172a;">${escapeHtml(penalty.FullName || member.name)}</td>
                 <td style="padding: 4px 8px; color: #64748b; width: 25%;">الرقم الوطني:</td>
-                <td style="padding: 4px 8px; font-weight: 800;">${penalty.NationalNumber || member.national_id || '---'}</td>
+                <td style="padding: 4px 8px; font-weight: 800;">${escapeHtml(penalty.NationalNumber || member.national_id || '---')}</td>
               </tr>
               <tr>
                 <td style="padding: 4px 8px; color: #64748b;">الرقم المالي:</td>
-                <td style="padding: 4px 8px; font-weight: 800; color: #0284c7;">${penalty.JobNumber || member.financial_number || member.job_number || '---'}</td>
+                <td style="padding: 4px 8px; font-weight: 800; color: #0284c7;">${escapeHtml(penalty.JobNumber || member.financial_number || member.job_number || '---')}</td>
                 <td style="padding: 4px 8px; color: #64748b;">الرقم العسكري:</td>
-                <td style="padding: 4px 8px; font-weight: 800;">${penalty.MilitaryNumber || member.military_number || '---'}</td>
+                <td style="padding: 4px 8px; font-weight: 800;">${escapeHtml(penalty.MilitaryNumber || member.military_number || '---')}</td>
               </tr>
             </table>
           </div>
           <div style="background: #fef2f2; border: 1.5px solid #fecaca; border-radius: 8px; padding: 12px; margin-bottom: 16px;">
             <div style="font-weight: 900; color: #991b1b; font-size: 13.5px; margin-bottom: 6px;">
-              مادة (1): تقرر توقيع جزاء [ ${penalty.PenaltyType} ] ${penalty.DeductionDays > 0 ? `بخصم (${penalty.DeductionDays}) أيام من المرتب الشهري` : ''}.
+              مادة (1): تقرر توقيع جزاء [ ${escapeHtml(penalty.PenaltyType)} ] ${Number(penalty.DeductionDays) > 0 ? `بخصم (${Number(penalty.DeductionDays)}) أيام من المرتب الشهري` : ''}.
             </div>
             <div style="font-size: 12px; color: #7f1d1d; font-weight: 700;">
-              <strong>الموجبات والأسباب القانونية:</strong> ${penalty.Reason || 'عدم الانضباط ومخالفة التعليمات'}
+              <strong>الموجبات والأسباب القانونية:</strong> ${escapeHtml(penalty.Reason || 'عدم الانضباط ومخالفة التعليمات')}
             </div>
           </div>
           <p style="margin: 0; font-size: 11.5px; color: #475569;">
@@ -181,6 +182,8 @@ export default function OfficerCardModal({
   // Dedicated Print Triggers ensuring single-page print
   const handlePrintCard = () => {
     setPrintTarget('card');
+    const safePhoto = sanitizePrintableUrl(currentPhoto, 'src');
+    const safeQr = sanitizePrintableUrl(qrCodeUrl, 'src');
     const cardHtml = `
       <div style="width: 100%; max-width: 520px; margin: 0 auto; font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #0f172a;">
         <!-- Sovereign State Header -->
@@ -246,8 +249,8 @@ export default function OfficerCardModal({
             <!-- Middle Credentials -->
             <div style="display: flex; gap: 12px; align-items: center; margin: 4px 0;">
               <div style="width: 76px; height: 96px; border-radius: 8px; border: 1.5px solid #1e3a8a; overflow: hidden; flex-shrink: 0; background: #f8fafc; display: flex; align-items: center; justify-content: center;">
-                ${currentPhoto ? `
-                  <img src="${currentPhoto}" alt="${member.name}" style="width: 100%; height: 100%; object-fit: cover;" />
+                ${safePhoto ? `
+                  <img src="${escapeHtml(safePhoto)}" alt="${escapeHtml(member.name)}" style="width: 100%; height: 100%; object-fit: cover;" />
                 ` : `
                   <div style="text-align: center; color: #64748b; font-size: 8.5px; font-weight: 800;">
                     <div style="font-size: 22px;">🛡️</div>
@@ -260,47 +263,47 @@ export default function OfficerCardModal({
                 <div style="margin-bottom: 4px;">
                   <div style="font-size: 8px; color: #64748b; font-weight: 700;">الاسم الرباعي واللقب:</div>
                   <div style="font-size: 14.5px; font-weight: 900; color: #0f172a; line-height: 1.2;">
-                    ${member.name || '---'}
+                    ${escapeHtml(member.name || '---')}
                   </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px;">
                   <div style="background: #f8fafc; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">
                     <span style="font-size: 7.5px; color: #64748b; font-weight: 700;">الرتبة: </span>
-                    <span style="font-size: 11px; font-weight: 900; color: #1e3a8a;">${officerRank}</span>
+                    <span style="font-size: 11px; font-weight: 900; color: #1e3a8a;">${escapeHtml(officerRank)}</span>
                   </div>
                   <div style="background: #f8fafc; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">
                     <span style="font-size: 7.5px; color: #64748b; font-weight: 700;">التصنيف: </span>
-                    <span style="font-size: 10.5px; font-weight: 900; color: #0f172a;">${member.type || 'كادر شرطة نظامي'}</span>
+                    <span style="font-size: 10.5px; font-weight: 900; color: #0f172a;">${escapeHtml(member.type || 'كادر شرطة نظامي')}</span>
                   </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px;">
                   <div style="background: #f8fafc; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">
                     <span style="font-size: 7.5px; color: #64748b; font-weight: 700;">الرقم المالي: </span>
-                    <span style="font-size: 11px; font-weight: 900; color: #0284c7; direction: ltr; display: inline-block;">${financialId}</span>
+                    <span style="font-size: 11px; font-weight: 900; color: #0284c7; direction: ltr; display: inline-block;">${escapeHtml(financialId)}</span>
                   </div>
                   <div style="background: #f8fafc; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">
                     <span style="font-size: 7.5px; color: #64748b; font-weight: 700;">الرقم الوطني: </span>
-                    <span style="font-size: 10.5px; font-weight: 900; color: #0f172a; direction: ltr; display: inline-block;">${member.national_id || '---'}</span>
+                    <span style="font-size: 10.5px; font-weight: 900; color: #0f172a; direction: ltr; display: inline-block;">${escapeHtml(member.national_id || '---')}</span>
                   </div>
                 </div>
 
                 <div style="background: #f8fafc; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between;">
                   <div>
                     <span style="font-size: 7.5px; color: #64748b; font-weight: 700;">التبعية: </span>
-                    <span style="font-size: 10px; font-weight: 800; color: #1e293b;">${member.department || 'مديرية أمن أوباري'}</span>
+                    <span style="font-size: 10px; font-weight: 800; color: #1e293b;">${escapeHtml(member.department || 'مديرية أمن أوباري')}</span>
                   </div>
                   <div style="text-align: left; padding-right: 6px; border-right: 1px solid #e2e8f0;">
                     <span style="font-size: 7px; color: #dc2626; font-weight: 800;">فصيلة الدم: </span>
-                    <span style="font-size: 11px; font-weight: 900; color: #dc2626;">${member.blood_type || 'O+'}</span>
+                    <span style="font-size: 11px; font-weight: 900; color: #dc2626;">${escapeHtml(member.blood_type || 'O+')}</span>
                   </div>
                 </div>
               </div>
 
-              ${qrCodeUrl ? `
+              ${safeQr ? `
                 <div style="width: 64px; height: 64px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;">
-                  <img src="${qrCodeUrl}" alt="QR" style="width: 54px; height: 54px;" />
+                  <img src="${escapeHtml(safeQr)}" alt="QR" style="width: 54px; height: 54px;" />
                   <span style="font-size: 6px; color: #64748b; font-weight: 800;">رمز التحقق</span>
                 </div>
               ` : ''}
@@ -309,7 +312,7 @@ export default function OfficerCardModal({
             <!-- Footer -->
             <div style="border-top: 1px solid #e2e8f0; padding-top: 3px; display: flex; align-items: center; justify-content: space-between; font-size: 8px; color: #475569; font-weight: 700;">
               <div>تاريخ الإصدار: 2024م • سارية حتى: 2029م</div>
-              <div style="font-family: monospace; font-size: 9px; color: #1e3a8a; font-weight: 800;">*UBR-MOI-${financialId}*</div>
+              <div style="font-family: monospace; font-size: 9px; color: #1e3a8a; font-weight: 800;">*UBR-MOI-${escapeHtml(financialId)}*</div>
               <div></div>
             </div>
           </div>
@@ -370,6 +373,7 @@ export default function OfficerCardModal({
 
   const handlePrintDossier = () => {
     setPrintTarget('dossier');
+    const safePhoto = sanitizePrintableUrl(currentPhoto, 'src');
     const dossierHtml = `
       <div style="max-width: 760px; margin: 0 auto; font-family: 'Cairo', Arial, sans-serif; direction: rtl; color: #0f172a;">
         <table style="width: 100%; border-collapse: collapse; border-bottom: 2.5px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 12px;">
@@ -403,8 +407,8 @@ export default function OfficerCardModal({
           <tr>
             <td style="width: 90px; padding: 10px; text-align: center; vertical-align: middle; border-left: 1px solid #cbd5e1;">
               <div style="width: 80px; height: 100px; border-radius: 6px; border: 1.5px solid #1e3a8a; overflow: hidden; background: #ffffff; margin: 0 auto;">
-                ${currentPhoto ? `
-                  <img src="${currentPhoto}" alt="${member.name}" style="width: 100%; height: 100%; object-fit: cover;" />
+                ${safePhoto ? `
+                  <img src="${escapeHtml(safePhoto)}" alt="${escapeHtml(member.name)}" style="width: 100%; height: 100%; object-fit: cover;" />
                 ` : `
                   <div style="text-align: center; color: #64748b; font-size: 9px; padding-top: 25px;">
                     <div style="font-size: 24px;">🛡️</div>
@@ -417,21 +421,21 @@ export default function OfficerCardModal({
               <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                 <tr>
                   <td style="padding: 3px; color: #64748b;">الاسم الرباعي:</td>
-                  <td style="padding: 3px; font-size: 14px; font-weight: 900; color: #0f172a;">${member.name}</td>
+                  <td style="padding: 3px; font-size: 14px; font-weight: 900; color: #0f172a;">${escapeHtml(member.name)}</td>
                   <td style="padding: 3px; color: #64748b;">الرتبة / الوظيفة:</td>
-                  <td style="padding: 3px; font-weight: 800; color: #1e3a8a;">${officerRank}</td>
+                  <td style="padding: 3px; font-weight: 800; color: #1e3a8a;">${escapeHtml(officerRank)}</td>
                 </tr>
                 <tr>
                   <td style="padding: 3px; color: #64748b;">الرقم المالي:</td>
-                  <td style="padding: 3px; font-weight: 900; color: #0284c7; font-family: monospace;">${financialId}</td>
+                  <td style="padding: 3px; font-weight: 900; color: #0284c7; font-family: monospace;">${escapeHtml(financialId)}</td>
                   <td style="padding: 3px; color: #64748b;">الرقم الوطني:</td>
-                  <td style="padding: 3px; font-weight: 900; color: #0f172a; font-family: monospace;">${member.national_id || '---'}</td>
+                  <td style="padding: 3px; font-weight: 900; color: #0f172a; font-family: monospace;">${escapeHtml(member.national_id || '---')}</td>
                 </tr>
                 <tr>
                   <td style="padding: 3px; color: #64748b;">جهة العمل:</td>
-                  <td style="padding: 3px; font-weight: 800;">${member.department || 'مديرية أمن أوباري'}</td>
+                  <td style="padding: 3px; font-weight: 800;">${escapeHtml(member.department || 'مديرية أمن أوباري')}</td>
                   <td style="padding: 3px; color: #64748b;">الوضع الوظيفي:</td>
-                  <td style="padding: 3px; font-weight: 800; color: #16a34a;">${statusLabel}</td>
+                  <td style="padding: 3px; font-weight: 800; color: #16a34a;">${escapeHtml(statusLabel)}</td>
                 </tr>
               </table>
             </td>
@@ -444,15 +448,15 @@ export default function OfficerCardModal({
           </tr>
           <tr>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b; width: 25%;">جهة العمل / المركز:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.department || 'مركز شرطة أوباري المدينة'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.department || 'مركز شرطة أوباري المدينة')}</td>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b; width: 25%;">تاريخ المباشرة:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.start_date || '---'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.start_date || '---')}</td>
           </tr>
           <tr>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b;">قرار وتاريخ التعيين:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.appointment_decision || '---'} ${member.appointment_date ? `(${member.appointment_date})` : ''}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.appointment_decision || '---')} ${member.appointment_date ? `(${escapeHtml(member.appointment_date)})` : ''}</td>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b;">قرار وتاريخ آخر ترقية:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.last_promotion_decision || '---'} ${member.last_promotion_date ? `(${member.last_promotion_date})` : ''}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.last_promotion_decision || '---')} ${member.last_promotion_date ? `(${escapeHtml(member.last_promotion_date)})` : ''}</td>
           </tr>
         </table>
 
@@ -462,15 +466,15 @@ export default function OfficerCardModal({
           </tr>
           <tr>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b; width: 25%;">اسم المصرف والفرع:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.bank_name || 'الصحاري'} - ${member.bank_branch || 'فرع أوباري'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.bank_name || 'الصحاري')} - ${escapeHtml(member.bank_branch || 'فرع أوباري')}</td>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b; width: 25%;">رقم الحساب المصرفي:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800; font-family: monospace;">${member.account_number || '---'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800; font-family: monospace;">${escapeHtml(member.account_number || '---')}</td>
           </tr>
           <tr>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b;">المرتب الأساسي:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800; color: #16a34a;">${member.basic_salary ? `${member.basic_salary} د.ل` : '2,200 د.ل'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800; color: #16a34a;">${member.basic_salary ? `${escapeHtml(member.basic_salary)} د.ل` : '2,200 د.ل'}</td>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b;">فصيلة الدم واللياقة:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.blood_type || 'O+'} (${member.diseases || 'سليم ولائق'})</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.blood_type || 'O+')} (${escapeHtml(member.diseases || 'سليم ولائق')})</td>
           </tr>
         </table>
 
@@ -480,15 +484,15 @@ export default function OfficerCardModal({
           </tr>
           <tr>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b; width: 25%;">اسم الأم:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.mother_name || '---'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.mother_name || '---')}</td>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b; width: 25%;">تاريخ ومكان الميلاد:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.birth_date || '---'} (${member.birth_place || 'أوباري'})</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.birth_date || '---')} (${escapeHtml(member.birth_place || 'أوباري')})</td>
           </tr>
           <tr>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b;">الحالة الاجتماعية:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.marital_status || 'متزوج'} ${member.children_count ? `(الأبناء: ${member.children_count})` : ''}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.marital_status || 'متزوج')} ${member.children_count ? `(الأبناء: ${escapeHtml(member.children_count)})` : ''}</td>
             <td style="padding: 5px; border: 1px solid #cbd5e1; color: #64748b;">رقم الهاتف والإقامة:</td>
-            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${member.phone || '---'} - ${member.residence || 'أوباري المدينة'}</td>
+            <td style="padding: 5px; border: 1px solid #cbd5e1; font-weight: 800;">${escapeHtml(member.phone || '---')} - ${escapeHtml(member.residence || 'أوباري المدينة')}</td>
           </tr>
         </table>
       </div>
@@ -516,25 +520,25 @@ export default function OfficerCardModal({
           <table style="width: 100%; border-collapse: collapse; border: 1.5px solid #000000; font-size: 13px; margin-bottom: 16px;">
             <tr style="background: #f8fafc;">
               <td style="padding: 9px 12px; border: 1px solid #000000; width: 25%; font-weight: 800; color: #475569;">الاسم الرباعي:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #0f172a; font-size: 14px;" colspan="3">${member.name}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #0f172a; font-size: 14px;" colspan="3">${escapeHtml(member.name)}</td>
             </tr>
             <tr>
               <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800; color: #475569;">الرتبة والصفة:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #1e3a8a;">${member.rank || member.job_title || 'عضو هيئة شرطة'}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #1e3a8a;">${escapeHtml(member.rank || member.job_title || 'عضو هيئة شرطة')}</td>
               <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800; color: #475569; width: 25%;">الرقم المالي:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; font-family: monospace; color: #0284c7;">${member.financial_number || member.job_number || '---'}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; font-family: monospace; color: #0284c7;">${escapeHtml(member.financial_number || member.job_number || '---')}</td>
             </tr>
             <tr style="background: #f8fafc;">
               <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800; color: #475569;">الرقم الوطني:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; font-family: monospace;">${member.national_id || '---'}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; font-family: monospace;">${escapeHtml(member.national_id || '---')}</td>
               <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800; color: #475569;">جهة العمل والتبعية:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #1e3a8a;">${member.department || 'مديرية أمن أوباري'}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #1e3a8a;">${escapeHtml(member.department || 'مديرية أمن أوباري')}</td>
             </tr>
             <tr>
               <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800; color: #475569;">الحالة الوظيفية:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #16a34a;">${member.job_status || 'على رأس العمل'}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 900; color: #16a34a;">${escapeHtml(member.job_status || 'على رأس العمل')}</td>
               <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800; color: #475569;">تاريخ التعيين والمباشرة:</td>
-              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800;">${member.appointment_date || member.start_date || 'مسجل بالقوة الرسمية'}</td>
+              <td style="padding: 9px 12px; border: 1px solid #000000; font-weight: 800;">${escapeHtml(member.appointment_date || member.start_date || 'مسجل بالقوة الرسمية')}</td>
             </tr>
           </table>
           <p style="margin-bottom: 12px;">

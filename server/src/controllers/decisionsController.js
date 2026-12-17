@@ -1,6 +1,6 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { sendServerError, syncJsonPaths, writeAuditLog } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, writeAuditLog, sanitizeUploadFilename, validateUploadedAttachment } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -18,9 +18,6 @@ const ALLOWED_STATUSES = [
   'تم التنفيذ',
   'ملغى'
 ];
-
-const MAX_ATTACHMENT_LENGTH = 16000000;
-const ALLOWED_ATTACHMENT_RE = /^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,/i;
 
 function normalizeDecisionRow(row) {
   if (!row) return null;
@@ -44,19 +41,6 @@ function normalizeDecisionRow(row) {
     created_at: row.created_at || '',
     updated_at: row.updated_at || ''
   };
-}
-
-function validateAttachment(attachmentData) {
-  if (attachmentData === undefined) return { ok: true, value: undefined };
-  const trimmed = String(attachmentData || '').trim();
-  if (!trimmed) return { ok: true, value: '' };
-  if (trimmed.length > MAX_ATTACHMENT_LENGTH) {
-    return { ok: false, message: 'حجم الملف المرفق يتجاوز الحد المسموح به (10 ميجابايت كحد أقصى)' };
-  }
-  if (!ALLOWED_ATTACHMENT_RE.test(trimmed)) {
-    return { ok: false, message: 'صيغة المرفق غير مدعومة؛ يُسمح بملفات PDF والصور (JPG/PNG/WebP) ومستندات Word' };
-  }
-  return { ok: true, value: trimmed };
 }
 
 async function syncDecisionsJson(db) {
@@ -152,8 +136,8 @@ export async function createDecision(req, res) {
     const rawStatus = String(body.status || 'عاجل (لم ينفذ بعد)').trim();
     const status = ALLOWED_STATUSES.includes(rawStatus) ? rawStatus : 'عاجل (لم ينفذ بعد)';
     const content = String(body.content || '').trim();
-    const attachmentName = String(body.attachment_name || '').trim();
-    const attachmentType = String(body.attachment_type || '').trim();
+    const attachmentName = sanitizeUploadFilename(body.attachment_name || '');
+    const rawAttachmentType = sanitizeUploadFilename(body.attachment_type || '');
 
     if (!decisionNumber) {
       return res.status(400).json({ success: false, message: 'يرجى إدخال رقم القرار' });
@@ -162,10 +146,11 @@ export async function createDecision(req, res) {
       return res.status(400).json({ success: false, message: 'يرجى إدخال موضوع القرار وفحواه' });
     }
 
-    const attCheck = validateAttachment(body.attachment_data ?? '');
+    const attCheck = validateUploadedAttachment(body.attachment_data ?? '', 10 * 1024 * 1024, 10);
     if (!attCheck.ok) {
       return res.status(400).json({ success: false, message: attCheck.message });
     }
+    const attachmentType = attCheck.mime || rawAttachmentType;
 
     const { db } = getDb();
     const createdBy = req.user?.full_name || req.user?.username || 'admin';
@@ -238,20 +223,23 @@ export async function updateDecision(req, res) {
     const content = body.content !== undefined ? String(body.content).trim() : existing.content;
     const attachmentName = body.attachment_removed
       ? ''
-      : (body.attachment_name !== undefined ? String(body.attachment_name).trim() : existing.attachment_name);
-    const attachmentType = body.attachment_removed
+      : (body.attachment_name !== undefined ? sanitizeUploadFilename(body.attachment_name) : existing.attachment_name);
+    let attachmentType = body.attachment_removed
       ? ''
-      : (body.attachment_type !== undefined ? String(body.attachment_type).trim() : existing.attachment_type);
+      : (body.attachment_type !== undefined ? sanitizeUploadFilename(body.attachment_type) : existing.attachment_type);
 
     if (!decisionNumber || !subject) {
       return res.status(400).json({ success: false, message: 'رقم القرار وموضوع القرار مطلوبان' });
     }
 
     const attCheck = body.attachment_removed
-      ? { ok: true, value: '' }
-      : validateAttachment(body.attachment_data);
+      ? { ok: true, value: '', mime: '' }
+      : validateUploadedAttachment(body.attachment_data, 10 * 1024 * 1024, 10);
     if (!attCheck.ok) {
       return res.status(400).json({ success: false, message: attCheck.message });
+    }
+    if (attCheck.mime) {
+      attachmentType = attCheck.mime;
     }
     const attachmentData = attCheck.value !== undefined ? attCheck.value : existing.attachment_data;
 

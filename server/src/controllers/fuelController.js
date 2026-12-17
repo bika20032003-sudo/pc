@@ -1,5 +1,5 @@
 import { getDb } from '../config/db.js';
-import { sendServerError, syncJsonPaths, writeAuditLog, logActorChange } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, writeAuditLog, logActorChange, parseBoundedFloat } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -58,10 +58,11 @@ export async function addFuelShipment(req, res) {
   const { db } = getDb();
   try {
     const { station = 'المحطة الرئيسية', fuel_type = 'بنزين 95 ممتاز', quantity, supplier, date } = req.body;
-    const qty = Number(quantity);
-    if (!qty || qty <= 0) {
-      return res.status(400).json({ success: false, message: 'يرجى إدخال كمية شحنة صحيحة باللتر' });
+    const qtyCheck = parseBoundedFloat(quantity, 0.01, 1000000, null, 'يرجى إدخال كمية شحنة صحيحة بين 0.01 و 1,000,000 لتر');
+    if (!qtyCheck.ok || qtyCheck.value === null) {
+      return res.status(400).json({ success: false, message: qtyCheck.message || 'يرجى إدخال كمية شحنة صحيحة باللتر' });
     }
+    const qty = qtyCheck.value;
 
     const validStation = station === 'المحطة الفرعية' ? 'المحطة الفرعية' : 'المحطة الرئيسية';
     const col = validStation === 'المحطة الفرعية' ? 'sub_balance' : 'main_balance';
@@ -174,10 +175,18 @@ export async function dispenseFuel(req, res) {
       notes = ''
     } = req.body;
 
-    const amount = Number(liters);
-    if (!amount || amount <= 0) {
-      return res.status(400).json({ success: false, message: 'يرجى تحديد كمية الوقود المنصرفة باللتر' });
+    const amountCheck = parseBoundedFloat(liters, 0.01, 50000, null, 'كمية الوقود المنصرفة يجب أن تكون بين 0.01 و 50,000 لتر');
+    if (!amountCheck.ok || amountCheck.value === null) {
+      return res.status(400).json({ success: false, message: amountCheck.message || 'يرجى تحديد كمية الوقود المنصرفة باللتر' });
     }
+    const amount = amountCheck.value;
+
+    const odoCheck = parseBoundedFloat(odometer, 0, 10000000, 0, 'قراءة العداد يجب أن تكون رقماً غير سالب لا يتجاوز 10,000,000');
+    if (!odoCheck.ok) {
+      return res.status(400).json({ success: false, message: odoCheck.message });
+    }
+    const cleanOdometer = odoCheck.value;
+    const validStation = station === 'المحطة الفرعية' ? 'المحطة الفرعية' : 'المحطة الرئيسية';
 
     // جلب بيانات المركبة ومالكها تلقائياً من جدول السيارات إذا توفرت
     let matchedVehicle = null;
@@ -198,14 +207,14 @@ export async function dispenseFuel(req, res) {
 
     await db.run('BEGIN TRANSACTION;');
     const tank = await db.get('SELECT * FROM fuel_tanks WHERE id = 1');
-    const isSub = station === 'المحطة الفرعية';
+    const isSub = validStation === 'المحطة الفرعية';
     const available = isSub ? Number(tank?.sub_balance || 0) : Number(tank?.main_balance || 0);
 
     if (amount > available) {
       await db.run('ROLLBACK;');
       return res.status(400).json({
         success: false,
-        message: `الرصيد المتاح في ${station} (${available.toLocaleString('ar-LY')} لتر) لا يكفي لصرف ${amount} لتر`
+        message: `الرصيد المتاح في ${validStation} (${available.toLocaleString('ar-LY')} لتر) لا يكفي لصرف ${amount} لتر`
       });
     }
 
@@ -226,7 +235,7 @@ export async function dispenseFuel(req, res) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         voucherNo,
-        station,
+        validStation,
         finalPlate,
         finalDriver,
         finalOwner,
@@ -236,7 +245,7 @@ export async function dispenseFuel(req, res) {
         finalYear,
         finalFuel,
         amount,
-        Number(odometer) || 0,
+        cleanOdometer,
         balanceBefore,
         balanceAfter,
         txDate,
@@ -256,7 +265,7 @@ export async function dispenseFuel(req, res) {
       username: req.user?.username || 'system',
       action: 'صرف وقود وإصدار واصل',
       ipAddress: req.ip,
-      details: `${voucherNo} | لوحة ${finalPlate} (${finalDriver}) | ${amount} لتر من ${station} (المتبقي: ${balanceAfter} لتر)`
+      details: `${voucherNo} | لوحة ${finalPlate} (${finalDriver}) | ${amount} لتر من ${validStation} (المتبقي: ${balanceAfter} لتر)`
     });
     await logActorChange(db, req, 'إصدار واصل صرف وقود', `${voucherNo} - لوحة ${finalPlate} (${amount} لتر)`);
 

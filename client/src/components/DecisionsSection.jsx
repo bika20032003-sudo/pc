@@ -24,6 +24,7 @@ import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { useResumeSync } from '../utils/useResumeSync';
 import { normalizeArabicText } from '../utils/arabicUtils';
+import { isSafeAttachmentDataUrl, isSafeRasterImageDataUrl } from '../utils/htmlSanitizer';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
 import {
   saveDecisionAttachmentLocal,
@@ -974,7 +975,7 @@ export default function DecisionsSection({ user = {} }) {
                   boxShadow: '0 2px 8px rgba(22, 163, 74, 0.08)'
                 }}
               >
-                {String(form.attachment_data || '').startsWith('data:image/') ? (
+                {isSafeRasterImageDataUrl(form.attachment_data) ? (
                   <img
                     src={form.attachment_data}
                     alt={form.attachment_name}
@@ -1481,48 +1482,48 @@ export default function DecisionsSection({ user = {} }) {
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {(previewAttachment.blobUrl || previewAttachment.attachment_data) && (
-                  <>
-                    <a
-                      href={previewAttachment.blobUrl || previewAttachment.attachment_data}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        background: '#1e3a8a',
-                        color: '#ffffff',
-                        textDecoration: 'none',
-                        fontSize: '11.5px',
-                        fontWeight: 800
-                      }}
-                    >
-                      <ExternalLink size={13} />
-                      <span>فتح بحجم كامل</span>
-                    </a>
-                    <a
-                      href={previewAttachment.blobUrl || previewAttachment.attachment_data}
-                      download={previewAttachment.attachment_name || `قرار_${previewAttachment.decision_number}`}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        background: '#047857',
-                        color: '#ffffff',
-                        textDecoration: 'none',
-                        fontSize: '11.5px',
-                        fontWeight: 800
-                      }}
-                    >
-                      <Download size={13} />
-                      <span>تنزيل</span>
-                    </a>
-                  </>
+                {previewAttachment.blobUrl && (
+                  <a
+                    href={previewAttachment.blobUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      background: '#1e3a8a',
+                      color: '#ffffff',
+                      textDecoration: 'none',
+                      fontSize: '11.5px',
+                      fontWeight: 800
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>فتح بحجم كامل</span>
+                  </a>
+                )}
+                {(previewAttachment.blobUrl || isSafeAttachmentDataUrl(previewAttachment.attachment_data)) && (
+                  <a
+                    href={previewAttachment.blobUrl || previewAttachment.attachment_data}
+                    download={previewAttachment.attachment_name || `قرار_${previewAttachment.decision_number}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      background: '#047857',
+                      color: '#ffffff',
+                      textDecoration: 'none',
+                      fontSize: '11.5px',
+                      fontWeight: 800
+                    }}
+                  >
+                    <Download size={13} />
+                    <span>تنزيل</span>
+                  </a>
                 )}
                 <button
                   type="button"
@@ -1534,13 +1535,13 @@ export default function DecisionsSection({ user = {} }) {
               </div>
             </div>
             <div style={{ padding: '16px', overflow: 'auto', flex: 1, textAlign: 'center', background: '#f8fafc' }}>
-              {String(previewAttachment.attachment_data || '').startsWith('data:application/pdf') ? (
+              {String(previewAttachment.attachment_data || '').startsWith('data:application/pdf;base64,') && previewAttachment.blobUrl ? (
                 <iframe
-                  src={previewAttachment.blobUrl || previewAttachment.attachment_data}
+                  src={previewAttachment.blobUrl}
                   title="مرفق القرار"
                   style={{ width: '100%', height: '70vh', border: '1px solid #cbd5e1', borderRadius: '8px', background: '#ffffff' }}
                 />
-              ) : String(previewAttachment.attachment_data || '').startsWith('data:image/') ? (
+              ) : isSafeRasterImageDataUrl(previewAttachment.attachment_data) ? (
                 <img
                   src={previewAttachment.blobUrl || previewAttachment.attachment_data}
                   alt="مرفق القرار"

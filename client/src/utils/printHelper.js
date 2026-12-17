@@ -3,6 +3,8 @@
 // Completely decouples print rendering from main app DOM (#root, tables, sidebars)
 // Prevents browser multi-page spill, ghost margins, or blank page bugs.
 
+import { escapeHtml, sanitizePrintableHtml } from './htmlSanitizer.js';
+
 let cachedLogoBase64 = '';
 async function getLogoBase64Lazy() {
   if (cachedLogoBase64) return cachedLogoBase64;
@@ -20,7 +22,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
       existing.remove();
     }
 
-    let sanitizedHtml = contentHtml;
+    let sanitizedHtml = sanitizePrintableHtml(contentHtml);
     if (sanitizedHtml.includes('moi-logo.png')) {
       const logoB64 = await getLogoBase64Lazy();
       if (logoB64) {
@@ -39,6 +41,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
 
     const iframe = document.createElement('iframe');
     iframe.id = 'moi-print-isolated-iframe';
+    iframe.setAttribute('sandbox', 'allow-same-origin allow-modals');
     // Render offscreen at genuine A4 viewport width so Chromium computes tables/flexbox cleanly without 10px clipping
     iframe.style.position = 'fixed';
     iframe.style.left = '-12000px';
@@ -72,8 +75,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
       <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8" />
-        <base href="${baseHref}" />
-        <title>${documentTitle}</title>
+        <base href="${escapeHtml(baseHref)}" />
+        <title>${escapeHtml(documentTitle)}</title>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800;900&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">

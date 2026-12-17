@@ -10,7 +10,7 @@ import { authenticateToken, requireAdmin, requireSectionAccess } from '../middle
 
 const router = express.Router();
 
-router.get('/', authenticateToken, getVehicleList);
+router.get('/', authenticateToken, requireSectionAccess('vehicles', 'fuel'), getVehicleList);
 router.post('/replace', authenticateToken, requireAdmin, replaceVehicleList);
 router.post('/', authenticateToken, requireSectionAccess('vehicles'), createVehicle);
 router.put('/:id', authenticateToken, requireSectionAccess('vehicles'), updateVehicle);

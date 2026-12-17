@@ -44,6 +44,9 @@ function handleAuthRoutes($method, $subPath) {
             ), 400);
         }
 
+        $rateBuckets = buildAuthRateLimitBuckets('login', $identifier);
+        enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول لهذا الحساب. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
+
         $pdo = getDbConnection();
         $normId = normalizeArabicText($identifier);
 
@@ -99,6 +102,7 @@ function handleAuthRoutes($method, $subPath) {
         }
 
         if (!$user) {
+            recordPhpRateLimitFailure($rateBuckets);
             writeAuditLog($pdo, array(
                 'userId' => null,
                 'username' => $identifier ?: 'unknown',
@@ -123,6 +127,7 @@ function handleAuthRoutes($method, $subPath) {
         }
 
         if (!$matches) {
+            recordPhpRateLimitFailure($rateBuckets);
             writeAuditLog($pdo, array(
                 'userId' => (int)$user['id'],
                 'username' => $user['username'],
@@ -136,11 +141,14 @@ function handleAuthRoutes($method, $subPath) {
             ), 401);
         }
 
+        clearPhpRateLimitFailures($rateBuckets);
+
         $token = signJwtToken(array(
             'id' => (int)$user['id'],
             'username' => $user['username'],
             'role' => $user['role'],
-            'badge_number' => $user['badge_number']
+            'badge_number' => $user['badge_number'],
+            'tv' => isset($user['token_version']) ? (int)$user['token_version'] : 1
         ), 604800);
 
         $nowIso = gmdate('c');
@@ -179,12 +187,16 @@ function handleAuthRoutes($method, $subPath) {
     if ($subPath === '/me' && $method === 'GET') {
         $jwtUser = requireApiAuth();
         $pdo = getDbConnection();
-        $stmt = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login FROM users WHERE id = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, username, email, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar, last_login, COALESCE(token_version, 1) AS token_version FROM users WHERE id = ? LIMIT 1');
         $stmt->execute(array((int)$jwtUser['id']));
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$user || $user['status'] !== 'active') {
             jsonResponse(array('success' => false, 'message' => 'الحساب موقوف أو غير موجود'), 401);
+        }
+        $jwtTv = isset($jwtUser['tv']) ? (int)$jwtUser['tv'] : 1;
+        if ($jwtTv !== (int)$user['token_version']) {
+            jsonResponse(array('success' => false, 'message' => 'انتهت صلاحية الجلسة أو تم تسجيل الخروج مسبقاً، يرجى تسجيل الدخول مجدداً'), 401);
         }
 
         jsonResponse(array(
@@ -213,9 +225,12 @@ function handleAuthRoutes($method, $subPath) {
     if ($subPath === '/logout' && $method === 'POST') {
         $jwtUser = requireApiAuth();
         $pdo = getDbConnection();
+        $actor = requireActiveDbUser($pdo, $jwtUser);
+        $pdo->prepare("UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now', 'localtime') WHERE id = ?")
+            ->execute(array((int)$actor['id']));
         writeAuditLog($pdo, array(
-            'userId' => (int)$jwtUser['id'],
-            'username' => isset($jwtUser['username']) ? $jwtUser['username'] : 'system',
+            'userId' => (int)$actor['id'],
+            'username' => isset($actor['username']) ? $actor['username'] : 'system',
             'action' => 'تسجيل خروج',
             'status' => 'success',
             'details' => 'قام المستخدم بتسجيل الخروج من المنظومة'

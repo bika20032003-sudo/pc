@@ -1,6 +1,13 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { sendServerError, writeAuditLog, logActorChange, parsePagination } from '../utils/controllerUtils.js';
+import {
+  sendServerError,
+  writeAuditLog,
+  logActorChange,
+  parsePagination,
+  sanitizeUploadFilename,
+  validateUploadedAttachment
+} from '../utils/controllerUtils.js';
 
 function formatMailRow(item) {
   if (!item) return item;
@@ -185,6 +192,12 @@ export async function createMail(req, res) {
       });
     }
 
+    const attCheck = validateUploadedAttachment(attachment_data ?? '', 5 * 1024 * 1024, 5);
+    if (!attCheck.ok) {
+      return res.status(400).json({ success: false, message: attCheck.message });
+    }
+    const cleanAttName = sanitizeUploadFilename(attachment_name || '');
+
     const { db } = getDb();
 
     // احتساب رقم القيد التلقائي والكود بالاعتماد على أعلى معرف لمنع التكرار عند الحذف
@@ -232,8 +245,8 @@ export async function createMail(req, res) {
       receiver_employee || '',
       print_employee || (req.user?.full_name || 'عبدالصمد'),
       status,
-      attachment_name || '',
-      attachment_data || '',
+      cleanAttName,
+      attCheck.value || '',
       letter_body || '',
       serializedCc,
       signer_name,
@@ -326,6 +339,16 @@ export async function updateMail(req, res) {
       });
     }
 
+    const attCheck = attachment_data !== undefined && attachment_data !== null
+      ? validateUploadedAttachment(attachment_data, 5 * 1024 * 1024, 5)
+      : { ok: true, value: undefined };
+    if (!attCheck.ok) {
+      return res.status(400).json({ success: false, message: attCheck.message });
+    }
+    const cleanAttName = attachment_name !== undefined && attachment_name !== null
+      ? sanitizeUploadFilename(attachment_name)
+      : null;
+
     const serializedCc = cc_list !== undefined
       ? (Array.isArray(cc_list) ? JSON.stringify(cc_list) : cc_list)
       : existing.cc_list;
@@ -381,8 +404,8 @@ export async function updateMail(req, res) {
       receiver_employee ?? null,
       print_employee ?? null,
       status ?? null,
-      attachment_name ?? null,
-      attachment_data ?? null,
+      cleanAttName,
+      attCheck.value !== undefined ? attCheck.value : null,
       letter_body ?? null,
       serializedCc,
       signer_name ?? null,

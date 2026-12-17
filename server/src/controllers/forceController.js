@@ -1,7 +1,7 @@
 import { getDb } from '../config/db.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { safeWriteJsonAsync } from '../utils/fileUtils.js';
-import { sendServerError, syncJsonPaths, parsePagination, sanitizeDigits, logActorChange } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, parsePagination, sanitizeDigits, logActorChange, validateUploadedImageDataUrl } from '../utils/controllerUtils.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -83,6 +83,7 @@ async function flushJsonSync() {
 }
 
 function scheduleJsonSync(id, updates) {
+  if (process.env.MOI_SKIP_JSON_SYNC === '1' || process.env.MOI_DATA_DIR) return;
   const numId = Number(id);
   const prev = pendingJsonUpdates.get(numId);
   if (updates && updates.__deleted) {
@@ -241,6 +242,11 @@ export async function createForceMember(req, res) {
     const { db } = getDb();
     const m = req.body;
 
+    const photoCheck = validateUploadedImageDataUrl(m.photo ?? '', 2 * 1024 * 1024);
+    if (!photoCheck.ok) {
+      return res.status(400).json({ success: false, message: photoCheck.message });
+    }
+
     const maxIdRow = await db.get('SELECT MAX(id) as maxId FROM force_members');
     const newId = (maxIdRow && maxIdRow.maxId ? maxIdRow.maxId : 0) + 1;
 
@@ -299,7 +305,7 @@ export async function createForceMember(req, res) {
       m.bank_branch || '',
       m.account_number ? String(m.account_number) : '',
       m.notes || '',
-      m.photo || ''
+      photoCheck.value || ''
     ]);
 
     const created = await db.get('SELECT * FROM force_members WHERE id = ?', [newId]);
@@ -328,6 +334,12 @@ export async function updateForceMember(req, res) {
     const existing = await db.get('SELECT id FROM force_members WHERE id = ?', [id]);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'السجل غير موجود' });
+    }
+
+    const rawPhoto = m.photo === '' && !m.clear_photo && Object.keys(m).length > 2 ? undefined : m.photo;
+    const photoCheck = validateUploadedImageDataUrl(rawPhoto, 2 * 1024 * 1024);
+    if (!photoCheck.ok) {
+      return res.status(400).json({ success: false, message: photoCheck.message });
     }
 
     await db.run(`
@@ -426,7 +438,7 @@ export async function updateForceMember(req, res) {
       m.bank_branch,
       m.account_number ? String(m.account_number) : undefined,
       m.notes,
-      m.photo === '' && !m.clear_photo && Object.keys(m).length > 2 ? undefined : m.photo,
+      photoCheck.value,
       id
     ]);
 
@@ -534,6 +546,15 @@ export async function replaceForceList(req, res) {
       });
     }
 
+    const validatedPhotos = [];
+    for (let idx = 0; idx < members.length; idx++) {
+      const pCheck = validateUploadedImageDataUrl(members[idx]?.photo ?? '', 2 * 1024 * 1024);
+      if (!pCheck.ok) {
+        return res.status(400).json({ success: false, message: pCheck.message });
+      }
+      validatedPhotos.push(pCheck.value || '');
+    }
+
     await db.run('BEGIN TRANSACTION;');
     await db.run('DELETE FROM force_members;');
 
@@ -596,7 +617,7 @@ export async function replaceForceList(req, res) {
         m.bank_branch || '',
         m.account_number ? String(m.account_number) : '',
         m.notes || '',
-        m.photo || ''
+        validatedPhotos[idx]
       ]);
     }
     await insertStmt.finalize();
@@ -767,12 +788,11 @@ export async function selfUpdateForceMember(req, res) {
     const rawPhoto = updates.photo;
     let nextPhoto = existing.photo || '';
     if (rawPhoto !== undefined) {
-      const trimmedPhoto = String(rawPhoto || '').trim();
-      if (trimmedPhoto === '') {
-        nextPhoto = '';
-      } else if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmedPhoto) && trimmedPhoto.length <= 2000000) {
-        nextPhoto = trimmedPhoto;
+      const photoCheck = validateUploadedImageDataUrl(rawPhoto, 2 * 1024 * 1024);
+      if (!photoCheck.ok) {
+        return res.status(400).json({ success: false, message: photoCheck.message });
       }
+      nextPhoto = photoCheck.value;
     }
 
     // السماح فقط بالحقول الشخصية وحقول الاتصال والمهمات العسكرية والمصرفية المعتمدة والصورة الشخصية

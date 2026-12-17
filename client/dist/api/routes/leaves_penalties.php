@@ -5,7 +5,13 @@ require_once __DIR__ . '/force.php';
 
 function parseLeaveValidDate($dateStr) {
     if (!$dateStr) return false;
-    $ts = strtotime(trim((string)$dateStr));
+    $raw = trim((string)$dateStr);
+    if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $raw, $m)) {
+        $iso = sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[2], (int)$m[1]);
+        $ts = strtotime($iso);
+        return $ts !== false ? $ts : false;
+    }
+    $ts = strtotime($raw);
     return $ts !== false ? $ts : false;
 }
 
@@ -87,8 +93,17 @@ function handleLeavesRoutes($method, $subPath) {
         if ($fullName === '' || $startDate === '' || $endDate === '') {
             jsonResponse(array('success' => false, 'message' => 'البيانات غير مكتملة (الاسم وتواريخ الإجازة إلزامية)'), 400);
         }
-        if (parseLeaveValidDate($startDate) === false || parseLeaveValidDate($endDate) === false) {
+        $startTs = parseLeaveValidDate($startDate);
+        $endTs = parseLeaveValidDate($endDate);
+        if ($startTs === false || $endTs === false) {
             jsonResponse(array('success' => false, 'message' => 'صيغة تاريخ البداية أو النهاية غير صحيحة'), 400);
+        }
+        if ($endTs < $startTs) {
+            jsonResponse(array('success' => false, 'message' => 'تاريخ نهاية الإجازة لا يمكن أن يسبق تاريخ البداية'), 400);
+        }
+        $daysCheck = parseBoundedInt(isset($b['TotalDays']) ? $b['TotalDays'] : null, 1, 3650, 1, 'عدد أيام الإجازة يجب أن يكون عدداً صحيحاً بين 1 و 3650 يوماً');
+        if (!$daysCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $daysCheck['message']), 400);
         }
 
         $natNo = isset($b['NationalNumber']) ? trim((string)$b['NationalNumber']) : '';
@@ -106,7 +121,7 @@ function handleLeavesRoutes($method, $subPath) {
                     $leaveType,
                     $startDate,
                     $endDate,
-                    isset($b['TotalDays']) ? (int)$b['TotalDays'] : 1,
+                    $daysCheck['value'],
                     isset($b['Reason']) ? (string)$b['Reason'] : '',
                     'سارية',
                     isset($b['Notes']) ? (string)$b['Notes'] : ''
@@ -170,10 +185,31 @@ function handleLeavesRoutes($method, $subPath) {
     if (preg_match('#^/(\d+)$#', $subPath, $mId)) {
         $leaveId = (int)$mId[1];
         if ($method === 'PUT') {
-            $st = $pdo->prepare('SELECT id FROM leaves WHERE id = ?');
+            $st = $pdo->prepare('SELECT * FROM leaves WHERE id = ?');
             $st->execute(array($leaveId));
-            if (!$st->fetch()) jsonResponse(array('success' => false, 'message' => 'الإجازة غير موجودة'), 404);
+            $exLeave = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$exLeave) jsonResponse(array('success' => false, 'message' => 'الإجازة غير موجودة'), 404);
             $l = readJsonBody();
+            $nextDays = null;
+            if (array_key_exists('TotalDays', $l)) {
+                $daysCheck = parseBoundedInt($l['TotalDays'], 1, 3650, (int)$exLeave['TotalDays'] ?: 1, 'عدد أيام الإجازة يجب أن يكون عدداً صحيحاً بين 1 و 3650 يوماً');
+                if (!$daysCheck['ok']) {
+                    jsonResponse(array('success' => false, 'message' => $daysCheck['message']), 400);
+                }
+                $nextDays = $daysCheck['value'];
+            }
+            if (array_key_exists('StartDate', $l) || array_key_exists('EndDate', $l)) {
+                $nextStartStr = isset($l['StartDate']) ? (string)$l['StartDate'] : (string)$exLeave['StartDate'];
+                $nextEndStr = isset($l['EndDate']) ? (string)$l['EndDate'] : (string)$exLeave['EndDate'];
+                $sTs = parseLeaveValidDate($nextStartStr);
+                $eTs = parseLeaveValidDate($nextEndStr);
+                if ($sTs === false || $eTs === false) {
+                    jsonResponse(array('success' => false, 'message' => 'صيغة تاريخ البداية أو النهاية غير صحيحة'), 400);
+                }
+                if ($eTs < $sTs) {
+                    jsonResponse(array('success' => false, 'message' => 'تاريخ نهاية الإجازة لا يمكن أن يسبق تاريخ البداية'), 400);
+                }
+            }
             $pdo->prepare("UPDATE leaves SET FullName = COALESCE(?, FullName), NationalNumber = COALESCE(?, NationalNumber), JobNumber = COALESCE(?, JobNumber), DepartmentName = COALESCE(?, DepartmentName), Rank = COALESCE(?, Rank), LeaveType = COALESCE(?, LeaveType), StartDate = COALESCE(?, StartDate), EndDate = COALESCE(?, EndDate), TotalDays = COALESCE(?, TotalDays), Reason = COALESCE(?, Reason), Status = COALESCE(?, Status), Notes = COALESCE(?, Notes), updated_at = datetime('now', 'localtime') WHERE id = ?")
                 ->execute(array(
                     isset($l['FullName']) ? $l['FullName'] : null,
@@ -184,7 +220,7 @@ function handleLeavesRoutes($method, $subPath) {
                     isset($l['LeaveType']) ? $l['LeaveType'] : null,
                     isset($l['StartDate']) ? $l['StartDate'] : null,
                     isset($l['EndDate']) ? $l['EndDate'] : null,
-                    isset($l['TotalDays']) ? (int)$l['TotalDays'] : null,
+                    $nextDays,
                     isset($l['Reason']) ? $l['Reason'] : null,
                     isset($l['Status']) ? $l['Status'] : null,
                     isset($l['Notes']) ? $l['Notes'] : null,
@@ -255,6 +291,10 @@ function handlePenaltiesRoutes($method, $subPath) {
         if (empty($p['FullName']) || empty($p['Reason'])) {
             jsonResponse(array('success' => false, 'message' => 'اسم المنتسب وسبب العقوبة حقول إلزامية'), 400);
         }
+        $deductionCheck = parseBoundedInt(isset($p['DeductionDays']) ? $p['DeductionDays'] : null, 0, 365, 0, 'أيام الخصم يجب أن تكون عدداً صحيحاً غير سالب بين 0 و 365 يوماً');
+        if (!$deductionCheck['ok']) {
+            jsonResponse(array('success' => false, 'message' => $deductionCheck['message']), 400);
+        }
         $nextSeq = ((int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM penalties')->fetchColumn()) + 1;
         $newId = !empty($p['PenaltyID']) ? (int)$p['PenaltyID'] : (int)(microtime(true) * 1000);
         $deptVal = trim((string)(isset($p['DepartmentName']) ? $p['DepartmentName'] : (isset($p['department']) ? $p['department'] : '')));
@@ -272,7 +312,7 @@ function handlePenaltiesRoutes($method, $subPath) {
                 $pType,
                 trim((string)$p['Reason']),
                 !empty($p['PenaltyDate']) ? (string)$p['PenaltyDate'] : date('Y-m-d'),
-                isset($p['DeductionDays']) ? (int)$p['DeductionDays'] : 0,
+                $deductionCheck['value'],
                 $decNo,
                 !empty($p['IsApplied']) ? 1 : 0
             ));

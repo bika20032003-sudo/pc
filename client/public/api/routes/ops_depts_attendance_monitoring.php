@@ -6,6 +6,7 @@ function handleDepartmentsRoutes($method, $subPath) {
     $pdo = getDbConnection();
 
     if (($subPath === '' || $subPath === '/') && $method === 'GET') {
+        requireSectionAccess($pdo, $jwtUser, array('departments', 'force', 'clinic', 'decisions', 'penalties', 'referred', 'mail'));
         $rows = $pdo->query('SELECT id AS DepartmentID, department_name AS DepartmentName, head_name AS HeadName, updated_at FROM departments ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$r) $r['DepartmentID'] = (int)$r['DepartmentID'];
         jsonResponse(array('success' => true, 'count' => count($rows), 'data' => $rows));
@@ -392,8 +393,9 @@ function handleMonitoringRoutes($method, $subPath) {
 }
 
 function handleDashboardStatsRoute($method, $subPath) {
-    requireApiAuth();
+    $jwtUser = requireApiAuth();
     $pdo = getDbConnection();
+    requireSectionAccess($pdo, $jwtUser, array('dashboard'));
 
     $vehTotal = (int)$pdo->query('SELECT COUNT(*) FROM vehicles')->fetchColumn();
     $vehOut = (int)$pdo->query("SELECT COUNT(*) FROM vehicles WHERE status LIKE '%عطل%' OR status LIKE '%صيانة%' OR status LIKE '%خارج%'")->fetchColumn();

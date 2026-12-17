@@ -157,6 +157,7 @@ function attachAccountsDatabase(PDO $pdo, $dataDir) {
             allowed_sections TEXT DEFAULT '[\"all\"]',
             status TEXT DEFAULT 'active',
             avatar TEXT,
+            token_version INTEGER NOT NULL DEFAULT 1,
             last_login TEXT,
             created_at TEXT DEFAULT (datetime('now', 'localtime')),
             updated_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -169,6 +170,20 @@ function attachAccountsDatabase(PDO $pdo, $dataDir) {
             updated_at TEXT DEFAULT (datetime('now', 'localtime'))
         );
     ");
+
+    try {
+        $authCols = $pdo->query('PRAGMA auth_db.table_info(users)')->fetchAll(PDO::FETCH_ASSOC);
+        $hasTokenVer = false;
+        foreach ($authCols as $col) {
+            if (isset($col['name']) && $col['name'] === 'token_version') {
+                $hasTokenVer = true;
+                break;
+            }
+        }
+        if (!$hasTokenVer) {
+            $pdo->exec('ALTER TABLE auth_db.users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;');
+        }
+    } catch (Exception $eTv) {}
 
     // ترحيل لمرة واحدة فقط من moi_system.db إذا كانت auth_db.users فارغة، ثم فصلها نهائياً عن قاعدة النسخ الاحتياطي
     $hasMainUsers = (bool)$pdo->query("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='users' LIMIT 1")->fetchColumn();

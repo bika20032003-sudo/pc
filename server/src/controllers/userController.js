@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { getDb } from '../config/db.js';
-import { BCRYPT_ROUNDS } from '../config/jwt.js';
-import { sendServerError, parseAllowedSections, logActorChange } from '../utils/controllerUtils.js';
+import { BCRYPT_ROUNDS, JWT_SECRET } from '../config/jwt.js';
+import { sendServerError, parseAllowedSections, logActorChange, validateUploadedImageDataUrl } from '../utils/controllerUtils.js';
 import { isDirectorAccount, isSystemEngineerAccount, isReadOnlyDirectorAccount } from '../middleware/authMiddleware.js';
 
 export async function getAllUsers(req, res) {
@@ -112,14 +113,26 @@ export async function updateUser(req, res) {
 
     let passwordHash = user.password_hash;
     const cleanNewPass = password !== undefined ? String(password).trim() : '';
-    if (cleanNewPass.length > 0) {
+    const passwordChanged = cleanNewPass.length > 0;
+    if (passwordChanged) {
       passwordHash = await bcrypt.hash(cleanNewPass, BCRYPT_ROUNDS);
     }
     const nextEmail = email !== undefined ? (String(email).trim() || null) : user.email;
+    const nextRole = role !== undefined ? role : user.role;
+    const nextStatus = status !== undefined ? status : user.status;
 
     const sectionsJson = allowed_sections !== undefined
-      ? JSON.stringify(Array.isArray(allowed_sections) ? allowed_sections : (role === 'super_admin' ? ['all'] : ['dashboard', 'force']))
+      ? JSON.stringify(Array.isArray(allowed_sections) ? allowed_sections : (nextRole === 'super_admin' || nextRole === 'system_engineer' ? ['all'] : ['dashboard', 'force']))
       : user.allowed_sections;
+
+    const shouldRevoke =
+      passwordChanged ||
+      nextStatus !== user.status ||
+      nextRole !== user.role ||
+      sectionsJson !== user.allowed_sections;
+    const nextTokenVersion = shouldRevoke
+      ? Number(user.token_version ?? 1) + 1
+      : Number(user.token_version ?? 1);
 
     await db.run(`
       UPDATE users SET
@@ -132,6 +145,7 @@ export async function updateUser(req, res) {
         status = ?,
         email = ?,
         password_hash = ?,
+        token_version = ?,
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `, [
@@ -139,11 +153,12 @@ export async function updateUser(req, res) {
       badge_number !== undefined ? badge_number : user.badge_number,
       rank_title !== undefined ? rank_title : user.rank_title,
       department !== undefined ? department : user.department,
-      role !== undefined ? role : user.role,
+      nextRole,
       sectionsJson,
-      status !== undefined ? status : user.status,
+      nextStatus,
       nextEmail,
       passwordHash,
+      nextTokenVersion,
       userId
     ]);
 
@@ -212,16 +227,36 @@ export async function updateProfile(req, res) {
     }
 
     let passwordHash = user.password_hash;
-    if (new_password) {
-      if (!current_password) {
+    const cleanNewPassword = typeof new_password === 'string' ? new_password.trim() : '';
+    const passwordChanged = Boolean(cleanNewPassword);
+    if (passwordChanged) {
+      const rawCurrent = typeof current_password === 'string' ? current_password : '';
+      const trimmedCurrent = rawCurrent.trim();
+      if (!trimmedCurrent) {
         return res.status(400).json({ success: false, message: 'يرجى إدخال كلمة المرور الحالية لتأكيد التغيير' });
       }
-      const match = await bcrypt.compare(current_password, user.password_hash);
+      let match = await bcrypt.compare(trimmedCurrent, user.password_hash);
+      if (!match && rawCurrent !== trimmedCurrent) {
+        match = await bcrypt.compare(rawCurrent, user.password_hash);
+      }
       if (!match) {
         return res.status(400).json({ success: false, message: 'كلمة المرور الحالية غير صحيحة' });
       }
-      passwordHash = await bcrypt.hash(new_password, BCRYPT_ROUNDS);
+      passwordHash = await bcrypt.hash(cleanNewPassword, BCRYPT_ROUNDS);
     }
+
+    let nextAvatar = user.avatar;
+    if (avatar !== undefined) {
+      const avatarCheck = validateUploadedImageDataUrl(avatar, 2 * 1024 * 1024, { allowDirectorDefault: true });
+      if (!avatarCheck.ok) {
+        return res.status(400).json({ success: false, message: avatarCheck.message });
+      }
+      nextAvatar = avatarCheck.value;
+    }
+
+    const nextTokenVersion = passwordChanged
+      ? Number(user.token_version ?? 1) + 1
+      : Number(user.token_version ?? 1);
 
     await db.run(`
       UPDATE users SET
@@ -229,13 +264,15 @@ export async function updateProfile(req, res) {
         email = ?,
         avatar = ?,
         password_hash = ?,
+        token_version = ?,
         updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `, [
       full_name || user.full_name,
       email || user.email,
-      avatar !== undefined ? avatar : user.avatar,
+      nextAvatar,
       passwordHash,
+      nextTokenVersion,
       targetId
     ]);
 
@@ -245,11 +282,26 @@ export async function updateProfile(req, res) {
     `, [targetId]);
     await logActorChange(db, req, 'تحديث الملف الشخصي أو الصورة', `${updatedUser?.full_name || updatedUser?.username || targetId}`);
 
-    return res.status(200).json({
+    const responsePayload = {
       success: true,
       message: 'تم تحديث الملف الشخصي بنجاح',
       user: updatedUser
-    });
+    };
+    if (passwordChanged && Number(targetId) === Number(req.user.id)) {
+      responsePayload.token = jwt.sign(
+        {
+          id: updatedUser.id,
+          username: updatedUser.username,
+          role: updatedUser.role,
+          badge_number: updatedUser.badge_number,
+          tv: nextTokenVersion
+        },
+        JWT_SECRET,
+        { expiresIn: '7d' }
+      );
+    }
+
+    return res.status(200).json(responsePayload);
   } catch (error) {
     return sendServerError(res, error, 'Error updating profile', 'حدث خطأ في تحديث البيانات');
   }

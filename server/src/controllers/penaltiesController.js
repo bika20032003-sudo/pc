@@ -1,7 +1,7 @@
 import { getDb } from '../config/db.js';
 import { safeReadJson } from '../utils/fileUtils.js';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
-import { sendServerError, syncJsonPaths, logActorChange } from '../utils/controllerUtils.js';
+import { sendServerError, syncJsonPaths, logActorChange, parseBoundedInt } from '../utils/controllerUtils.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -104,6 +104,11 @@ export async function createPenalty(req, res) {
       return res.status(400).json({ success: false, message: 'اسم المنتسب وسبب العقوبة حقول إلزامية' });
     }
 
+    const deductionCheck = parseBoundedInt(p.DeductionDays, 0, 365, 0, 'أيام الخصم يجب أن تكون عدداً صحيحاً غير سالب بين 0 و 365 يوماً');
+    if (!deductionCheck.ok) {
+      return res.status(400).json({ success: false, message: deductionCheck.message });
+    }
+
     const maxRow = await db.get('SELECT MAX(id) as maxId FROM penalties');
     const nextSeq = (maxRow?.maxId || 0) + 1;
     const newId = p.PenaltyID || Date.now();
@@ -123,7 +128,7 @@ export async function createPenalty(req, res) {
       p.PenaltyType || 'لفت نظر (إنذار)',
       p.Reason.trim(),
       p.PenaltyDate || new Date().toISOString().slice(0, 10),
-      Number(p.DeductionDays) || 0,
+      deductionCheck.value,
       p.DecisionNumber || `${new Date().getFullYear()}/ق.ت/${String(nextSeq).padStart(3, '0')}`,
       p.IsApplied ? 1 : 0
     ]);

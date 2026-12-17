@@ -107,15 +107,31 @@ function handleUserRoutes($method, $subPath) {
         }
 
         $passwordHash = $user['password_hash'];
-        if (!empty($body['new_password'])) {
+        $cleanNewPassword = isset($body['new_password']) ? trim((string)$body['new_password']) : '';
+        $passwordChanged = false;
+        if ($cleanNewPassword !== '') {
             $curr = isset($body['current_password']) ? (string)$body['current_password'] : '';
-            if ($curr !== '' && !password_verify($curr, $user['password_hash'])) {
+            $currTrimmed = trim($curr);
+            if ($currTrimmed === '') {
+                jsonResponse(array('success' => false, 'message' => 'يرجى إدخال كلمة المرور الحالية لتأكيد التغيير'), 400);
+            }
+            $matchesCurrent = password_verify($currTrimmed, $user['password_hash'])
+                || ($curr !== $currTrimmed && password_verify($curr, $user['password_hash']));
+            if (!$matchesCurrent) {
                 jsonResponse(array('success' => false, 'message' => 'كلمة المرور الحالية غير صحيحة'), 400);
             }
-            $passwordHash = password_hash((string)$body['new_password'], PASSWORD_BCRYPT, array('cost' => 10));
+            $passwordHash = password_hash($cleanNewPassword, PASSWORD_BCRYPT, array('cost' => 10));
+            $passwordChanged = true;
         }
 
-        $nextAvatar = array_key_exists('avatar', $body) ? (string)$body['avatar'] : (string)$user['avatar'];
+        $nextAvatar = (string)$user['avatar'];
+        if (array_key_exists('avatar', $body)) {
+            $avatarCheck = validateUploadedImageDataUrl($body['avatar'], 2 * 1024 * 1024, array('allowDirectorDefault' => true));
+            if (!$avatarCheck['ok']) {
+                jsonResponse(array('success' => false, 'message' => $avatarCheck['message']), 400);
+            }
+            $nextAvatar = $avatarCheck['value'];
+        }
         if (isDirectorAccount($user)) {
             if ($nextAvatar === '') {
                 $pdo->prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('director_avatar_cleared', '1')")->execute();
@@ -127,8 +143,11 @@ function handleUserRoutes($method, $subPath) {
         $nextEmail = array_key_exists('email', $body) && trim((string)$body['email']) !== ''
             ? trim((string)$body['email'])
             : $user['email'];
+        $nextTokenVersion = $passwordChanged
+            ? ((isset($user['token_version']) ? (int)$user['token_version'] : 1) + 1)
+            : (isset($user['token_version']) ? (int)$user['token_version'] : 1);
 
-        $pdo->prepare("UPDATE users SET full_name = ?, rank_title = ?, department = ?, badge_number = ?, email = ?, avatar = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+        $pdo->prepare("UPDATE users SET full_name = ?, rank_title = ?, department = ?, badge_number = ?, email = ?, avatar = ?, password_hash = ?, token_version = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
             ->execute(array(
                 !empty($body['full_name']) ? trim((string)$body['full_name']) : $user['full_name'],
                 !empty($body['rank_title']) ? trim((string)$body['rank_title']) : $user['rank_title'],
@@ -137,6 +156,7 @@ function handleUserRoutes($method, $subPath) {
                 $nextEmail,
                 $nextAvatar,
                 $passwordHash,
+                $nextTokenVersion,
                 $targetId
             ));
 
@@ -149,11 +169,21 @@ function handleUserRoutes($method, $subPath) {
         $updated['allowed_sections'] = parseAllowedSections($updated['allowed_sections'], $updated['role'], $updated['username']);
 
         logActorChange($pdo, $actor, 'تحديث الملف الشخصي أو الصورة', $updated['full_name'] ?: $updated['username']);
-        jsonResponse(array(
+        $outPayload = array(
             'success' => true,
             'message' => 'تم تحديث الملف الشخصي بنجاح',
             'user' => $updated
-        ));
+        );
+        if ($passwordChanged && (int)$targetId === (int)$actor['id']) {
+            $outPayload['token'] = signJwtToken(array(
+                'id' => (int)$updated['id'],
+                'username' => $updated['username'],
+                'role' => $updated['role'],
+                'badge_number' => $updated['badge_number'],
+                'tv' => $nextTokenVersion
+            ), 604800);
+        }
+        jsonResponse($outPayload);
     }
 
     // PUT / DELETE /api/users/:id
@@ -174,10 +204,12 @@ function handleUserRoutes($method, $subPath) {
             }
 
             $passwordHash = $user['password_hash'];
+            $passwordChanged = false;
             if (array_key_exists('password', $body)) {
                 $cleanNewPass = trim((string)$body['password']);
                 if ($cleanNewPass !== '') {
                     $passwordHash = password_hash($cleanNewPass, PASSWORD_BCRYPT, array('cost' => 10));
+                    $passwordChanged = true;
                 }
             }
 
@@ -185,11 +217,19 @@ function handleUserRoutes($method, $subPath) {
                 ? (trim((string)$body['email']) !== '' ? trim((string)$body['email']) : null)
                 : $user['email'];
             $nextRole = isset($body['role']) ? $body['role'] : $user['role'];
+            $nextStatus = array_key_exists('status', $body) ? $body['status'] : $user['status'];
             $sectionsJson = array_key_exists('allowed_sections', $body)
                 ? json_encode(is_array($body['allowed_sections']) ? $body['allowed_sections'] : (($nextRole === 'super_admin' || $nextRole === 'system_engineer') ? array('all') : array('dashboard', 'force')), JSON_UNESCAPED_UNICODE)
                 : $user['allowed_sections'];
+            $shouldRevoke = $passwordChanged
+                || ($nextStatus !== $user['status'])
+                || ($nextRole !== $user['role'])
+                || ($sectionsJson !== $user['allowed_sections']);
+            $nextTokenVersion = $shouldRevoke
+                ? ((isset($user['token_version']) ? (int)$user['token_version'] : 1) + 1)
+                : (isset($user['token_version']) ? (int)$user['token_version'] : 1);
 
-            $pdo->prepare("UPDATE users SET full_name = ?, badge_number = ?, rank_title = ?, department = ?, role = ?, allowed_sections = ?, status = ?, email = ?, password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
+            $pdo->prepare("UPDATE users SET full_name = ?, badge_number = ?, rank_title = ?, department = ?, role = ?, allowed_sections = ?, status = ?, email = ?, password_hash = ?, token_version = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
                 ->execute(array(
                     array_key_exists('full_name', $body) ? $body['full_name'] : $user['full_name'],
                     array_key_exists('badge_number', $body) ? $body['badge_number'] : $user['badge_number'],
@@ -197,9 +237,10 @@ function handleUserRoutes($method, $subPath) {
                     array_key_exists('department', $body) ? $body['department'] : $user['department'],
                     $nextRole,
                     $sectionsJson,
-                    array_key_exists('status', $body) ? $body['status'] : $user['status'],
+                    $nextStatus,
                     $nextEmail,
                     $passwordHash,
+                    $nextTokenVersion,
                     $userId
                 ));
 
