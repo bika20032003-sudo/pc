@@ -2422,7 +2422,7 @@ function OfficialTemplateA4Sheet({ doc, qrUrl, fallbackActor = 'غير محدد'
       )}
 
       {/* Bottom Footer Line & Details */}
-      <footer className="a4-letter-footer" style={{ marginTop: hasCc ? '6px' : 'auto', width: '100%', fontSize: '11px' }}>
+      <footer className="a4-letter-footer" style={{ marginTop: hasCc ? '8px' : 'auto', width: '100%', fontSize: '10px' }}>
         <div className="footer-solid-divider" style={{ height: '1px', background: '#cbd5e1', marginBottom: '5px' }} />
         <div className="footer-details-row" style={{ display: 'flex', flexDirection: 'row', justifyContent: 'space-between', color: '#64748b' }}>
           <div className="footer-cell editor-cell">

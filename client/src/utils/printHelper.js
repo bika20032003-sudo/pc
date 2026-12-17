@@ -38,6 +38,14 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
         contentHtml.includes('indictment-sheet-page')
       )
     );
+    const isOfficialLetter = Boolean(
+      !isLandscape &&
+      contentHtml && (
+        contentHtml.includes('official-a4-letter-sheet') ||
+        contentHtml.includes('official-letter-to-print') ||
+        contentHtml.includes('official-template-to-print')
+      )
+    );
 
     const iframe = document.createElement('iframe');
     iframe.id = 'moi-print-isolated-iframe';
@@ -144,7 +152,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           @page {
             size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'};
-            margin: ${isLandscape ? '8mm 10mm' : '8mm 14mm'};
+            margin: ${isLandscape ? '8mm 10mm' : (isOfficialLetter ? '0' : '10mm 14mm')};
           }
           html, body {
             margin: 0 !important;
@@ -171,11 +179,11 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             box-shadow: none !important;
             border: none !important;
             margin: 0 auto !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            min-height: 0 !important;
+            width: 210mm !important;
+            max-width: 210mm !important;
+            min-height: 274mm !important;
             height: auto !important;
-            padding: 3mm 10mm !important;
+            padding: 14mm 18mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -186,7 +194,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           #official-letter-to-print,
           #official-template-to-print {
-            min-height: 205mm !important;
+            min-height: 274mm !important;
           }
           .a4-letter-header-wrap {
             margin-bottom: 6px !important;
@@ -627,25 +635,27 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           .a4-letter-footer {
             margin-top: auto !important;
             width: 100% !important;
-            font-size: 9px !important;
+            font-size: 9.5px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           .a4-cc-distribution-block + .a4-letter-footer {
-            margin-top: 4px !important;
+            margin-top: 8px !important;
           }
           .footer-solid-divider {
             height: 1px !important;
             background: #cbd5e1 !important;
-            margin-bottom: 3px !important;
+            margin-bottom: 5px !important;
           }
           .footer-details-row {
             display: flex !important;
             flex-direction: row !important;
-            flex-wrap: wrap !important;
-            gap: 2px 8px !important;
-            font-size: 9px !important;
+            flex-wrap: nowrap !important;
+            gap: 6px !important;
+            font-size: 9.5px !important;
             justify-content: space-between !important;
+            align-items: center !important;
+            white-space: nowrap !important;
             color: #64748b !important;
           }
           /* Ensure emblems and stamps render at top quality */
@@ -700,32 +710,40 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
       }
     };
 
-    // Wait for fonts and images inside iframe before opening print dialog (max 700ms safety net)
+    // Wait for stylesheets, fonts, and images inside iframe before measuring/printing
     const waitAndPrint = async () => {
       try {
-        const imgs = Array.from(doc.querySelectorAll('img')).map(img => {
+        const links = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map((lnk) => {
+          if (lnk.sheet) return Promise.resolve();
+          return new Promise((res) => {
+            lnk.addEventListener('load', res, { once: true });
+            lnk.addEventListener('error', res, { once: true });
+          });
+        });
+        const imgs = Array.from(doc.querySelectorAll('img')).map((img) => {
           if (img.complete) return Promise.resolve();
-          return new Promise(res => {
+          return new Promise((res) => {
             img.addEventListener('load', res, { once: true });
             img.addEventListener('error', res, { once: true });
           });
         });
         const fontsReady = doc.fonts && doc.fonts.ready ? doc.fonts.ready.catch(() => {}) : Promise.resolve();
         await Promise.race([
-          Promise.all([fontsReady, ...imgs]),
-          new Promise(res => setTimeout(res, 650))
+          Promise.all([...links, fontsReady, ...imgs]),
+          new Promise((res) => setTimeout(res, 1500))
         ]);
-        // Auto-fit slightly-tall official A4 letters onto 1 single printed page (even with Edge Headers/Footers)
-        if (!isLandscape) {
+        // Keep official A4 letters on 1 page while matching Preview's bottom footer anchoring
+        if (isOfficialLetter) {
           const letterSheet = doc.querySelector('#official-letter-to-print, #official-template-to-print, .official-a4-letter-sheet');
           if (letterSheet) {
-            doc.body.style.setProperty('width', '182mm', 'important');
+            doc.body.style.setProperty('width', '210mm', 'important');
             const measuredHeight = letterSheet.scrollHeight;
             doc.body.style.removeProperty('width');
-            if (measuredHeight > 910 && measuredHeight <= 1280) {
-              const fitZoom = Math.max(0.76, Math.floor((900 / measuredHeight) * 100) / 100);
+            if (measuredHeight > 1065 && measuredHeight <= 1480) {
+              const fitZoom = Math.max(0.75, Math.floor((1050 / measuredHeight) * 100) / 100);
+              const scaledMinMm = Math.round(274 / fitZoom);
               letterSheet.style.setProperty('zoom', String(fitZoom), 'important');
-              letterSheet.style.setProperty('min-height', '0', 'important');
+              letterSheet.style.setProperty('min-height', `${scaledMinMm}mm`, 'important');
             }
           }
         }
@@ -734,9 +752,9 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
     };
 
     iframe.onload = () => {
-      setTimeout(waitAndPrint, 80);
+      setTimeout(waitAndPrint, 100);
     };
-    setTimeout(waitAndPrint, 500);
+    setTimeout(waitAndPrint, 2000);
   } catch (err) {
     console.error('Iframe creation error:', err);
   }

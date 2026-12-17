@@ -1,15 +1,15 @@
-import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i,A=/^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,[A-Za-z0-9+/=\s]+$/i,u=["script","noscript","iframe","object","embed","applet","frame","frameset","meta","base","link","svg","math","form","input","textarea","select","button"];function h(i){return String(i??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function S(i){return i?z.test(String(i).trim()):!1}function P(i){return i?A.test(String(i).trim()):!1}function w(i,r="src"){const a=String(i??"").replace(/[\u0000-\u001f\u007f]+/g,"").trim();if(!a)return"";const e=a.toLowerCase();return e.startsWith("data:")?S(a)?a:"":e.startsWith("./")||e.startsWith("../")||e.startsWith("/")||e.startsWith("#")||e.startsWith("https://")||e.startsWith("http://")||String(r).toLowerCase()==="href"&&(e.startsWith("mailto:")||e.startsWith("tel:"))?a:""}function b(i){return String(i??"").replace(/expression\s*\(/gi,"blocked(").replace(/-moz-binding/gi,"blocked").replace(/behavior\s*:/gi,"blocked:").replace(/url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data:(?!image\/(?:png|jpe?g|webp|gif|bmp);base64,))[^)]*\)/gi,"url(about:blank)")}function j(i){let r=String(i??"");const a=u.join("|");return r=r.replace(new RegExp(`<\\s*(${a})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`,"gi"),""),r=r.replace(new RegExp(`<\\s*(${a})\\b[^>]*\\/?>`,"gi"),""),r=r.replace(/<\s*style\b([^>]*)>([\s\S]*?)<\s*\/\s*style\s*>/gi,(e,n,t)=>`<style${n}>${b(t)}</style>`),r=r.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction|xlink:href)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,""),r=r.replace(/\s+style\s*=\s*(["'])([\s\S]*?)\1/gi,(e,n,t)=>` style=${n}${b(t)}${n}`),r=r.replace(/\s+(src|href|poster|action)\s*=\s*(["'])\s*([\s\S]*?)\2/gi,(e,n,t,d)=>{const m=w(d,n);return m?` ${n}=${t}${h(m)}${t}`:` ${n}=${t}${t}`}),r}function _(i){const r=String(i??"");if(!r.trim())return"";if(typeof DOMParser<"u")try{const e=new DOMParser().parseFromString(r,"text/html");if(e&&e.body){const n=u.join(",");return e.body.querySelectorAll(n).forEach(t=>t.remove()),e.body.querySelectorAll("style").forEach(t=>{t.textContent=b(t.textContent||"")}),e.body.querySelectorAll("*").forEach(t=>{const d=Array.from(t.attributes||[]);for(const m of d){const o=m.name.toLowerCase();if(o.startsWith("on")||o==="srcdoc"||o==="formaction"||o==="xlink:href"){t.removeAttribute(m.name);continue}if(o==="style"){t.setAttribute("style",b(m.value));continue}if(o==="src"||o==="href"||o==="poster"||o==="action"){const f=w(m.value,o);f?t.setAttribute(m.name,f):t.removeAttribute(m.name)}}}),e.body.innerHTML}}catch{}return j(r)}let g="";async function E(){if(g)return g;try{g=(await v(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return g}const T=async(i,r="وثيقة رسمية")=>{try{const a=document.getElementById("moi-print-isolated-iframe");a&&a.remove();let e=_(i);if(e.includes("moi-logo.png")){const p=await E();p&&(e=e.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${p}"`))}const n=!!(i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))),t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.setAttribute("sandbox","allow-same-origin allow-modals"),t.style.position="fixed",t.style.left="-12000px",t.style.top="0",t.style.width=n?"297mm":"210mm",t.style.height=n?"210mm":"297mm",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0",t.style.pointerEvents="none",document.body.appendChild(t);let d="./";if(typeof window<"u"&&window.location){const p=window.location.href.split("#")[0].split("?")[0];d=p.endsWith("/")?p:p.substring(0,p.lastIndexOf("/")+1)}const m=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(p=>p.outerHTML).join(`
-`),o=t.contentWindow.document;o.open(),o.write(`
+import{_ as S}from"./index-CxnW8Pgr.js";const j=/^data:image\/(png|jpe?g|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i,E=/^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,[A-Za-z0-9+/=\s]+$/i,y=["script","noscript","iframe","object","embed","applet","frame","frameset","meta","base","link","svg","math","form","input","textarea","select","button"];function h(t){return String(t??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function _(t){return t?j.test(String(t).trim()):!1}function C(t){return t?E.test(String(t).trim()):!1}function k(t,r="src"){const a=String(t??"").replace(/[\u0000-\u001f\u007f]+/g,"").trim();if(!a)return"";const i=a.toLowerCase();return i.startsWith("data:")?_(a)?a:"":i.startsWith("./")||i.startsWith("../")||i.startsWith("/")||i.startsWith("#")||i.startsWith("https://")||i.startsWith("http://")||String(r).toLowerCase()==="href"&&(i.startsWith("mailto:")||i.startsWith("tel:"))?a:""}function b(t){return String(t??"").replace(/expression\s*\(/gi,"blocked(").replace(/-moz-binding/gi,"blocked").replace(/behavior\s*:/gi,"blocked:").replace(/url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data:(?!image\/(?:png|jpe?g|webp|gif|bmp);base64,))[^)]*\)/gi,"url(about:blank)")}function $(t){let r=String(t??"");const a=y.join("|");return r=r.replace(new RegExp(`<\\s*(${a})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`,"gi"),""),r=r.replace(new RegExp(`<\\s*(${a})\\b[^>]*\\/?>`,"gi"),""),r=r.replace(/<\s*style\b([^>]*)>([\s\S]*?)<\s*\/\s*style\s*>/gi,(i,n,o)=>`<style${n}>${b(o)}</style>`),r=r.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction|xlink:href)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,""),r=r.replace(/\s+style\s*=\s*(["'])([\s\S]*?)\1/gi,(i,n,o)=>` style=${n}${b(o)}${n}`),r=r.replace(/\s+(src|href|poster|action)\s*=\s*(["'])\s*([\s\S]*?)\2/gi,(i,n,o,e)=>{const l=k(e,n);return l?` ${n}=${o}${h(l)}${o}`:` ${n}=${o}${o}`}),r}function P(t){const r=String(t??"");if(!r.trim())return"";if(typeof DOMParser<"u")try{const i=new DOMParser().parseFromString(r,"text/html");if(i&&i.body){const n=y.join(",");return i.body.querySelectorAll(n).forEach(o=>o.remove()),i.body.querySelectorAll("style").forEach(o=>{o.textContent=b(o.textContent||"")}),i.body.querySelectorAll("*").forEach(o=>{const e=Array.from(o.attributes||[]);for(const l of e){const d=l.name.toLowerCase();if(d.startsWith("on")||d==="srcdoc"||d==="formaction"||d==="xlink:href"){o.removeAttribute(l.name);continue}if(d==="style"){o.setAttribute("style",b(l.value));continue}if(d==="src"||d==="href"||d==="poster"||d==="action"){const p=k(l.value,d);p?o.setAttribute(l.name,p):o.removeAttribute(l.name)}}}),i.body.innerHTML}}catch{}return $(r)}let g="";async function L(){if(g)return g;try{g=(await S(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return g}const M=async(t,r="وثيقة رسمية")=>{try{const a=document.getElementById("moi-print-isolated-iframe");a&&a.remove();let i=P(t);if(i.includes("moi-logo.png")){const m=await L();m&&(i=i.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${m}"`))}const n=!!(t&&(t.includes("size: A4 landscape")||t.includes("printable-force-roster")||t.includes("orientation-landscape")||t.includes("indictment-sheet-page"))),o=!!(!n&&t&&(t.includes("official-a4-letter-sheet")||t.includes("official-letter-to-print")||t.includes("official-template-to-print"))),e=document.createElement("iframe");e.id="moi-print-isolated-iframe",e.setAttribute("sandbox","allow-same-origin allow-modals"),e.style.position="fixed",e.style.left="-12000px",e.style.top="0",e.style.width=n?"297mm":"210mm",e.style.height=n?"210mm":"297mm",e.style.border="none",e.style.zIndex="-9999",e.style.opacity="0",e.style.pointerEvents="none",document.body.appendChild(e);let l="./";if(typeof window<"u"&&window.location){const m=window.location.href.split("#")[0].split("?")[0];l=m.endsWith("/")?m:m.substring(0,m.lastIndexOf("/")+1)}const d=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(m=>m.outerHTML).join(`
+`),p=e.contentWindow.document;p.open(),p.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8" />
-        <base href="${h(d)}" />
+        <base href="${h(l)}" />
         <title>${h(r)}</title>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800;900&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-        ${m}
+        ${d}
         <style>
           * {
             box-sizing: border-box;
@@ -73,7 +73,7 @@ import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gi
           }
           @page {
             size: ${n?"A4 landscape":"A4 portrait"};
-            margin: ${n?"8mm 10mm":"8mm 14mm"};
+            margin: ${n?"8mm 10mm":o?"0":"10mm 14mm"};
           }
           html, body {
             margin: 0 !important;
@@ -100,11 +100,11 @@ import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gi
             box-shadow: none !important;
             border: none !important;
             margin: 0 auto !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            min-height: 0 !important;
+            width: 210mm !important;
+            max-width: 210mm !important;
+            min-height: 274mm !important;
             height: auto !important;
-            padding: 3mm 10mm !important;
+            padding: 14mm 18mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -115,7 +115,7 @@ import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gi
           }
           #official-letter-to-print,
           #official-template-to-print {
-            min-height: 205mm !important;
+            min-height: 274mm !important;
           }
           .a4-letter-header-wrap {
             margin-bottom: 6px !important;
@@ -556,25 +556,27 @@ import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gi
           .a4-letter-footer {
             margin-top: auto !important;
             width: 100% !important;
-            font-size: 9px !important;
+            font-size: 9.5px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           .a4-cc-distribution-block + .a4-letter-footer {
-            margin-top: 4px !important;
+            margin-top: 8px !important;
           }
           .footer-solid-divider {
             height: 1px !important;
             background: #cbd5e1 !important;
-            margin-bottom: 3px !important;
+            margin-bottom: 5px !important;
           }
           .footer-details-row {
             display: flex !important;
             flex-direction: row !important;
-            flex-wrap: wrap !important;
-            gap: 2px 8px !important;
-            font-size: 9px !important;
+            flex-wrap: nowrap !important;
+            gap: 6px !important;
+            font-size: 9.5px !important;
             justify-content: space-between !important;
+            align-items: center !important;
+            white-space: nowrap !important;
             color: #64748b !important;
           }
           /* Ensure emblems and stamps render at top quality */
@@ -589,7 +591,7 @@ import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gi
         </style>
       </head>
       <body>
-        ${e}
+        ${i}
       </body>
       </html>
-    `),o.close();let f=!1;const y=()=>{if(!f){f=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(p){console.warn("Iframe print error, attempting popup print fallback:",p);try{const l=window.open("","_blank");l?(l.document.write(o.documentElement.outerHTML),l.document.close(),l.focus(),setTimeout(()=>{l.print(),l.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},x=async()=>{try{const p=Array.from(o.querySelectorAll("img")).map(s=>s.complete?Promise.resolve():new Promise(c=>{s.addEventListener("load",c,{once:!0}),s.addEventListener("error",c,{once:!0})})),l=o.fonts&&o.fonts.ready?o.fonts.ready.catch(()=>{}):Promise.resolve();if(await Promise.race([Promise.all([l,...p]),new Promise(s=>setTimeout(s,650))]),!n){const s=o.querySelector("#official-letter-to-print, #official-template-to-print, .official-a4-letter-sheet");if(s){o.body.style.setProperty("width","182mm","important");const c=s.scrollHeight;if(o.body.style.removeProperty("width"),c>910&&c<=1280){const k=Math.max(.76,Math.floor(900/c*100)/100);s.style.setProperty("zoom",String(k),"important"),s.style.setProperty("min-height","0","important")}}}}catch{}y()};t.onload=()=>{setTimeout(x,80)},setTimeout(x,500)}catch(a){console.error("Iframe creation error:",a)}};export{w as a,P as b,h as e,S as i,T as p,_ as s};
+    `),p.close();let x=!1;const v=()=>{if(!x){x=!0;try{e.contentWindow.focus(),e.contentWindow.print()}catch(m){console.warn("Iframe print error, attempting popup print fallback:",m);try{const c=window.open("","_blank");c?(c.document.write(p.documentElement.outerHTML),c.document.close(),c.focus(),setTimeout(()=>{c.print(),c.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{e&&e.parentNode&&e.parentNode.removeChild(e)},8e3)}}},u=async()=>{try{const m=Array.from(p.querySelectorAll('link[rel="stylesheet"]')).map(s=>s.sheet?Promise.resolve():new Promise(f=>{s.addEventListener("load",f,{once:!0}),s.addEventListener("error",f,{once:!0})})),c=Array.from(p.querySelectorAll("img")).map(s=>s.complete?Promise.resolve():new Promise(f=>{s.addEventListener("load",f,{once:!0}),s.addEventListener("error",f,{once:!0})})),A=p.fonts&&p.fonts.ready?p.fonts.ready.catch(()=>{}):Promise.resolve();if(await Promise.race([Promise.all([...m,A,...c]),new Promise(s=>setTimeout(s,1500))]),o){const s=p.querySelector("#official-letter-to-print, #official-template-to-print, .official-a4-letter-sheet");if(s){p.body.style.setProperty("width","210mm","important");const f=s.scrollHeight;if(p.body.style.removeProperty("width"),f>1065&&f<=1480){const w=Math.max(.75,Math.floor(1050/f*100)/100),z=Math.round(274/w);s.style.setProperty("zoom",String(w),"important"),s.style.setProperty("min-height",`${z}mm`,"important")}}}}catch{}v()};e.onload=()=>{setTimeout(u,100)},setTimeout(u,2e3)}catch(a){console.error("Iframe creation error:",a)}};export{k as a,C as b,h as e,_ as i,M as p,P as s};

@@ -5020,11 +5020,11 @@ body {
   #official-template-to-print,
   .official-a4-letter-sheet {
     position: relative !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-height: 0 !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
+    min-height: 274mm !important;
     height: auto !important;
-    padding: 3mm 10mm !important;
+    padding: 14mm 18mm !important;
     box-sizing: border-box !important;
     margin: 0 auto !important;
     box-shadow: none !important;
@@ -5040,7 +5040,7 @@ body {
 
   #official-letter-to-print,
   #official-template-to-print {
-    min-height: 205mm !important;
+    min-height: 274mm !important;
   }
 
   #official-letter-to-print .a4-letter-header-wrap,
@@ -5107,16 +5107,17 @@ body {
 
   #official-letter-to-print .a4-cc-distribution-block + .a4-letter-footer,
   #official-template-to-print .a4-cc-distribution-block + .a4-letter-footer {
-    margin-top: 4px !important;
+    margin-top: 8px !important;
   }
 
   #official-letter-to-print .a4-letter-footer,
   #official-template-to-print .a4-letter-footer,
   #official-letter-to-print .footer-details-row,
   #official-template-to-print .footer-details-row {
-    font-size: 9px !important;
-    flex-wrap: wrap !important;
-    gap: 2px 8px !important;
+    font-size: 9.5px !important;
+    flex-wrap: nowrap !important;
+    white-space: nowrap !important;
+    gap: 6px !important;
   }
 
   #moi-exit-permit-to-print,
@@ -5239,7 +5240,7 @@ body {
 
   @page {
     size: A4 portrait;
-    margin: 8mm 14mm;
+    margin: 0;
   }
 }
 
