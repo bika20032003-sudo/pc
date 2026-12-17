@@ -1,11 +1,11 @@
-import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i,A=/^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,[A-Za-z0-9+/=\s]+$/i,u=["script","noscript","iframe","object","embed","applet","frame","frameset","meta","base","link","svg","math","form","input","textarea","select","button"];function b(i){return String(i??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function z(i){return i?v.test(String(i).trim()):!1}function $(i){return i?A.test(String(i).trim()):!1}function w(i,e="src"){const a=String(i??"").replace(/[\u0000-\u001f\u007f]+/g,"").trim();if(!a)return"";const o=a.toLowerCase();return o.startsWith("data:")?z(a)?a:"":o.startsWith("./")||o.startsWith("../")||o.startsWith("/")||o.startsWith("#")||o.startsWith("https://")||o.startsWith("http://")||String(e).toLowerCase()==="href"&&(o.startsWith("mailto:")||o.startsWith("tel:"))?a:""}function g(i){return String(i??"").replace(/expression\s*\(/gi,"blocked(").replace(/-moz-binding/gi,"blocked").replace(/behavior\s*:/gi,"blocked:").replace(/url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data:(?!image\/(?:png|jpe?g|webp|gif|bmp);base64,))[^)]*\)/gi,"url(about:blank)")}function S(i){let e=String(i??"");const a=u.join("|");return e=e.replace(new RegExp(`<\\s*(${a})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`,"gi"),""),e=e.replace(new RegExp(`<\\s*(${a})\\b[^>]*\\/?>`,"gi"),""),e=e.replace(/<\s*style\b([^>]*)>([\s\S]*?)<\s*\/\s*style\s*>/gi,(o,n,t)=>`<style${n}>${g(t)}</style>`),e=e.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction|xlink:href)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,""),e=e.replace(/\s+style\s*=\s*(["'])([\s\S]*?)\1/gi,(o,n,t)=>` style=${n}${g(t)}${n}`),e=e.replace(/\s+(src|href|poster|action)\s*=\s*(["'])\s*([\s\S]*?)\2/gi,(o,n,t,l)=>{const m=w(l,n);return m?` ${n}=${t}${b(m)}${t}`:` ${n}=${t}${t}`}),e}function j(i){const e=String(i??"");if(!e.trim())return"";if(typeof DOMParser<"u")try{const o=new DOMParser().parseFromString(e,"text/html");if(o&&o.body){const n=u.join(",");return o.body.querySelectorAll(n).forEach(t=>t.remove()),o.body.querySelectorAll("style").forEach(t=>{t.textContent=g(t.textContent||"")}),o.body.querySelectorAll("*").forEach(t=>{const l=Array.from(t.attributes||[]);for(const m of l){const r=m.name.toLowerCase();if(r.startsWith("on")||r==="srcdoc"||r==="formaction"||r==="xlink:href"){t.removeAttribute(m.name);continue}if(r==="style"){t.setAttribute("style",g(m.value));continue}if(r==="src"||r==="href"||r==="poster"||r==="action"){const d=w(m.value,r);d?t.setAttribute(m.name,d):t.removeAttribute(m.name)}}}),o.body.innerHTML}}catch{}return S(e)}let f="";async function _(){if(f)return f;try{f=(await k(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return f}const T=async(i,e="وثيقة رسمية")=>{try{const a=document.getElementById("moi-print-isolated-iframe");a&&a.remove();let o=j(i);if(o.includes("moi-logo.png")){const p=await _();p&&(o=o.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${p}"`))}const n=!!(i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))),t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.setAttribute("sandbox","allow-same-origin allow-modals"),t.style.position="fixed",t.style.left="-12000px",t.style.top="0",t.style.width=n?"297mm":"210mm",t.style.height=n?"210mm":"297mm",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0",t.style.pointerEvents="none",document.body.appendChild(t);let l="./";if(typeof window<"u"&&window.location){const p=window.location.href.split("#")[0].split("?")[0];l=p.endsWith("/")?p:p.substring(0,p.lastIndexOf("/")+1)}const m=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(p=>p.outerHTML).join(`
-`),r=t.contentWindow.document;r.open(),r.write(`
+import{_ as v}from"./index-DAhc2fYU.js";const z=/^data:image\/(png|jpe?g|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i,A=/^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,[A-Za-z0-9+/=\s]+$/i,u=["script","noscript","iframe","object","embed","applet","frame","frameset","meta","base","link","svg","math","form","input","textarea","select","button"];function h(i){return String(i??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function S(i){return i?z.test(String(i).trim()):!1}function P(i){return i?A.test(String(i).trim()):!1}function w(i,r="src"){const a=String(i??"").replace(/[\u0000-\u001f\u007f]+/g,"").trim();if(!a)return"";const e=a.toLowerCase();return e.startsWith("data:")?S(a)?a:"":e.startsWith("./")||e.startsWith("../")||e.startsWith("/")||e.startsWith("#")||e.startsWith("https://")||e.startsWith("http://")||String(r).toLowerCase()==="href"&&(e.startsWith("mailto:")||e.startsWith("tel:"))?a:""}function b(i){return String(i??"").replace(/expression\s*\(/gi,"blocked(").replace(/-moz-binding/gi,"blocked").replace(/behavior\s*:/gi,"blocked:").replace(/url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data:(?!image\/(?:png|jpe?g|webp|gif|bmp);base64,))[^)]*\)/gi,"url(about:blank)")}function j(i){let r=String(i??"");const a=u.join("|");return r=r.replace(new RegExp(`<\\s*(${a})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`,"gi"),""),r=r.replace(new RegExp(`<\\s*(${a})\\b[^>]*\\/?>`,"gi"),""),r=r.replace(/<\s*style\b([^>]*)>([\s\S]*?)<\s*\/\s*style\s*>/gi,(e,n,t)=>`<style${n}>${b(t)}</style>`),r=r.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction|xlink:href)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,""),r=r.replace(/\s+style\s*=\s*(["'])([\s\S]*?)\1/gi,(e,n,t)=>` style=${n}${b(t)}${n}`),r=r.replace(/\s+(src|href|poster|action)\s*=\s*(["'])\s*([\s\S]*?)\2/gi,(e,n,t,d)=>{const m=w(d,n);return m?` ${n}=${t}${h(m)}${t}`:` ${n}=${t}${t}`}),r}function _(i){const r=String(i??"");if(!r.trim())return"";if(typeof DOMParser<"u")try{const e=new DOMParser().parseFromString(r,"text/html");if(e&&e.body){const n=u.join(",");return e.body.querySelectorAll(n).forEach(t=>t.remove()),e.body.querySelectorAll("style").forEach(t=>{t.textContent=b(t.textContent||"")}),e.body.querySelectorAll("*").forEach(t=>{const d=Array.from(t.attributes||[]);for(const m of d){const o=m.name.toLowerCase();if(o.startsWith("on")||o==="srcdoc"||o==="formaction"||o==="xlink:href"){t.removeAttribute(m.name);continue}if(o==="style"){t.setAttribute("style",b(m.value));continue}if(o==="src"||o==="href"||o==="poster"||o==="action"){const f=w(m.value,o);f?t.setAttribute(m.name,f):t.removeAttribute(m.name)}}}),e.body.innerHTML}}catch{}return j(r)}let g="";async function E(){if(g)return g;try{g=(await v(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return g}const T=async(i,r="وثيقة رسمية")=>{try{const a=document.getElementById("moi-print-isolated-iframe");a&&a.remove();let e=_(i);if(e.includes("moi-logo.png")){const p=await E();p&&(e=e.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${p}"`))}const n=!!(i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))),t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.setAttribute("sandbox","allow-same-origin allow-modals"),t.style.position="fixed",t.style.left="-12000px",t.style.top="0",t.style.width=n?"297mm":"210mm",t.style.height=n?"210mm":"297mm",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0",t.style.pointerEvents="none",document.body.appendChild(t);let d="./";if(typeof window<"u"&&window.location){const p=window.location.href.split("#")[0].split("?")[0];d=p.endsWith("/")?p:p.substring(0,p.lastIndexOf("/")+1)}const m=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(p=>p.outerHTML).join(`
+`),o=t.contentWindow.document;o.open(),o.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8" />
-        <base href="${b(l)}" />
-        <title>${b(e)}</title>
+        <base href="${h(d)}" />
+        <title>${h(r)}</title>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800;900&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -73,7 +73,7 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
           }
           @page {
             size: ${n?"A4 landscape":"A4 portrait"};
-            margin: ${n?"8mm 10mm":"10mm 14mm"};
+            margin: ${n?"8mm 10mm":"8mm 14mm"};
           }
           html, body {
             margin: 0 !important;
@@ -104,7 +104,7 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             max-width: 100% !important;
             min-height: 0 !important;
             height: auto !important;
-            padding: 5mm 10mm !important;
+            padding: 3mm 10mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -115,7 +115,10 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
           }
           #official-letter-to-print,
           #official-template-to-print {
-            min-height: 230mm !important;
+            min-height: 205mm !important;
+          }
+          .a4-letter-header-wrap {
+            margin-bottom: 6px !important;
           }
           /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Clean 1-page A4 within margins) */
           #official-leave-form-99,
@@ -211,7 +214,7 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             align-items: center !important;
             justify-content: space-between !important;
             width: 100% !important;
-            margin-bottom: 12px !important;
+            margin-bottom: 4px !important;
             box-sizing: border-box !important;
           }
           .header-lang-right {
@@ -241,8 +244,8 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             margin: 0 10px !important;
           }
           .emblem-img {
-            width: 76px !important;
-            height: 76px !important;
+            width: 64px !important;
+            height: 64px !important;
             object-fit: contain !important;
             display: block !important;
             margin: 0 auto !important;
@@ -319,8 +322,8 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             direction: ltr !important;
           }
           .qr-code-box {
-            width: 90px !important;
-            height: 90px !important;
+            width: 64px !important;
+            height: 64px !important;
             border: 1px solid #cbd5e1 !important;
             border-radius: 4px !important;
             padding: 2px !important;
@@ -331,8 +334,8 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             flex-shrink: 0 !important;
           }
           .qr-img {
-            width: 86px !important;
-            height: 86px !important;
+            width: 58px !important;
+            height: 58px !important;
             display: block !important;
           }
           /* Subject Box */
@@ -367,36 +370,38 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
           }
           .a4-recipient-headline {
             text-align: center !important;
-            margin-bottom: 8px !important;
+            margin-bottom: 6px !important;
           }
           .a4-recipient-headline h3 {
-            font-size: 18px !important;
+            font-size: 16.5px !important;
             font-weight: 800 !important;
             color: #000000 !important;
             margin: 0 !important;
           }
           .a4-greetings-section {
-            margin-bottom: 8px !important;
+            margin-bottom: 6px !important;
           }
           .greeting-line-1 {
-            font-size: 15.5px !important;
-            font-weight: 700 !important;
-            margin: 0 0 3px 0 !important;
-          }
-          .greeting-line-2 {
             font-size: 14.5px !important;
             font-weight: 700 !important;
+            margin: 0 0 2px 0 !important;
+          }
+          .greeting-line-2 {
+            font-size: 13.5px !important;
+            font-weight: 700 !important;
             margin: 0 !important;
-            line-height: 1.45 !important;
+            line-height: 1.35 !important;
           }
           .a4-body-content {
-            margin-bottom: 10px !important;
-            line-height: 1.72 !important;
-            font-size: 15px !important;
+            margin-bottom: 8px !important;
+            line-height: 1.62 !important;
+            font-size: 14px !important;
             flex: 0 0 auto !important;
           }
           .body-main-clause {
             white-space: pre-line !important;
+            font-size: 14px !important;
+            line-height: 1.62 !important;
           }
           .moi-letter-table-block,
           .moi-letter-table-block *,
@@ -425,10 +430,10 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             print-color-adjust: exact !important;
           }
           .body-prayer-line {
-            font-size: 15px !important;
+            font-size: 14px !important;
             font-weight: 700 !important;
-            margin-top: 14px !important;
-            margin-bottom: 0 !important;
+            margin-top: 6px !important;
+            margin-bottom: 6px !important;
           }
           /* Signature Block: Anchored cleanly below body closing, aligned per sig_position */
           .a4-signature-block {
@@ -436,8 +441,8 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             flex-direction: row !important;
             justify-content: flex-end !important;
             width: 100% !important;
-            margin-top: 12px !important;
-            margin-bottom: 10px !important;
+            margin-top: 8px !important;
+            margin-bottom: 6px !important;
             box-sizing: border-box !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
@@ -486,8 +491,8 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             white-space: nowrap !important;
           }
           .official-stamp-seal-circle {
-            width: 76px !important;
-            height: 76px !important;
+            width: 62px !important;
+            height: 62px !important;
             border: 1.5px dashed #1e3a8a !important;
             border-radius: 50% !important;
             margin: 2px auto 0 auto !important;
@@ -519,17 +524,17 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
           }
           .a4-cc-distribution-block {
             margin-top: auto !important;
-            margin-bottom: 8px !important;
+            margin-bottom: 4px !important;
             border-right: 3px solid #d4af37 !important;
             padding-right: 10px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           .cc-header {
-            font-size: 12px !important;
+            font-size: 11px !important;
             font-weight: 800 !important;
             color: #000000 !important;
-            margin-bottom: 3px !important;
+            margin-bottom: 2px !important;
             text-decoration: underline !important;
           }
           .cc-grid-2cols {
@@ -541,33 +546,34 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
             list-style: none !important;
             padding: 0 !important;
             margin: 0 !important;
-            font-size: 11px !important;
+            font-size: 10.5px !important;
+            line-height: 1.35 !important;
             color: #334155 !important;
           }
           .cc-col li {
-            margin-bottom: 2px !important;
+            margin-bottom: 1px !important;
           }
           .a4-letter-footer {
             margin-top: auto !important;
             width: 100% !important;
-            font-size: 9.5px !important;
+            font-size: 9px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           .a4-cc-distribution-block + .a4-letter-footer {
-            margin-top: 6px !important;
+            margin-top: 4px !important;
           }
           .footer-solid-divider {
             height: 1px !important;
             background: #cbd5e1 !important;
-            margin-bottom: 4px !important;
+            margin-bottom: 3px !important;
           }
           .footer-details-row {
             display: flex !important;
             flex-direction: row !important;
             flex-wrap: wrap !important;
-            gap: 3px 10px !important;
-            font-size: 9.5px !important;
+            gap: 2px 8px !important;
+            font-size: 9px !important;
             justify-content: space-between !important;
             color: #64748b !important;
           }
@@ -583,7 +589,7 @@ import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gi
         </style>
       </head>
       <body>
-        ${o}
+        ${e}
       </body>
       </html>
-    `),r.close();let d=!1;const y=()=>{if(!d){d=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(p){console.warn("Iframe print error, attempting popup print fallback:",p);try{const s=window.open("","_blank");s?(s.document.write(r.documentElement.outerHTML),s.document.close(),s.focus(),setTimeout(()=>{s.print(),s.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},h=async()=>{try{const p=Array.from(r.querySelectorAll("img")).map(c=>c.complete?Promise.resolve():new Promise(x=>{c.addEventListener("load",x,{once:!0}),c.addEventListener("error",x,{once:!0})})),s=r.fonts&&r.fonts.ready?r.fonts.ready.catch(()=>{}):Promise.resolve();await Promise.race([Promise.all([s,...p]),new Promise(c=>setTimeout(c,650))])}catch{}y()};t.onload=()=>{setTimeout(h,80)},setTimeout(h,500)}catch(a){console.error("Iframe creation error:",a)}};export{w as a,$ as b,b as e,z as i,T as p,j as s};
+    `),o.close();let f=!1;const y=()=>{if(!f){f=!0;try{t.contentWindow.focus(),t.contentWindow.print()}catch(p){console.warn("Iframe print error, attempting popup print fallback:",p);try{const l=window.open("","_blank");l?(l.document.write(o.documentElement.outerHTML),l.document.close(),l.focus(),setTimeout(()=>{l.print(),l.close()},300)):window.print()}catch{window.print()}}finally{setTimeout(()=>{t&&t.parentNode&&t.parentNode.removeChild(t)},8e3)}}},x=async()=>{try{const p=Array.from(o.querySelectorAll("img")).map(s=>s.complete?Promise.resolve():new Promise(c=>{s.addEventListener("load",c,{once:!0}),s.addEventListener("error",c,{once:!0})})),l=o.fonts&&o.fonts.ready?o.fonts.ready.catch(()=>{}):Promise.resolve();if(await Promise.race([Promise.all([l,...p]),new Promise(s=>setTimeout(s,650))]),!n){const s=o.querySelector("#official-letter-to-print, #official-template-to-print, .official-a4-letter-sheet");if(s){o.body.style.setProperty("width","182mm","important");const c=s.scrollHeight;if(o.body.style.removeProperty("width"),c>910&&c<=1280){const k=Math.max(.76,Math.floor(900/c*100)/100);s.style.setProperty("zoom",String(k),"important"),s.style.setProperty("min-height","0","important")}}}}catch{}y()};t.onload=()=>{setTimeout(x,80)},setTimeout(x,500)}catch(a){console.error("Iframe creation error:",a)}};export{w as a,P as b,h as e,S as i,T as p,_ as s};
