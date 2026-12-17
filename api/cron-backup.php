@@ -81,12 +81,75 @@ try {
         }
     }
 
+    // نسخ احتياطي مستقل تماماً لقاعدة بيانات الحسابات (moi_accounts.db) في مجلد جانبي للطوارئ
+    // معزول كلياً عن أرشيف moi_ubari_*.db حتى لا تتأثر الحسابات إطلاقاً عند استعادة بيانات المنظومة
+    $accountsDbPath = $apiDir . '/data/moi_accounts.db';
+    $accountsBackupFile = null;
+    $accountsBackupSize = 0;
+    if (is_file($accountsDbPath) && filesize($accountsDbPath) > 0) {
+        try {
+            $accountsBackupDir = $backupDir . '/accounts';
+            if (!is_dir($accountsBackupDir)) {
+                @mkdir($accountsBackupDir, 0750, true);
+            }
+            if (is_dir($accountsBackupDir) && is_writable($accountsBackupDir)) {
+                if (strpos($accountsBackupDir, $docRoot) === 0 && !is_file($accountsBackupDir . '/.htaccess')) {
+                    @file_put_contents(
+                        $accountsBackupDir . '/.htaccess',
+                        "Options -Indexes\n<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n"
+                    );
+                }
+
+                $accountsFilename = 'moi_accounts_auto_' . date('Ymd_His') . '.db';
+                $accountsDestPath = $accountsBackupDir . '/' . $accountsFilename;
+                $accPdo = new PDO('sqlite:' . $accountsDbPath, null, null, array(
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_TIMEOUT => 10
+                ));
+                $accPdo->exec('PRAGMA busy_timeout = 10000;');
+
+                $accOk = false;
+                try {
+                    $quotedAccDest = $accPdo->quote($accountsDestPath);
+                    $accPdo->exec("VACUUM INTO $quotedAccDest");
+                    $accOk = is_file($accountsDestPath) && filesize($accountsDestPath) > 0;
+                } catch (Exception $eAcc) {
+                    $accOk = false;
+                }
+
+                if (!$accOk) {
+                    $accPdo->exec('PRAGMA wal_checkpoint(TRUNCATE);');
+                    $accOk = @copy($accountsDbPath, $accountsDestPath);
+                }
+
+                if ($accOk) {
+                    @chmod($accountsDestPath, 0600);
+                    $accountsBackupFile = $accountsFilename;
+                    $accountsBackupSize = (int)filesize($accountsDestPath);
+                    $accFiles = @glob($accountsBackupDir . '/moi_accounts_*.db');
+                    if (is_array($accFiles) && count($accFiles) > 30) {
+                        usort($accFiles, function($a, $b) {
+                            return filemtime($b) - filemtime($a);
+                        });
+                        foreach (array_slice($accFiles, 30) as $oldAcc) {
+                            @unlink($oldAcc);
+                        }
+                    }
+                }
+            }
+        } catch (Exception $eAccounts) {
+            fwrite(STDERR, "Accounts backup warning: " . $eAccounts->getMessage() . "\n");
+        }
+    }
+
     @file_put_contents($backupDir . '/cron_last_run.json', json_encode(array(
         'status' => 'ok',
         'last_run_at' => date('Y-m-d H:i:s'),
         'filename' => $filename,
         'size_bytes' => (int)filesize($destPath),
-        'backup_dir' => $backupDir
+        'backup_dir' => $backupDir,
+        'accounts_backup_filename' => $accountsBackupFile,
+        'accounts_backup_size_bytes' => $accountsBackupSize
     ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
 
     echo "OK: $destPath (" . filesize($destPath) . " bytes)\n";

@@ -3,40 +3,27 @@
  * جلب سجل الإجازات الرسمية - وزارة الداخلية - مديرية أمن أوباري
  */
 require_once __DIR__ . '/_security.php';
+require_once __DIR__ . '/_db.php';
+require_once __DIR__ . '/routes/leaves_penalties.php';
+
 sendCorsHeaders('GET, OPTIONS');
-requireApiAuth();
 
-$dataFile = __DIR__ . '/data/leaves_data.json';
+$jwtUser = requireApiAuth();
+$pdo = getDbConnection();
+requireSectionAccess($pdo, $jwtUser, array('leaves'));
 
-if (!file_exists($dataFile) || filesize($dataFile) < 5) {
-    $altPaths = [
-        __DIR__ . '/../data/leaves_data.json',
-        dirname(__DIR__, 2) . '/client/src/data/leaves_data.json',
-        dirname(__DIR__, 2) . '/server/src/data/leaves_data.json'
-    ];
-    foreach ($altPaths as $alt) {
-        if (file_exists($alt) && filesize($alt) > 10) {
-            $dataDir = dirname($dataFile);
-            if (!is_dir($dataDir)) @mkdir($dataDir, 0755, true);
-            @copy($alt, $dataFile);
-            break;
-        }
-    }
+$rows = $pdo->query('SELECT * FROM leaves ORDER BY id DESC')->fetchAll(PDO::FETCH_ASSOC);
+foreach ($rows as &$r) {
+    $r['id'] = (int)$r['id'];
+    $r['LeaveID'] = (int)$r['id'];
+    $r['TotalDays'] = (int)$r['TotalDays'];
 }
+unset($r);
 
-$data = [];
-if (file_exists($dataFile)) {
-    $content = @file_get_contents($dataFile);
-    $parsed = json_decode($content, true);
-    if (is_array($parsed)) {
-        $data = $parsed;
-    }
-}
-
-echo json_encode([
+jsonResponse(array(
     'success' => true,
-    'total' => count($data),
-    'leaves' => $data,
-    'data' => $data,
+    'total' => count($rows),
+    'leaves' => $rows,
+    'data' => $rows,
     'server_time' => date('Y-m-d H:i:s')
-], JSON_UNESCAPED_UNICODE);
+));
