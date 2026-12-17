@@ -28,7 +28,7 @@ export default function OfficialLetterHeader({
   const yearVal = extractYear(date, reference);
 
   return (
-    <div style={{ width: '100%', marginBottom: '12px', boxSizing: 'border-box', direction: 'rtl', fontFamily: "'Cairo', sans-serif" }}>
+    <div className="a4-letter-header-wrap" style={{ width: '100%', marginBottom: '12px', boxSizing: 'border-box', direction: 'rtl', fontFamily: "'Cairo', sans-serif" }}>
       {/* Row 1: Right Emblem | Center Bilingual Gold-Tint Bars | Left Framed QR */}
       <header
         className="a4-letter-header"

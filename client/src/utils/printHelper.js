@@ -144,7 +144,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           @page {
             size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'};
-            margin: ${isLandscape ? '8mm 10mm' : '10mm 14mm'};
+            margin: ${isLandscape ? '8mm 10mm' : '8mm 14mm'};
           }
           html, body {
             margin: 0 !important;
@@ -175,7 +175,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             max-width: 100% !important;
             min-height: 0 !important;
             height: auto !important;
-            padding: 5mm 10mm !important;
+            padding: 3mm 10mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -186,7 +186,10 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           #official-letter-to-print,
           #official-template-to-print {
-            min-height: 230mm !important;
+            min-height: 205mm !important;
+          }
+          .a4-letter-header-wrap {
+            margin-bottom: 6px !important;
           }
           /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Clean 1-page A4 within margins) */
           #official-leave-form-99,
@@ -282,7 +285,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             align-items: center !important;
             justify-content: space-between !important;
             width: 100% !important;
-            margin-bottom: 12px !important;
+            margin-bottom: 4px !important;
             box-sizing: border-box !important;
           }
           .header-lang-right {
@@ -312,8 +315,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             margin: 0 10px !important;
           }
           .emblem-img {
-            width: 76px !important;
-            height: 76px !important;
+            width: 64px !important;
+            height: 64px !important;
             object-fit: contain !important;
             display: block !important;
             margin: 0 auto !important;
@@ -390,8 +393,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             direction: ltr !important;
           }
           .qr-code-box {
-            width: 90px !important;
-            height: 90px !important;
+            width: 64px !important;
+            height: 64px !important;
             border: 1px solid #cbd5e1 !important;
             border-radius: 4px !important;
             padding: 2px !important;
@@ -402,8 +405,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             flex-shrink: 0 !important;
           }
           .qr-img {
-            width: 86px !important;
-            height: 86px !important;
+            width: 58px !important;
+            height: 58px !important;
             display: block !important;
           }
           /* Subject Box */
@@ -438,36 +441,38 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           .a4-recipient-headline {
             text-align: center !important;
-            margin-bottom: 8px !important;
+            margin-bottom: 6px !important;
           }
           .a4-recipient-headline h3 {
-            font-size: 18px !important;
+            font-size: 16.5px !important;
             font-weight: 800 !important;
             color: #000000 !important;
             margin: 0 !important;
           }
           .a4-greetings-section {
-            margin-bottom: 8px !important;
+            margin-bottom: 6px !important;
           }
           .greeting-line-1 {
-            font-size: 15.5px !important;
-            font-weight: 700 !important;
-            margin: 0 0 3px 0 !important;
-          }
-          .greeting-line-2 {
             font-size: 14.5px !important;
             font-weight: 700 !important;
+            margin: 0 0 2px 0 !important;
+          }
+          .greeting-line-2 {
+            font-size: 13.5px !important;
+            font-weight: 700 !important;
             margin: 0 !important;
-            line-height: 1.45 !important;
+            line-height: 1.35 !important;
           }
           .a4-body-content {
-            margin-bottom: 10px !important;
-            line-height: 1.72 !important;
-            font-size: 15px !important;
+            margin-bottom: 8px !important;
+            line-height: 1.62 !important;
+            font-size: 14px !important;
             flex: 0 0 auto !important;
           }
           .body-main-clause {
             white-space: pre-line !important;
+            font-size: 14px !important;
+            line-height: 1.62 !important;
           }
           .moi-letter-table-block,
           .moi-letter-table-block *,
@@ -496,10 +501,10 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             print-color-adjust: exact !important;
           }
           .body-prayer-line {
-            font-size: 15px !important;
+            font-size: 14px !important;
             font-weight: 700 !important;
-            margin-top: 14px !important;
-            margin-bottom: 0 !important;
+            margin-top: 6px !important;
+            margin-bottom: 6px !important;
           }
           /* Signature Block: Anchored cleanly below body closing, aligned per sig_position */
           .a4-signature-block {
@@ -507,8 +512,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             flex-direction: row !important;
             justify-content: flex-end !important;
             width: 100% !important;
-            margin-top: 12px !important;
-            margin-bottom: 10px !important;
+            margin-top: 8px !important;
+            margin-bottom: 6px !important;
             box-sizing: border-box !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
@@ -557,8 +562,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             white-space: nowrap !important;
           }
           .official-stamp-seal-circle {
-            width: 76px !important;
-            height: 76px !important;
+            width: 62px !important;
+            height: 62px !important;
             border: 1.5px dashed #1e3a8a !important;
             border-radius: 50% !important;
             margin: 2px auto 0 auto !important;
@@ -590,17 +595,17 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           .a4-cc-distribution-block {
             margin-top: auto !important;
-            margin-bottom: 8px !important;
+            margin-bottom: 4px !important;
             border-right: 3px solid #d4af37 !important;
             padding-right: 10px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           .cc-header {
-            font-size: 12px !important;
+            font-size: 11px !important;
             font-weight: 800 !important;
             color: #000000 !important;
-            margin-bottom: 3px !important;
+            margin-bottom: 2px !important;
             text-decoration: underline !important;
           }
           .cc-grid-2cols {
@@ -612,33 +617,34 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             list-style: none !important;
             padding: 0 !important;
             margin: 0 !important;
-            font-size: 11px !important;
+            font-size: 10.5px !important;
+            line-height: 1.35 !important;
             color: #334155 !important;
           }
           .cc-col li {
-            margin-bottom: 2px !important;
+            margin-bottom: 1px !important;
           }
           .a4-letter-footer {
             margin-top: auto !important;
             width: 100% !important;
-            font-size: 9.5px !important;
+            font-size: 9px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
           .a4-cc-distribution-block + .a4-letter-footer {
-            margin-top: 6px !important;
+            margin-top: 4px !important;
           }
           .footer-solid-divider {
             height: 1px !important;
             background: #cbd5e1 !important;
-            margin-bottom: 4px !important;
+            margin-bottom: 3px !important;
           }
           .footer-details-row {
             display: flex !important;
             flex-direction: row !important;
             flex-wrap: wrap !important;
-            gap: 3px 10px !important;
-            font-size: 9.5px !important;
+            gap: 2px 8px !important;
+            font-size: 9px !important;
             justify-content: space-between !important;
             color: #64748b !important;
           }
@@ -709,6 +715,20 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           Promise.all([fontsReady, ...imgs]),
           new Promise(res => setTimeout(res, 650))
         ]);
+        // Auto-fit slightly-tall official A4 letters onto 1 single printed page (even with Edge Headers/Footers)
+        if (!isLandscape) {
+          const letterSheet = doc.querySelector('#official-letter-to-print, #official-template-to-print, .official-a4-letter-sheet');
+          if (letterSheet) {
+            doc.body.style.setProperty('width', '182mm', 'important');
+            const measuredHeight = letterSheet.scrollHeight;
+            doc.body.style.removeProperty('width');
+            if (measuredHeight > 910 && measuredHeight <= 1280) {
+              const fitZoom = Math.max(0.76, Math.floor((900 / measuredHeight) * 100) / 100);
+              letterSheet.style.setProperty('zoom', String(fitZoom), 'important');
+              letterSheet.style.setProperty('min-height', '0', 'important');
+            }
+          }
+        }
       } catch (_) {}
       trigger();
     };

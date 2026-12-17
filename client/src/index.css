@@ -5024,7 +5024,7 @@ body {
     max-width: 100% !important;
     min-height: 0 !important;
     height: auto !important;
-    padding: 5mm 10mm !important;
+    padding: 3mm 10mm !important;
     box-sizing: border-box !important;
     margin: 0 auto !important;
     box-shadow: none !important;
@@ -5040,27 +5040,83 @@ body {
 
   #official-letter-to-print,
   #official-template-to-print {
-    min-height: 230mm !important;
+    min-height: 205mm !important;
+  }
+
+  #official-letter-to-print .a4-letter-header-wrap,
+  #official-template-to-print .a4-letter-header-wrap {
+    margin-bottom: 6px !important;
+  }
+
+  #official-letter-to-print .a4-letter-header,
+  #official-template-to-print .a4-letter-header {
+    margin-bottom: 4px !important;
+  }
+
+  #official-letter-to-print .emblem-img,
+  #official-template-to-print .emblem-img {
+    width: 64px !important;
+    height: 64px !important;
+  }
+
+  #official-letter-to-print .qr-code-box,
+  #official-template-to-print .qr-code-box {
+    width: 64px !important;
+    height: 64px !important;
+  }
+
+  #official-letter-to-print .qr-img,
+  #official-template-to-print .qr-img {
+    width: 58px !important;
+    height: 58px !important;
+  }
+
+  #official-letter-to-print .a4-recipient-headline,
+  #official-template-to-print .a4-recipient-headline,
+  #official-letter-to-print .a4-greetings-section,
+  #official-template-to-print .a4-greetings-section {
+    margin-bottom: 6px !important;
+  }
+
+  #official-letter-to-print .a4-body-content,
+  #official-template-to-print .a4-body-content,
+  #official-letter-to-print .body-main-clause,
+  #official-template-to-print .body-main-clause {
+    font-size: 14px !important;
+    line-height: 1.62 !important;
+  }
+
+  #official-letter-to-print .body-prayer-line,
+  #official-template-to-print .body-prayer-line {
+    font-size: 14px !important;
+    margin-top: 6px !important;
+    margin-bottom: 6px !important;
   }
 
   #official-letter-to-print .a4-signature-block,
   #official-template-to-print .a4-signature-block {
-    margin-top: 12px !important;
-    margin-bottom: 10px !important;
+    margin-top: 8px !important;
+    margin-bottom: 6px !important;
+  }
+
+  #official-letter-to-print .official-stamp-seal-circle,
+  #official-template-to-print .official-stamp-seal-circle {
+    width: 62px !important;
+    height: 62px !important;
   }
 
   #official-letter-to-print .a4-cc-distribution-block + .a4-letter-footer,
   #official-template-to-print .a4-cc-distribution-block + .a4-letter-footer {
-    margin-top: 6px !important;
+    margin-top: 4px !important;
   }
 
   #official-letter-to-print .a4-letter-footer,
   #official-template-to-print .a4-letter-footer,
   #official-letter-to-print .footer-details-row,
   #official-template-to-print .footer-details-row {
-    font-size: 9.5px !important;
+    font-size: 9px !important;
     flex-wrap: wrap !important;
-    gap: 3px 10px !important;
+    gap: 2px 8px !important;
   }
 
   #moi-exit-permit-to-print,
@@ -5183,7 +5239,7 @@ body {
 
   @page {
     size: A4 portrait;
-    margin: 10mm 14mm;
+    margin: 8mm 14mm;
   }
 }
 
