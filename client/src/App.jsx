@@ -223,7 +223,7 @@ const DEFAULT_SYSTEM_USERS = [
     id: 1,
     username: 'admin',
     email: 'admin@moi.gov.ly',
-    full_name: 'عبدالصمد موسى محمد الشيخ الانصارى',
+    full_name: 'عبد الصمد موسي محمد الشيخ الانصاري',
     badge_number: 'MOI-10492',
     rank_title: 'مشرف المنظومة والإدارة العامة',
     department: 'ديوان مديرية أمن أوباري',
@@ -342,10 +342,10 @@ export default function App() {
             parsed.username === 'abdulsamad' ||
             parsed.username === 'عبدالصمد' ||
             parsed.badge_number === 'MOI-3043754' ||
-            (parsed.full_name && parsed.full_name.includes('عبدالصمد'));
+            (parsed.full_name && (parsed.full_name.includes('عبدالصمد') || parsed.full_name.includes('عبد الصمد')));
 
-          if (isAbdulSamad && (!parsed.full_name || parsed.full_name.includes('موسى سعد'))) {
-            parsed.full_name = 'عبدالصمد موسى محمد الشيخ الانصارى';
+          if (isAbdulSamad && (!parsed.full_name || parsed.full_name.includes('موسى سعد') || parsed.full_name === 'عبدالصمد موسى محمد الشيخ الانصارى')) {
+            parsed.full_name = 'عبد الصمد موسي محمد الشيخ الانصاري';
             parsed.rank_title = 'مشرف المنظومة والإدارة العامة';
             parsed.department = 'ديوان مديرية أمن أوباري';
           }
@@ -1392,7 +1392,7 @@ export default function App() {
             data.user.username === 'abdulsamad' ||
             data.user.username === 'عبدالصمد' ||
             data.user.badge_number === 'MOI-3043754' ||
-            (data.user.full_name && data.user.full_name.includes('عبدالصمد'));
+            (data.user.full_name && (data.user.full_name.includes('عبدالصمد') || data.user.full_name.includes('عبد الصمد')));
 
           const userSections = isAbdulSamad
             ? ADMIN_ALL_SECTIONS
@@ -1402,7 +1402,7 @@ export default function App() {
 
           const loggedUser = {
             ...data.user,
-            full_name: data.user.full_name || (cleanId.toLowerCase() === 'admin' ? 'عبدالصمد موسى محمد الشيخ الانصارى' : cleanId),
+            full_name: data.user.full_name || (cleanId.toLowerCase() === 'admin' ? 'عبد الصمد موسي محمد الشيخ الانصاري' : cleanId),
             rank_title: data.user.rank_title || (cleanId.toLowerCase() === 'admin' ? 'مشرف المنظومة والإدارة العامة' : 'ضابط شرطة'),
             badge_number: data.user.badge_number || 'MOI-10492',
             allowed_sections: userSections,
@@ -1577,13 +1577,13 @@ export default function App() {
 
     // 3. Static offline default commander account (verified strictly via SHA-256 digest)
     if (
-      (normId === 'admin' || normId.includes('عبدالصمد') || normId.includes('الانصار')) &&
+      (normId === 'admin' || normId.includes('عبدالصمد') || normId.includes('عبد الصمد') || normId.includes('الانصار')) &&
       passDigest === DEFAULT_SYSTEM_USERS[0].password_sha256
     ) {
       const adminUser = {
         id: 1,
         username: 'admin',
-        full_name: 'عبدالصمد موسى محمد الشيخ الانصارى',
+        full_name: 'عبد الصمد موسي محمد الشيخ الانصاري',
         badge_number: 'MOI-10492',
         rank_title: 'مشرف المنظومة والإدارة العامة',
         department: 'ديوان مديرية أمن أوباري',

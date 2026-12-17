@@ -50,6 +50,9 @@ function getDbConnection($reset = false) {
     $accountsResetMarker = $dataDir . '/.accounts_clean_reset_v2';
     if (!is_file($accountsResetMarker)) {
         resetAndRecreateOfficialAccounts($pdo, $dataDir, $accountsResetMarker);
+    } else {
+        $pdo->prepare("UPDATE auth_db.users SET full_name = ? WHERE (id = 1 OR username = 'admin') AND full_name != ?")
+            ->execute(array('عبد الصمد موسي محمد الشيخ الانصاري', 'عبد الصمد موسي محمد الشيخ الانصاري'));
     }
 
     $engineerSeedMarker = $dataDir . '/.engineer_user_seeded_v1';
@@ -77,13 +80,13 @@ function resetAndRecreateOfficialAccounts(PDO $pdo, $dataDir, $markerPath) {
         $adminHash = password_hash('admin1234', PASSWORD_BCRYPT, array('cost' => 10));
         $stmt = $pdo->prepare('INSERT INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 
-        // 1. حساب المشرف العام: عبدالصمد موسى محمد الشيخ الانصارى
+        // 1. حساب المشرف العام: عبد الصمد موسي محمد الشيخ الانصاري
         $stmt->execute(array(
             1,
             'admin',
             'admin@moi.gov.ly',
             $adminHash,
-            'عبدالصمد موسى محمد الشيخ الانصارى',
+            'عبد الصمد موسي محمد الشيخ الانصاري',
             'MOI-10492',
             'مشرف المنظومة والإدارة العامة',
             'ديوان مديرية أمن أوباري',
@@ -191,7 +194,7 @@ function attachAccountsDatabase(PDO $pdo, $dataDir) {
             'admin',
             'admin@moi.gov.ly',
             $defaultHash,
-            'عبدالصمد موسى محمد الشيخ الانصارى',
+            'عبد الصمد موسي محمد الشيخ الانصاري',
             'MOI-10492',
             'مشرف المنظومة والإدارة العامة',
             'ديوان مديرية أمن أوباري',
@@ -205,7 +208,7 @@ function attachAccountsDatabase(PDO $pdo, $dataDir) {
 
 function ensureDirectorAndAbdulsamadSplit(PDO $pdo, $markerPath) {
     try {
-        // 1. تحديث الحساب الرئيسي (admin / id=1) إلى عبدالصمد موسى محمد الشيخ الانصارى وفصله عن لقب وهوية مدير الأمن
+        // 1. تحديث الحساب الرئيسي (admin / id=1) إلى عبد الصمد موسي محمد الشيخ الانصاري وفصله عن لقب وهوية مدير الأمن
         $adminStmt = $pdo->query("SELECT id, email, avatar FROM users WHERE id = 1 OR username = 'admin' LIMIT 1");
         $adminRow = $adminStmt->fetch(PDO::FETCH_ASSOC);
         if ($adminRow) {
@@ -218,7 +221,7 @@ function ensureDirectorAndAbdulsamadSplit(PDO $pdo, $markerPath) {
             }
             $pdo->prepare("UPDATE users SET full_name = ?, rank_title = ?, department = ?, role = 'super_admin', allowed_sections = '[\"all\"]', email = ?, avatar = ?, updated_at = datetime('now', 'localtime') WHERE id = ?")
                 ->execute(array(
-                    'عبدالصمد موسى محمد الشيخ الانصارى',
+                    'عبد الصمد موسي محمد الشيخ الانصاري',
                     'مشرف المنظومة والإدارة العامة',
                     'ديوان مديرية أمن أوباري',
                     $nextEmail,

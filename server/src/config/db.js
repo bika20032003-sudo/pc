@@ -562,7 +562,7 @@ export async function initDatabase() {
           'admin',
           'admin@moi.gov.ly',
           adminHash,
-          'عبدالصمد موسى محمد الشيخ الانصارى',
+          'عبد الصمد موسي محمد الشيخ الانصاري',
           'MOI-10492',
           'مشرف المنظومة والإدارة العامة',
           'ديوان مديرية أمن أوباري',
@@ -627,7 +627,7 @@ export async function initDatabase() {
         'admin',
         'admin@moi.gov.ly',
         passwordHash,
-        'عبدالصمد موسى محمد الشيخ الانصارى',
+        'عبد الصمد موسي محمد الشيخ الانصاري',
         'MOI-10492',
         'مشرف المنظومة والإدارة العامة',
         'ديوان مديرية أمن أوباري',
@@ -636,15 +636,15 @@ export async function initDatabase() {
         'active',
         ''
       ]);
-      console.log('👤 تم إنشاء حساب المشرف العام في SQLite: admin (عبدالصمد)');
-    } else if ((adminUser.full_name && adminUser.full_name.includes('موسى سعد')) || adminUser.avatar === './director-ubari.jpg') {
+      console.log('👤 تم إنشاء حساب المشرف العام في SQLite: admin (عبد الصمد)');
+    } else if ((adminUser.full_name && (adminUser.full_name.includes('موسى سعد') || adminUser.full_name === 'عبدالصمد موسى محمد الشيخ الانصارى')) || adminUser.avatar === './director-ubari.jpg') {
       const nextAvatar = adminUser.avatar === './director-ubari.jpg' ? '' : (adminUser.avatar || '');
       await dbInstance.run(`
         UPDATE users
         SET full_name = ?, rank_title = ?, department = ?, role = 'super_admin', allowed_sections = '["all"]', avatar = ?, updated_at = datetime('now', 'localtime')
         WHERE id = ?
       `, [
-        'عبدالصمد موسى محمد الشيخ الانصارى',
+        'عبد الصمد موسي محمد الشيخ الانصاري',
         'مشرف المنظومة والإدارة العامة',
         'ديوان مديرية أمن أوباري',
         nextAvatar,
