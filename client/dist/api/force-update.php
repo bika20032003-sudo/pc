@@ -1,38 +1,37 @@
 <?php
 /**
  * بوابة التحديث الذاتي للقوة العمومية - وزارة الداخلية - مديرية أمن أوباري
- * مخصصة للاستضافات المشتركة وخوادم cPanel مع تحقق ثنائي صارم (AND) وقفل ذري
+ * مخصصة للاستضافات المشتركة وخوادم cPanel مع تحقق ثنائي صارم (AND) عبر SQLite
  */
 require_once __DIR__ . '/_security.php';
+require_once __DIR__ . '/_db.php';
+require_once __DIR__ . '/routes/force.php';
+
 sendCorsHeaders('POST, OPTIONS');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'message' => 'طريقة الطلب غير صالحة'], JSON_UNESCAPED_UNICODE);
-    exit;
+    jsonResponse(array('success' => false, 'message' => 'طريقة الطلب غير صالحة'), 405);
 }
 
-$rawInput = file_get_contents('php://input');
-$body = json_decode($rawInput, true);
-
-$memberId = intval($body['id'] ?? 0);
-$nationalId = normalizeDigits($body['national_id'] ?? '');
-$financialNumber = normalizeDigits($body['financial_number'] ?? '');
-$recordNumber = normalizeDigits($body['verified_record_number'] ?? ($body['record_number'] ?? ($body['updates']['family_record'] ?? '')));
-$updates = is_array($body['updates'] ?? null) ? $body['updates'] : [];
+$body = readJsonBody();
+$memberId = intval(isset($body['id']) ? $body['id'] : 0);
+$nationalId = normalizeDigits(isset($body['national_id']) ? $body['national_id'] : '');
+$financialNumber = normalizeDigits(isset($body['financial_number']) ? $body['financial_number'] : '');
+$recordNumber = normalizeDigits(
+    isset($body['verified_record_number']) ? $body['verified_record_number'] : (
+        isset($body['record_number']) ? $body['record_number'] : (isset($body['updates']['family_record']) ? $body['updates']['family_record'] : '')
+    )
+);
+$updates = (isset($body['updates']) && is_array($body['updates'])) ? $body['updates'] : array();
 
 if (!$body || (empty($nationalId) && empty($financialNumber)) || empty($recordNumber) || empty($updates)) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'بيانات التحقق الثنائي أو التحديث غير مكتملة'], JSON_UNESCAPED_UNICODE);
-    exit;
+    jsonResponse(array('success' => false, 'message' => 'بيانات التحقق الثنائي أو التحديث غير مكتملة'), 400);
 }
 
 if (array_key_exists('photo', $updates)) {
     $photoCheck = validateUploadedImageDataUrl($updates['photo'], 2 * 1024 * 1024);
     if (!$photoCheck['ok']) {
-        http_response_code(400);
-        echo json_encode(['success' => false, 'message' => $photoCheck['message']], JSON_UNESCAPED_UNICODE);
-        exit;
+        jsonResponse(array('success' => false, 'message' => $photoCheck['message']), 400);
     }
     $updates['photo'] = $photoCheck['value'];
 }
@@ -40,93 +39,109 @@ if (array_key_exists('photo', $updates)) {
 $rateBuckets = buildAuthRateLimitBuckets('self_inquiry', $nationalId !== '' ? $nationalId : $financialNumber);
 enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات التحديث الذاتي لهذا السجل. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
 
-$dataFile = __DIR__ . '/data/force_data.json';
+$pdo = getDbConnection();
+$check = verifyForceMemberIdentity($pdo, array(
+    'id' => $memberId,
+    'national_id' => $nationalId,
+    'financial_number' => $financialNumber,
+    'record_number' => $recordNumber
+), false);
 
-if (!file_exists($dataFile) || filesize($dataFile) < 100) {
-    $altPaths = [
-        __DIR__ . '/../data/force_data.json',
-        __DIR__ . '/force_data.json',
-        dirname(__DIR__, 2) . '/client/src/data/force_data.json',
-        dirname(__DIR__, 2) . '/server/src/data/force_data.json'
-    ];
-    foreach ($altPaths as $alt) {
-        if (file_exists($alt) && filesize($alt) > 1000) {
-            $dataDir = dirname($dataFile);
-            if (!is_dir($dataDir)) @mkdir($dataDir, 0755, true);
-            @copy($alt, $dataFile);
-            break;
-        }
-    }
+if (!$check['ok']) {
+    recordPhpRateLimitFailure($rateBuckets);
+    jsonResponse(array('success' => false, 'message' => $check['message']), $check['status']);
 }
 
-$outcome = withLockedJsonFile($dataFile, function ($list) use ($memberId, $nationalId, $financialNumber, $recordNumber, $updates) {
-    $found = false;
-    $updatedItem = null;
-    $matchedId = null;
+clearPhpRateLimitFailures($rateBuckets);
 
-    foreach ($list as &$item) {
-        $itemId = intval($item['id'] ?? 0);
-        $itemNat = normalizeDigits($item['national_id'] ?? '');
-        $itemFin = normalizeDigits($item['financial_number'] ?? '');
-        $itemJob = normalizeDigits($item['job_number'] ?? '');
-        $itemRec = normalizeDigits($item['family_record'] ?? ($item['record_number'] ?? ''));
+$existing = $check['member'];
+$nextPhoto = array_key_exists('photo', $updates)
+    ? $updates['photo']
+    : (isset($existing['photo']) ? (string)$existing['photo'] : '');
 
-        $matchesId = ($memberId <= 0 || $itemId === $memberId);
-        $matchesNat = (!empty($nationalId) && $itemNat === $nationalId);
-        $matchesFin = (!empty($financialNumber) && ($itemFin === $financialNumber || $itemJob === $financialNumber));
-        $matchesRec = (!empty($itemRec) && $itemRec === $recordNumber) || (empty($itemRec) && !empty($recordNumber));
-
-        // تحقق صارم (AND): يجب تطابق المعرف (إن وجد) مع الرقم الوطني/المالي ومع رقم القيد (أو ربطه إذا كان فارغاً)
-        if ($matchesId && ($matchesNat || $matchesFin) && $matchesRec) {
-            $sovereignFields = ['id', 'name', 'national_id', 'financial_number', 'job_number', 'job_title', 'type', 'department'];
-
-            if (empty($itemRec) && empty($updates['family_record'])) {
-                $item['family_record'] = $recordNumber;
-            }
-            foreach ($updates as $key => $val) {
-                if (in_array($key, $sovereignFields, true)) {
-                    continue;
-                }
-                $item[$key] = is_string($val) ? trim($val) : $val;
-            }
-
-            $item['self_updated'] = true;
-            $item['updated_at'] = date('Y-m-d H:i:s');
-            $found = true;
-            $matchedId = $itemId;
-            $updatedItem = $item;
-            break;
-        }
+$pick = function($key, $altKey = null) use ($updates, $existing) {
+    if (array_key_exists($key, $updates)) {
+        return trim((string)$updates[$key]);
     }
-
-    if (!$found) {
-        return ['save' => false, 'found' => false];
+    if ($altKey !== null && array_key_exists($altKey, $updates)) {
+        return trim((string)$updates[$altKey]);
     }
+    return isset($existing[$key]) ? (string)$existing[$key] : '';
+};
 
-    return [
-        'save' => true,
-        'list' => $list,
-        'found' => true,
-        'matchedId' => $matchedId,
-        'updatedItem' => $updatedItem
-    ];
-});
+$notesVal = array_key_exists('emergency_contact', $updates)
+    ? trim((string)$updates['emergency_contact'])
+    : (array_key_exists('notes', $updates) ? trim((string)$updates['notes']) : (isset($existing['notes']) ? (string)$existing['notes'] : ''));
 
-if (!empty($outcome['found'])) {
-    clearPhpRateLimitFailures($rateBuckets);
-    echo json_encode([
-        'success' => true,
-        'message' => 'تم حفظ وتحديث واستكمال بيانات المنتسب بنجاح في قاعدة البيانات المركزية',
-        'memberId' => $outcome['matchedId'],
-        'data' => $outcome['updatedItem'],
-        'updated_at' => date('Y-m-d H:i:s')
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
-}
+// تظل الحقول السيادية ورقم القيد الموثق (family_record) ثابتة لا تتغير عبر التحديث الذاتي
+$preservedFamilyRecord = isset($existing['family_record']) ? (string)$existing['family_record'] : '';
 
-recordPhpRateLimitFailure($rateBuckets);
-http_response_code(403);
-echo json_encode([
-    'success' => false,
-    'message' => 'فشل التحقق الأمني: تعذر مطابقة الرقم الوطني/المالي مع رقم القيد'
-], JSON_UNESCAPED_UNICODE);
+$pdo->prepare("
+    UPDATE force_members SET
+        phone = ?, email = ?, notes = ?, residence = ?, tribe_city = ?,
+        blood_type = ?, marital_status = ?, children_count = ?, wife_name = ?,
+        mother_name = ?, birth_date = ?, birth_place = ?, family_book = ?,
+        family_paper = ?, family_record = ?, passport_number = ?, languages = ?,
+        education_level = ?, diseases = ?, height = ?, weight = ?, suit_number = ?,
+        shoe_size = ?, headwear_size = ?, shirt_size = ?, bank_name = ?,
+        bank_branch = ?, account_number = ?, appointment_decision = ?,
+        appointment_date = ?, start_date = ?, last_promotion_decision = ?,
+        last_promotion_date = ?, basic_salary = ?, photo = ?,
+        self_updated = 1, self_updated_at = datetime('now', 'localtime'), updated_at = datetime('now', 'localtime')
+    WHERE id = ?
+")->execute(array(
+    $pick('phone'),
+    $pick('email'),
+    $notesVal,
+    $pick('residence'),
+    $pick('tribe_city'),
+    $pick('blood_type'),
+    $pick('marital_status'),
+    $pick('children_count'),
+    $pick('wife_name'),
+    $pick('mother_name'),
+    $pick('birth_date'),
+    $pick('birth_place'),
+    $pick('family_book'),
+    $pick('family_paper'),
+    $preservedFamilyRecord,
+    $pick('passport_number'),
+    $pick('languages'),
+    $pick('education_level'),
+    $pick('diseases'),
+    $pick('height'),
+    $pick('weight'),
+    $pick('suit_number'),
+    $pick('shoe_size'),
+    $pick('headwear_size'),
+    $pick('shirt_size'),
+    $pick('bank_name'),
+    $pick('bank_branch'),
+    $pick('account_number'),
+    $pick('appointment_decision'),
+    $pick('appointment_date'),
+    $pick('start_date'),
+    $pick('last_promotion_decision'),
+    $pick('last_promotion_date'),
+    $pick('basic_salary'),
+    $nextPhoto,
+    (int)$existing['id']
+));
+
+$reFetch = $pdo->prepare('SELECT * FROM force_members WHERE id = ?');
+$reFetch->execute(array((int)$existing['id']));
+$updated = $reFetch->fetch(PDO::FETCH_ASSOC);
+
+writeAuditLog($pdo, array(
+    'userId' => null,
+    'username' => isset($existing['name']) ? $existing['name'] : 'member',
+    'action' => 'تحديث ذاتي لبيانات منتسب',
+    'details' => (isset($existing['name']) ? $existing['name'] : '') . ' (#' . $existing['id'] . ')'
+));
+
+jsonResponse(array(
+    'success' => true,
+    'message' => 'تم حفظ وتحديث واستكمال بيانات المنتسب بنجاح في قاعدة البيانات المركزية',
+    'memberId' => (int)$existing['id'],
+    'data' => $updated
+));

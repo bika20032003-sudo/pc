@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import { History, Search, Filter, Shield, User, Clock, CheckCircle2, ChevronRight, ChevronLeft, Download } from 'lucide-react';
-import initialAudit from '../data/audit_data.json';
 
 export default function AuditLogSection({ user = {} }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -10,7 +9,13 @@ export default function AuditLogSection({ user = {} }) {
 
   // Audit Logs
   const auditLogs = useMemo(() => {
-    return Array.isArray(initialAudit) ? initialAudit : [];
+    try {
+      const saved = localStorage.getItem('ubari_audit_logs');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   }, []);
 
   // Filtered

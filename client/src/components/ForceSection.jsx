@@ -23,7 +23,6 @@ import {
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
-import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
 import { apiFetch, executeApiMutation, addOfflineDeletedForceIds, saveLightForceMembersCache } from '../utils/apiClient';
@@ -474,7 +473,7 @@ export default function ForceSection({
 
   // Disciplinary penalties fast lookup map (hydrated live from central server & reactive to updates)
   const [indictmentTarget, setIndictmentTarget] = useState(null);
-  const [livePenalties, setLivePenalties] = useState(() => readCachedPenalties(initialPenalties));
+  const [livePenalties, setLivePenalties] = useState(() => readCachedPenalties([]));
 
   useEffect(() => {
     let active = true;
@@ -505,7 +504,7 @@ export default function ForceSection({
   }, []);
 
   const penalizedMembersMap = useMemo(() => {
-    const list = Array.isArray(livePenalties) && livePenalties.length > 0 ? livePenalties : initialPenalties;
+    const list = Array.isArray(livePenalties) ? livePenalties : [];
     const map = new Map();
     list.forEach(p => {
       if (p.NationalNumber && p.NationalNumber !== '---') {

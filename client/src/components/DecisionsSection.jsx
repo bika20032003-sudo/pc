@@ -17,8 +17,6 @@ import {
   UploadCloud,
   CheckCircle2
 } from 'lucide-react';
-import initialDecisions from '../data/decisions_data.json';
-import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
@@ -136,16 +134,13 @@ export default function DecisionsSection({ user = {} }) {
         if (Array.isArray(parsed)) return parsed.map(normalizeClientDecision);
       }
     } catch (_) {}
-    return Array.isArray(initialDecisions) ? initialDecisions.map(normalizeClientDecision) : [];
+    return [];
   });
 
-  const [departmentsList, setDepartmentsList] = useState(() => {
-    const base = ['غرفة العمليات والسيطرة', 'كافة الأقسام والمراكز بالمديرية'];
-    const extra = Array.isArray(initialDepartments)
-      ? initialDepartments.map((d) => d.DepartmentName || d.department_name).filter(Boolean)
-      : [];
-    return Array.from(new Set([...base, ...extra]));
-  });
+  const [departmentsList, setDepartmentsList] = useState(() => [
+    'غرفة العمليات والسيطرة',
+    'كافة الأقسام والمراكز بالمديرية'
+  ]);
 
   const [form, setForm] = useState(createInitialFormState);
   const [editingId, setEditingId] = useState(null);

@@ -42,7 +42,6 @@ import {
   Columns
 } from 'lucide-react';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
-import initialReferredMail from '../data/referred_mail_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
@@ -58,113 +57,36 @@ import RichBodyWithTablesEditor from './RichBodyWithTablesEditor';
 import LetterBodyRenderer from './LetterBodyRenderer';
 import OfficialLetterHeader from './OfficialLetterHeader';
 
-// Default initial Outgoing Mail matching Image 1 & Image 3
-const INITIAL_OUTGOING_MAIL = [
-  {
-    id: 1,
-    code_no: '2026-002',
-    record_number: '1',
-    reference: '12/2026',
-    reply_to_reference: '1.2/2026',
-    reply_date: '10/10/2026',
-    recipient: 'آمر المنطقة العسكرية الجنوبية',
-    recipient_title: 'إلى السيد / آمر المنطقة العسكرية الجنوبية',
-    date: '11/10/2026',
-    subject: 'التنسيق الأمني وتسيير الدوريات بالمنطقة الجنوبية وتأمين مداخل مدينة أوباري',
-    delivery_method: 'إلكتروني (منظومة/إيميل)',
-    sender_employee: 'عبدالصمد',
-    editor_employee: 'عبدالصمد',
-    print_employee: 'عبدالصمد',
-    status: 'delivered', // 'delivered' = تم التسليم (مغلق), 'pending' = قيد الإرسال, 'action_required'
-    attachment_name: 'مذكرة_تنسيق_رسمية.pdf',
-    greeting_1: 'بعد التحيـــــة والســــلام ،،،',
-    greeting_2: 'الحمد لله والصلاة والسلام على رسول الله وعلى اله وصحبه ومن اتبع هداه اما بعد',
-    prayer_line: 'وفقكم الله لما فيه خدمة الوطن والمواطن، والسلام عليكم ورحمة الله وبركاتــــه',
-    letter_body: 'إليكم من حيث الاختصاص للتفضل بالعلم واتخاذ ما يلزم من إجراءات وفق ما تقتضيه المصلحة الأمنية العامة.',
-    show_stamp: true,
-    show_signature: true,
-    show_qr: true,
-    cc_list: [
-      'السيد / وكيل وزارة الداخلية',
-      'معالي / وزير الداخلية',
-      'آمر المنطقة العسكرية الجنوبية',
-      'المساعد للشؤون الأمنية',
-      'الغرفة الأمنية المشتركة',
-      'الإدارة العامة للتفتيش والمتابعة'
-    ],
-    signer_name: 'لواء / موسى سعد محمد البدين',
-    signer_title: 'مدير مديرية أمن أوباري',
-    phone: OFFICIAL_CONTACT_DEFAULTS.phone,
-    email: OFFICIAL_CONTACT_DEFAULTS.email,
-    created_at: '2026-10-11T10:30:00'
-  },
-  {
-    id: 2,
-    code_no: '2026-001',
-    record_number: '150',
-    reference: '10/2026',
-    reply_to_reference: '',
-    reply_date: '',
-    recipient: 'مدير الإدارة العامة للتفتيش والمتابعة',
-    recipient_title: 'إلى السيد / مدير الإدارة العامة للتفتيش والمتابعة',
-    date: '08/10/2026',
-    subject: 'إحالة التتقرير الشهري لضبطيات الدوريات ومراكز الشرطة بالمديرية',
-    delivery_method: 'يدوي / ورقي',
-    sender_employee: 'عبدالصمد',
-    editor_employee: 'عبدالصمد',
-    print_employee: 'عبدالصمد',
-    status: 'delivered',
-    attachment_name: 'تقرير_شهري_أكتوبر.pdf',
-    greeting_1: 'بعد التحيـــــة والســــلام ،،،',
-    greeting_2: 'الحمد لله والصلاة والسلام على رسول الله وعلى اله وصحبه ومن اتبع هداه اما بعد',
-    prayer_line: 'وفقكم الله لما فيه خدمة الوطن والمواطن، والسلام عليكم ورحمة الله وبركاتــــه',
-    letter_body: 'نحيل إليكم طيه كشف التقرير الأمني الدوري لمديرية أمن أوباري، المتضمن كافة المحاضر والضبطيات ومناوبات الأجهزة الأمنية لشهر أكتوبر 2026م للتفضل بالاطلاع.',
-    show_stamp: true,
-    show_signature: true,
-    show_qr: true,
-    cc_list: [
-      'السيد / وكيل وزارة الداخلية',
-      'المساعد للشؤون الأمنية'
-    ],
-    signer_name: 'لواء / موسى سعد محمد البدين',
-    signer_title: 'مدير مديرية أمن أوباري',
-    phone: OFFICIAL_CONTACT_DEFAULTS.phone,
-    email: OFFICIAL_CONTACT_DEFAULTS.email,
-    created_at: '2026-10-08T09:15:00'
-  }
-];
-
-// Default initial Incoming Mail matching Image 2
-const INITIAL_INCOMING_MAIL = [
-  {
-    id: 1,
-    incoming_reference: '1.2/2026',
-    linked_reference: '12/2026',
-    source_entity: 'آمر المنطقة العسكرية الجنوبية',
-    date: '10/10/2026',
-    time: '11:45',
-    subject: 'طلب تنسيق مشترك بخصوص تأمين النقاط والمراكز الحيوية',
-    receive_method: 'مناولة باليد (مراسل)',
-    receiver_employee: 'عبدالصمد',
-    status: 'replied', // 'in_progress' = تحت الإجراء, 'replied' = تم الرد والمتابعة, 'archived'
-    attachment_name: 'كتاب_عسكري_وارد_1_2.pdf',
-    created_at: '2026-10-10T11:45:00'
-  },
-  {
-    id: 2,
-    incoming_reference: '77/م.و/2026',
-    linked_reference: '',
-    source_entity: 'مكتب وكيل وزارة الداخلية للشؤون الفنية',
-    date: '05/10/2026',
-    time: '09:30',
-    subject: 'تعليمات عاجلة بشأن جاهزية الاتصالات اللاسلكية والغرف المشتركة',
-    receive_method: 'بريد إلكتروني رسمي',
-    receiver_employee: 'عبدالصمد',
-    status: 'in_progress',
-    attachment_name: 'تعليمات_وكيل_الوزارة.pdf',
-    created_at: '2026-10-05T09:30:00'
-  }
-];
+const EMPTY_PREVIEW_LETTER_TEMPLATE = {
+  id: null,
+  code_no: '',
+  record_number: '',
+  reference: '',
+  reply_to_reference: '',
+  reply_date: '',
+  recipient: '',
+  recipient_title: '',
+  date: '',
+  subject: '',
+  delivery_method: 'إلكتروني (منظومة/إيميل)',
+  sender_employee: '',
+  editor_employee: '',
+  print_employee: '',
+  status: 'pending',
+  attachment_name: '',
+  greeting_1: 'بعد التحيـــــة والســــلام ،،،',
+  greeting_2: 'الحمد لله والصلاة والسلام على رسول الله وعلى اله وصحبه ومن اتبع هداه اما بعد',
+  prayer_line: 'وفقكم الله لما فيه خدمة الوطن والمواطن، والسلام عليكم ورحمة الله وبركاتــــه',
+  letter_body: '',
+  show_stamp: true,
+  show_signature: true,
+  show_qr: true,
+  cc_list: [],
+  signer_name: 'لواء / موسى سعد محمد البدين',
+  signer_title: 'مدير مديرية أمن أوباري',
+  phone: OFFICIAL_CONTACT_DEFAULTS.phone,
+  email: OFFICIAL_CONTACT_DEFAULTS.email
+};
 
 // Security entities quick suggestions list
 const ENTITY_SUGGESTIONS = [
@@ -282,7 +204,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeOutgoingItem);
       } catch (e) {}
     }
-    return INITIAL_OUTGOING_MAIL.map(normalizeOutgoingItem);
+    return [];
   });
 
   // Referred Mail State (مديرية أمن أوباري)
@@ -294,7 +216,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch (e) {}
     }
-    return Array.isArray(initialReferredMail) ? initialReferredMail : [];
+    return [];
   });
 
   // Incoming Mail State
@@ -306,7 +228,7 @@ export default function MailSection({ user, forceMembers = [] }) {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(normalizeIncomingItem);
       } catch (e) {}
     }
-    return INITIAL_INCOMING_MAIL.map(normalizeIncomingItem);
+    return [];
   });
 
   // Fetch real mail records from backend SQLite
@@ -411,7 +333,7 @@ export default function MailSection({ user, forceMembers = [] }) {
 
   // Active Letter for Preview & Print
   const [previewLetter, setPreviewLetter] = useState({
-    ...INITIAL_OUTGOING_MAIL[0],
+    ...EMPTY_PREVIEW_LETTER_TEMPLATE,
     reply_to_reference: '',
     reply_date: '',
     font_family: "'Cairo', sans-serif",

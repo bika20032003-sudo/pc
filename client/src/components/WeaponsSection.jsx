@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { normalizeArabicText } from '../utils/arabicUtils';
-import initialWeaponsData from '../data/weapons_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { useResumeSync } from '../utils/useResumeSync';
 import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSelectionBar';
@@ -73,22 +72,17 @@ const KNOWN_ENTITIES = [
   'أخرى (عهدة شخصية للضباط)'
 ];
 
-const WEAPONS_DATA_REVISION = '2026-12-14-pdf-audit-70';
-
 export default function WeaponsSection({ user, forceMembers = [] }) {
-  // Local state with localStorage persistence and initial data fallback
+  // Local state with localStorage persistence (hydrated from backend API)
   const [weapons, setWeapons] = useState(() => {
     try {
-      const savedRev = localStorage.getItem('ubari_weapons_data_rev');
       const saved = localStorage.getItem('ubari_weapons_data');
-      if (savedRev === WEAPONS_DATA_REVISION && saved) {
+      if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
-      localStorage.setItem('ubari_weapons_data_rev', WEAPONS_DATA_REVISION);
-      localStorage.setItem('ubari_weapons_data', JSON.stringify(initialWeaponsData || []));
     } catch (e) {}
-    return initialWeaponsData || [];
+    return [];
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -130,7 +124,7 @@ export default function WeaponsSection({ user, forceMembers = [] }) {
       const res = await apiFetch(API_BASE_URL);
       if (res.ok) {
         const result = await res.json();
-        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+        if (result.success && Array.isArray(result.data)) {
           setWeapons(result.data);
           try {
             localStorage.setItem('ubari_weapons_data', JSON.stringify(result.data));

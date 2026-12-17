@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Wrench, Car, Search, Plus, Calendar, DollarSign, CheckCircle2, Clock, Printer, AlertTriangle, Eye, Trash2, FileText, X } from 'lucide-react';
-import initialMaintenance from '../data/maintenance_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64.js';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate.js';
 
 export default function MaintenanceSection({ forceMembers = [], user = {} }) {
   const [records, setRecords] = useState(() => {
-    const saved = localStorage.getItem('ubari_maintenance');
-    return saved ? JSON.parse(saved) : initialMaintenance;
+    try {
+      const saved = localStorage.getItem('ubari_maintenance');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   const [searchTerm, setSearchTerm] = useState('');

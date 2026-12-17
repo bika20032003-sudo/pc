@@ -19,8 +19,6 @@ import {
   X,
   Eye
 } from 'lucide-react';
-import initialFuelData from '../data/fuel_data.json';
-import vehiclesData from '../data/vehicles_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { useResumeSync } from '../utils/useResumeSync';
@@ -59,7 +57,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
       const saved = localStorage.getItem('ubari_fuel_data');
       if (saved) return sanitizeLegacyFuelCache(JSON.parse(saved));
     } catch (_) {}
-    return sanitizeLegacyFuelCache(initialFuelData);
+    return EMPTY_FUEL_STATE;
   });
   const [fuelNotice, setFuelNotice] = useState(null);
 
@@ -75,7 +73,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
       const hasLegacyFake = Array.isArray(parsed) && parsed.some(v => String(v?.plate_number) === '31597');
       if (Array.isArray(parsed) && parsed.length > 0 && !hasLegacyFake) return parsed;
     } catch (_) {}
-    return vehiclesData;
+    return [];
   });
 
   // Voucher preview modal & QR state
@@ -120,7 +118,7 @@ export default function FuelSection({ user, forceMembers = [] }) {
     apiFetch('/api/vehicles')
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
-        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json?.success && Array.isArray(json.data)) {
           setRegisteredVehicles(json.data);
           try {
             localStorage.setItem('ubari_vehicles_data', JSON.stringify(json.data));

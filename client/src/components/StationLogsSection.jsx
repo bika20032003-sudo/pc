@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { FileCheck, Search, Plus, Filter, AlertCircle, CheckCircle2, Clock, Printer, Building2, Send, Scale } from 'lucide-react';
-import initialLogs from '../data/station_logs_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
 export default function StationLogsSection({ forceMembers = [], user = {} }) {
   const [logs, setLogs] = useState(() => {
-    const saved = localStorage.getItem('ubari_station_logs');
-    return saved ? JSON.parse(saved) : initialLogs;
+    try {
+      const saved = localStorage.getItem('ubari_station_logs');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   const [selectedStation, setSelectedStation] = useState('all');

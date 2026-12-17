@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Settings, Building2, Briefcase, Shield, Search, Plus, CheckCircle2, Edit2, Trash2 } from 'lucide-react';
-import initialDepartments from '../data/departments_data.json';
-import initialJobs from '../data/jobs_data.json';
 
 export default function SettingsSection({ user = {} }) {
   const [activeTab, setActiveTab] = useState('departments');
@@ -9,14 +7,24 @@ export default function SettingsSection({ user = {} }) {
 
   // Departments State
   const [departments, setDepartments] = useState(() => {
-    const saved = localStorage.getItem('ubari_departments');
-    return saved ? JSON.parse(saved) : initialDepartments;
+    try {
+      const saved = localStorage.getItem('ubari_departments');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   // Jobs State
   const [jobs, setJobs] = useState(() => {
-    const saved = localStorage.getItem('ubari_jobs');
-    return saved ? JSON.parse(saved) : initialJobs;
+    try {
+      const saved = localStorage.getItem('ubari_jobs');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   // System identity state

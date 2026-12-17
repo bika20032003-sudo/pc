@@ -19,8 +19,6 @@ import {
   UserCheck,
   FileSpreadsheet
 } from 'lucide-react';
-import initialPenalties from '../data/penalties_data.json';
-import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import IndictmentSheetModal from './IndictmentSheetModal';
@@ -40,7 +38,7 @@ import {
 
 export default function PenaltiesSection({ forceMembers = [], user = {} }) {
   // State for penalties ledger
-  const [penalties, setPenalties] = useState(() => readCachedPenalties(initialPenalties));
+  const [penalties, setPenalties] = useState(() => readCachedPenalties([]));
 
   const [isLoading, setIsLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState('جاهز');
@@ -102,28 +100,18 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
       if (!silent) setIsLoading(true);
       setSyncStatus('جارٍ المزامنة...');
       const syncRes = await syncLivePenaltiesCache({ force: true });
-      if (syncRes?.synced && Array.isArray(syncRes.list) && syncRes.list.length > 0) {
+      if (syncRes?.synced && Array.isArray(syncRes.list)) {
         setPenalties(syncRes.list);
         setSyncStatus(syncRes.source === 'cpanel' ? 'متزامن عبر بوابة cPanel' : 'متزامن مع الخادم المركزي');
-        return;
-      }
-
-      // 3. Try Static JSON endpoint in public directory
-      const res = await fetch('api/data/penalties_data.json').catch(() => null);
-      if (res && res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setPenalties(data);
-          savePenaltiesCache(data, true);
-          setSyncStatus('متزامن مع البيانات المعتمدة');
-          return;
-        }
+        return true;
       }
 
       setSyncStatus('قاعدة البيانات المحلية المعتمدة');
+      return false;
     } catch (err) {
       console.warn('Notice: loading live penalties failed, using local ledger:', err);
       setSyncStatus('قاعدة البيانات المحلية');
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -135,9 +123,18 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
 
   useResumeSync(() => fetchLivePenalties(true), 30000);
 
-  const [departmentsList, setDepartmentsList] = useState(() =>
-    (initialDepartments || []).map((d) => d.DepartmentName).filter(Boolean)
-  );
+  const [departmentsList, setDepartmentsList] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ubari_departments');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.map((d) => d.DepartmentName || d.department_name).filter(Boolean);
+        }
+      }
+    } catch (_) {}
+    return [];
+  });
 
   useEffect(() => {
     apiFetch('/api/departments')
@@ -176,31 +173,14 @@ export default function PenaltiesSection({ forceMembers = [], user = {} }) {
     savePenaltiesCache(penalties, true);
   }, [penalties]);
 
-  // Ensure all official suspended/penalized cases from initial data are preserved
-  useEffect(() => {
-    setPenalties(prev => {
-      const prevIds = new Set(prev.map(p => p.PenaltyID));
-      const missing = initialPenalties.filter(p => !prevIds.has(p.PenaltyID));
-      if (missing.length > 0) {
-        const merged = [...prev, ...missing];
-        try {
-          localStorage.setItem('ubari_penalties', JSON.stringify(merged));
-        } catch (e) {}
-        return merged;
-      }
-      return prev;
-    });
-  }, []);
-
-  // Manual reset & restore of official penalties and suspended members
-  const handleRestoreOfficialPenalties = () => {
-    const userAdded = penalties.filter(p => p.PenaltyID > 1000000 && !initialPenalties.some(init => init.PenaltyID === p.PenaltyID));
-    const full = [...initialPenalties, ...userAdded];
-    setPenalties(full);
-    try {
-      localStorage.setItem('ubari_penalties', JSON.stringify(full));
-    } catch (e) {}
-    alert('✅ تم استرجاع كافة الموقوفين عن العمل والقيود التأديبية الرسمية بنجاح.');
+  // Manual sync & refresh of penalties from central database
+  const handleRestoreOfficialPenalties = async () => {
+    const synced = await fetchLivePenalties(false);
+    alert(
+      synced
+        ? '✅ تم تحديث ومزامنة كافة قيود الموقوفين والعقوبات من قاعدة البيانات المركزية بنجاح.'
+        : '⚠️ تعذر الاتصال بالخادم المركزي؛ يتم عرض آخر نسخة مخزنة محلياً.'
+    );
   };
 
   // Search autocomplete for picking member

@@ -643,9 +643,9 @@ export async function replaceForceList(req, res) {
 
 /**
  * التحقق الصارم 1-إلى-1 من هوية المنتسب عبر (الرقم الوطني أو الإداري/المالي) + (رقم القيد)
- * مع ربط وحفظ رقم القيد تلقائياً في قاعدة البيانات إذا كان الحقل فارغاً لهذا المنتسب
+ * دون السماح بالربط التلقائي لرقم القيد عندما يكون فارغاً
  */
-async function verifyMemberIdentity(db, { id, identifier, national_id, financial_number, record_number }, { allowBindIfEmpty = true } = {}) {
+async function verifyMemberIdentity(db, { id, identifier, national_id, financial_number, record_number }, { allowBindIfEmpty = false } = {}) {
   const cleanId = Number(id) || 0;
   const cleanIdent = sanitizeDigits(identifier || national_id || financial_number);
   const cleanNat = sanitizeDigits(national_id);
@@ -732,7 +732,7 @@ export async function selfInquiryForceMember(req, res) {
   try {
     const { identifier, record_number } = req.body || {};
     const { db } = getDb();
-    const check = await verifyMemberIdentity(db, { identifier, record_number }, { allowBindIfEmpty: true });
+    const check = await verifyMemberIdentity(db, { identifier, record_number }, { allowBindIfEmpty: false });
 
     if (!check.ok) {
       return res.status(check.status).json({ success: false, message: check.message });
@@ -773,7 +773,7 @@ export async function selfUpdateForceMember(req, res) {
         financial_number,
         record_number: verified_record_number || record_number || updates.family_record
       },
-      { allowBindIfEmpty: true }
+      { allowBindIfEmpty: false }
     );
 
     if (!check.ok) {
@@ -812,7 +812,7 @@ export async function selfUpdateForceMember(req, res) {
       birth_place: updates.birth_place !== undefined ? String(updates.birth_place).trim() : existing.birth_place,
       family_book: updates.family_book !== undefined ? String(updates.family_book).trim() : existing.family_book,
       family_paper: updates.family_paper !== undefined ? String(updates.family_paper).trim() : existing.family_paper,
-      family_record: updates.family_record !== undefined ? String(updates.family_record).trim() : existing.family_record,
+      family_record: existing.family_record,
       passport_number: updates.passport_number !== undefined ? String(updates.passport_number).trim() : existing.passport_number,
       languages: updates.languages !== undefined ? String(updates.languages).trim() : existing.languages,
       education_level: updates.education_level !== undefined ? String(updates.education_level).trim() : existing.education_level,

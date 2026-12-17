@@ -14,8 +14,6 @@ import {
   UserPlus,
   RotateCcw
 } from 'lucide-react';
-import initialClinicSheets from '../data/clinic_data.json';
-import initialDepartments from '../data/departments_data.json';
 import ClinicForm128 from './ClinicForm128';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { buildClinicForm128PrintHtml, normalizeFormRows } from '../utils/clinicPrintHtml';
@@ -88,18 +86,14 @@ export default function ClinicSection({ forceMembers = [], user = {} }) {
         if (Array.isArray(parsed)) return parsed.map(normalizeSheetFromApi).filter(Boolean);
       }
     } catch (_) {}
-    return Array.isArray(initialClinicSheets)
-      ? initialClinicSheets.map(normalizeSheetFromApi).filter(Boolean)
-      : [];
+    return [];
   });
 
-  const [departmentsList, setDepartmentsList] = useState(() => {
-    const base = ['مديرية أمن أوباري', 'غرفة العمليات والسيطرة', 'مركز شرطة أوباري المدينة'];
-    const extra = Array.isArray(initialDepartments)
-      ? initialDepartments.map((d) => d.DepartmentName || d.department_name).filter(Boolean)
-      : [];
-    return Array.from(new Set([...base, ...extra]));
-  });
+  const [departmentsList, setDepartmentsList] = useState(() => [
+    'مديرية أمن أوباري',
+    'غرفة العمليات والسيطرة',
+    'مركز شرطة أوباري المدينة'
+  ]);
 
   const [activeTab, setActiveTab] = useState('form'); // 'form' | 'registry'
   const [registryView, setRegistryView] = useState('patients'); // 'patients' | 'sheets'

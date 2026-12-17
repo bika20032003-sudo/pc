@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Share2, Search, Plus, Building2, Printer, Trash2 } from 'lucide-react';
-import initialReferred from '../data/referred_mail_data.json';
-import initialDepartments from '../data/departments_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
@@ -64,7 +62,7 @@ export default function ReferredMailSection({ user = {} }) {
         if (Array.isArray(parsed)) return parsed;
       }
     } catch (_) {}
-    return Array.isArray(initialReferred) ? initialReferred : [];
+    return [];
   });
 
   const [departmentsList, setDepartmentsList] = useState(() => {
@@ -77,9 +75,7 @@ export default function ReferredMailSection({ user = {} }) {
         }
       }
     } catch (_) {}
-    return Array.isArray(initialDepartments)
-      ? initialDepartments.map((d) => d.DepartmentName).filter(Boolean)
-      : ['الشؤون الأمنية', 'الشؤون العامة', 'قسم الخدمات'];
+    return ['الشؤون الأمنية', 'الشؤون العامة', 'قسم الخدمات'];
   });
 
   const [searchTerm, setSearchTerm] = useState('');

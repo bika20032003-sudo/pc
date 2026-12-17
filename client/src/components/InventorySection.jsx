@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Package, Search, Plus, Shield, AlertTriangle, CheckCircle2, Printer, ArrowDownRight, RotateCcw, Box, Cpu } from 'lucide-react';
-import initialInventory from '../data/inventory_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
@@ -10,13 +9,23 @@ export default function InventorySection({ forceMembers = [], user = {} }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
 
   const [stock, setStock] = useState(() => {
-    const saved = localStorage.getItem('ubari_inventory_stock');
-    return saved ? JSON.parse(saved) : (initialInventory.stock || []);
+    try {
+      const saved = localStorage.getItem('ubari_inventory_stock');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   const [issued, setIssued] = useState(() => {
-    const saved = localStorage.getItem('ubari_inventory_issued');
-    return saved ? JSON.parse(saved) : (initialInventory.issued || []);
+    try {
+      const saved = localStorage.getItem('ubari_inventory_issued');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   // Modal States

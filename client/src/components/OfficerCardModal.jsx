@@ -23,7 +23,6 @@ import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 import { createOfficialLetterHtml } from '../utils/officialLetterTemplate';
 import { escapeHtml, sanitizePrintableUrl } from '../utils/htmlSanitizer';
-import initialPenalties from '../data/penalties_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import {
   clearCachedOfficerPhoto,
@@ -65,7 +64,7 @@ export default function OfficerCardModal({
   const [printTarget, setPrintTarget] = useState('card'); // 'card' or 'dossier'
   const [isIndictmentOpen, setIsIndictmentOpen] = useState(false);
   const [selectedIndictmentPenalty, setSelectedIndictmentPenalty] = useState(null);
-  const [livePenalties, setLivePenalties] = useState(() => readCachedPenalties(initialPenalties));
+  const [livePenalties, setLivePenalties] = useState(() => readCachedPenalties([]));
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -88,7 +87,7 @@ export default function OfficerCardModal({
 
   // Disciplinary history for this officer
   const officerPenalties = useMemo(() => {
-    const list = Array.isArray(livePenalties) && livePenalties.length > 0 ? livePenalties : initialPenalties;
+    const list = Array.isArray(livePenalties) ? livePenalties : [];
 
     const memName = normalizeArabicText(member.name || '');
     const memNat = String(member.national_id || '').trim();

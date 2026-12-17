@@ -4,7 +4,6 @@ import {
   AlertTriangle, Clock, AlertOctagon, Download, RefreshCw, UserCheck,
   Bell, FileText, CheckCheck, Filter, ChevronRight, ChevronLeft, X, ShieldAlert
 } from 'lucide-react';
-import initialLeaves from '../data/leaves_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
@@ -99,9 +98,10 @@ export default function LeavesSection({ forceMembers = [], setForceMembers, user
   const [leaves, setLeaves] = useState(() => {
     try {
       const saved = localStorage.getItem('ubari_leaves');
-      return saved ? JSON.parse(saved) : initialLeaves;
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
-      return initialLeaves;
+      return [];
     }
   });
 

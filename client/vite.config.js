@@ -27,7 +27,6 @@ export default defineConfig({
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
           if (id.includes('node_modules/qrcode')) return 'vendor-qrcode';
           if (id.includes('logoBase64')) return 'moi-logo-b64';
-          if (id.includes('force_data.json')) return 'data-force-db';
         }
       }
     }

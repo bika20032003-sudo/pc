@@ -1,13 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, AlertTriangle, Clock, Plus, Search, ShieldAlert, CheckCircle, Scale, Printer, UserX, Trash2 } from 'lucide-react';
-import initialDetainees from '../data/detainees_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
 export default function DetaineesSection() {
   const [detainees, setDetainees] = useState(() => {
-    const saved = localStorage.getItem('ubari_detainees');
-    return saved ? JSON.parse(saved) : initialDetainees;
+    try {
+      const saved = localStorage.getItem('ubari_detainees');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   const [searchTerm, setSearchTerm] = useState('');

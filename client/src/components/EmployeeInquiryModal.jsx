@@ -361,14 +361,6 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
         candidates = findCandidates(cached);
       } catch (_) {}
     }
-    if (candidates.length === 0) {
-      try {
-        const mod = await import('../data/force_data.json');
-        if (Array.isArray(mod?.default)) {
-          candidates = findCandidates(mod.default);
-        }
-      } catch (_) {}
-    }
 
     if (candidates.length > 0) {
       try {
@@ -381,12 +373,17 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
     }
 
     if (candidates.length === 0) {
-      setSearchError(`عفواً، لم يتم العثور على أي قيد مطابق للرقم الوطني أو الإداري المدخل [${searchInput}]. يرجى التأكد من كتابته بدقة.`);
+      const noOfflineData = !Array.isArray(forceMembers) || forceMembers.length === 0;
+      setSearchError(
+        noOfflineData
+          ? 'تعذر التحقق من الخادم المركزي حالياً. يرجى التأكد من الاتصال بالشبكة والمحاولة مجدداً.'
+          : `عفواً، لم يتم العثور على أي قيد مطابق للرقم الوطني أو الإداري المدخل [${searchInput}]. يرجى التأكد من كتابته بدقة.`
+      );
       setVerifiedMember(null);
       return;
     }
 
-    // Verify linked رقم القيد (family_record / record_number)
+    // Verify linked رقم القيد (family_record / record_number) - no automatic binding when empty
     const getRecordDigits = (m) => sanitizeDigits(m.family_record || m.record_number);
     const exactMatch = candidates.find((m) => {
       const rec = getRecordDigits(m);
@@ -395,19 +392,11 @@ export default function EmployeeInquiryModal({ isOpen, onClose, forceMembers = [
 
     if (!exactMatch) {
       const anyHasRecord = candidates.some((m) => Boolean(getRecordDigits(m)));
-      if (!anyHasRecord) {
-        // ربط وحفظ رقم القيد عند إضافته لأول مرة إذا لم يكن مسجلاً مسبقاً لهذا المنتسب
-        const boundMember = {
-          ...candidates[0],
-          family_record: cleanRecord
-        };
-        if (onMemberVerified) {
-          await onMemberVerified(boundMember, { boundRecord: true, localOnly: true });
-        }
-        loadMemberIntoForm(boundMember);
-        return;
-      }
-      setSearchError('عذراً، رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري لهذا المنتسب. تم حجب البيانات لحماية الخصوصية.');
+      setSearchError(
+        anyHasRecord
+          ? 'عذراً، رقم القيد المدخل غير متطابق مع الرقم الوطني أو الإداري لهذا المنتسب. تم حجب البيانات لحماية الخصوصية.'
+          : 'لم يتم ربط رقم القيد لهذا المنتسب في السجل المركزي بعد؛ يرجى مراجعة قسم شؤون الضباط والأفراد.'
+      );
       setVerifiedMember(null);
       return;
     }

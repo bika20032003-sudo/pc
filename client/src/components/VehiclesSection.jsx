@@ -29,7 +29,6 @@ import {
   ChevronRight,
   ChevronLeft
 } from 'lucide-react';
-import initialVehiclesData from '../data/vehicles_data.json';
 import { apiFetch, executeApiMutation } from '../utils/apiClient';
 import { useResumeSync } from '../utils/useResumeSync';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
@@ -38,7 +37,16 @@ import { useBulkSelection, executeBulkDelete, BulkSelectionBar } from './BulkSel
 const API_BASE_URL = '/api/vehicles';
 
 export default function VehiclesSection({ user, forceMembers = [] }) {
-  const [vehicles, setVehicles] = useState(initialVehiclesData || []);
+  const [vehicles, setVehicles] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ubari_vehicles_data');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('الكل');
@@ -102,7 +110,7 @@ export default function VehiclesSection({ user, forceMembers = [] }) {
       const res = await apiFetch(API_BASE_URL);
       if (res.ok) {
         const json = await res.json();
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json.success && Array.isArray(json.data)) {
           setVehicles(json.data);
           try {
             localStorage.setItem('ubari_vehicles_data', JSON.stringify(json.data));

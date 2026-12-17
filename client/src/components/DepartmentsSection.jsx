@@ -13,7 +13,6 @@ import {
   X,
   Save
 } from 'lucide-react';
-import initialDepartments from '../data/departments_data.json';
 import { normalizeArabicText } from '../utils/arabicUtils.js';
 import ForceNameAutocomplete from './ForceNameAutocomplete';
 import { printDocumentInIframe } from '../utils/printHelper';
@@ -48,7 +47,7 @@ export default function DepartmentsSection({ forceMembers = [] }) {
     } catch (e) {
       console.warn('Error loading departments from localStorage:', e);
     }
-    return initialDepartments;
+    return [];
   });
 
   const [searchTerm, setSearchTerm] = useState('');

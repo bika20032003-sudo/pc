@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ClipboardList, Shield, Search, Plus, Calendar, Clock, MapPin, Printer, CheckCircle2, AlertCircle, Car } from 'lucide-react';
-import initialPatrols from '../data/patrols_data.json';
 import { printDocumentInIframe } from '../utils/printHelper';
 import { MOI_LOGO_BASE64 } from '../utils/logoBase64';
 
 export default function PatrolsSection({ forceMembers = [], user = {} }) {
   const [patrols, setPatrols] = useState(() => {
-    const saved = localStorage.getItem('ubari_patrols');
-    return saved ? JSON.parse(saved) : initialPatrols;
+    try {
+      const saved = localStorage.getItem('ubari_patrols');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
   });
 
   const [selectedShift, setSelectedShift] = useState('all');

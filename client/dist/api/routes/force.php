@@ -37,7 +37,7 @@ function updateForceMemberStatusDirect(PDO $pdo, $identifier, $newStatus) {
     return $stmt->rowCount() > 0;
 }
 
-function verifyForceMemberIdentity(PDO $pdo, $opts, $allowBindIfEmpty = true) {
+function verifyForceMemberIdentity(PDO $pdo, $opts, $allowBindIfEmpty = false) {
     $cleanId = isset($opts['id']) ? (int)$opts['id'] : 0;
     $cleanIdent = normalizeDigits(isset($opts['identifier']) ? $opts['identifier'] : (isset($opts['national_id']) ? $opts['national_id'] : (isset($opts['financial_number']) ? $opts['financial_number'] : '')));
     $cleanNat = normalizeDigits(isset($opts['national_id']) ? $opts['national_id'] : '');
@@ -132,7 +132,7 @@ function handleForceRoutes($method, $subPath) {
         $rateBuckets = buildAuthRateLimitBuckets('self_inquiry', $identForLimit);
         enforcePhpRateLimit($rateBuckets, 'تم تجاوز الحد المسموح لمحاولات الاستعلام لهذا الرقم. يرجى الانتظار 15 دقيقة والمحاولة مجدداً');
 
-        $check = verifyForceMemberIdentity($pdo, $body, true);
+        $check = verifyForceMemberIdentity($pdo, $body, false);
         if (!$check['ok']) {
             recordPhpRateLimitFailure($rateBuckets);
             jsonResponse(array('success' => false, 'message' => $check['message']), $check['status']);
@@ -165,7 +165,7 @@ function handleForceRoutes($method, $subPath) {
             'national_id' => isset($body['national_id']) ? $body['national_id'] : '',
             'financial_number' => isset($body['financial_number']) ? $body['financial_number'] : '',
             'record_number' => $recVal
-        ), true);
+        ), false);
 
         if (!$check['ok']) {
             recordPhpRateLimitFailure($rateBuckets);
@@ -225,7 +225,7 @@ function handleForceRoutes($method, $subPath) {
             $pick('birth_place'),
             $pick('family_book'),
             $pick('family_paper'),
-            $pick('family_record'),
+            isset($existing['family_record']) ? (string)$existing['family_record'] : '',
             $pick('passport_number'),
             $pick('languages'),
             $pick('education_level'),

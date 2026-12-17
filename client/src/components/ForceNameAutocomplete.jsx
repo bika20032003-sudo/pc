@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, ChevronDown, ChevronUp, X, Users } from 'lucide-react';
-import defaultForceData from '../data/force_data.json';
 
 // Normalize Arabic text for robust search matching
 const normalizeArabic = (text) => {
@@ -32,12 +31,11 @@ export default function ForceNameAutocomplete({
   const containerRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Use provided forceMembers or fallback to default imported 2,211 members
   const allMembers = useMemo(() => {
     if (Array.isArray(forceMembers) && forceMembers.length > 0) {
       return forceMembers;
     }
-    return defaultForceData || [];
+    return [];
   }, [forceMembers]);
 
   // Keep internal input text in sync when external value changes

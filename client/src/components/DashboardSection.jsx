@@ -29,8 +29,6 @@ import {
 import './FinanceDashboard.css';
 import { apiFetch } from '../utils/apiClient';
 import { useResumeSync } from '../utils/useResumeSync';
-import initialVehiclesData from '../data/vehicles_data.json';
-import initialPenaltiesData from '../data/penalties_data.json';
 
 export default function DashboardSection({
   user,
@@ -53,11 +51,11 @@ export default function DashboardSection({
         return fallback;
       }
     };
-    const veh = readArr('ubari_vehicles_data', initialVehiclesData);
+    const veh = readArr('ubari_vehicles_data', []);
     const vehReady = veh.filter(v => v.status === 'جاهزة للعمل').length;
     const leaves = readArr('ubari_leaves', []);
     const activeLeaves = leaves.filter(l => l.Status !== 'باشر العمل').length;
-    const penalties = readArr('ubari_penalties', initialPenaltiesData);
+    const penalties = readArr('ubari_penalties', []);
     const mailOut = readArr('ubari_outgoing_mail', []);
     const mailIn = readArr('ubari_incoming_mail', []);
 

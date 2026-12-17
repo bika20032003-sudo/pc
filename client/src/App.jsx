@@ -98,14 +98,8 @@ const handleLogoImgError = (e) => {
     .catch(() => { });
 };
 
-let fallbackForcePromise = null;
 async function loadFallbackForceData() {
-  if (!fallbackForcePromise) {
-    fallbackForcePromise = import('./data/force_data.json')
-      .then((mod) => (Array.isArray(mod?.default) ? mod.default : []))
-      .catch(() => []);
-  }
-  return fallbackForcePromise;
+  return [];
 }
 
 function applySelfUpdatesRegistry(list) {
