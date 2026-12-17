@@ -3,69 +3,96 @@ import { normalizeArabicText } from '../utils/arabicUtils.js';
 import { sendServerError } from '../utils/controllerUtils.js';
 
 async function buildLiveOperationalAlerts(db, lastSeenId = 0) {
-  const today = new Date().toISOString().slice(0, 10);
+  const safeLastSeen = Number(lastSeenId) || 0;
   const alerts = [];
 
   const [
-    pendingDecisions,
-    overdueLeaves,
-    disabledVehicles,
-    todayClinicPatients,
-    selfUpdatedMembers,
+    pendingMailRow,
+    pendingDecisionsRow,
+    overdueLeavesRow,
+    disabledVehiclesRow,
+    todayClinicPatientsRow,
+    selfUpdatedMembersRow,
+    unreadFailedRow,
+    totalFailedRow,
     failedLogins,
-    unappliedPenalties,
+    unappliedPenaltiesRow,
     fuelTank
   ] = await Promise.all([
-    db.all(
-      "SELECT id FROM decisions WHERE status IN ('عاجل (لم ينفذ بعد)', 'قيد التنفيذ')"
-    ).catch(() => []),
-    db.all(
-      "SELECT id FROM leaves WHERE Status IN ('سارية', 'نشط') AND EndDate IS NOT NULL AND TRIM(EndDate) != '' AND substr(EndDate, 1, 10) <= ?",
-      [today]
-    ).catch(() => []),
-    db.all(
-      "SELECT id FROM vehicles WHERE status != 'جاهزة للعمل'"
-    ).catch(() => []),
-    db.all(
-      'SELECT cp.id FROM clinic_patients cp INNER JOIN clinic_sheets cs ON cs.id = cp.sheet_id WHERE cs.sheet_date = ? AND TRIM(cp.full_name) != ""',
-      [today]
-    ).catch(() => []),
-    db.all(
-      'SELECT id FROM force_members WHERE self_updated = 1'
-    ).catch(() => []),
+    db.get(
+      "SELECT COUNT(*) as c FROM mail_records WHERE status IN ('in_progress', 'تحت الإجراء')"
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      "SELECT COUNT(*) as c FROM decisions WHERE status IN ('عاجل (لم ينفذ بعد)', 'قيد التنفيذ')"
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      "SELECT COUNT(*) as c FROM leaves WHERE Status IN ('سارية', 'نشط') AND EndDate IS NOT NULL AND TRIM(EndDate) != '' AND substr(EndDate, 1, 10) <= date('now', 'localtime')"
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      "SELECT COUNT(*) as c FROM vehicles WHERE status != 'جاهزة للعمل'"
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      "SELECT COUNT(*) as c FROM clinic_patients cp INNER JOIN clinic_sheets cs ON cs.id = cp.sheet_id WHERE cs.sheet_date = date('now', 'localtime') AND TRIM(cp.full_name) != ''"
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      'SELECT COUNT(*) as c FROM force_members WHERE self_updated = 1'
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      "SELECT COUNT(*) as c FROM audit_logs WHERE status = 'failed' AND id > ?",
+      [safeLastSeen]
+    ).catch(() => ({ c: 0 })),
+    db.get(
+      "SELECT COUNT(*) as c FROM audit_logs WHERE status = 'failed'"
+    ).catch(() => ({ c: 0 })),
     db.all(
       "SELECT id, username, ip_address, details, created_at FROM audit_logs WHERE status = 'failed' AND id > ? ORDER BY id DESC LIMIT 10",
-      [Number(lastSeenId) || 0]
+      [safeLastSeen]
     ).catch(() => []),
-    db.all(
-      'SELECT id FROM penalties WHERE is_applied = 0'
-    ).catch(() => []),
+    db.get(
+      'SELECT COUNT(*) as c FROM penalties WHERE is_applied = 0'
+    ).catch(() => ({ c: 0 })),
     db.get('SELECT main_balance, sub_balance FROM fuel_tanks WHERE id = 1').catch(() => null)
   ]);
 
-  // عرض التنبيهات الأمنية الحقيقية الجديدة فقط (محاولات دخول فاشلة فعلية غير مقروءة) وإلغاء التنبيهات المسبقة/الوهمية
-  if (failedLogins.length > 0) {
+  const unreadFailedCount = Number(unreadFailedRow?.c || 0);
+  const totalFailedAudits = Number(totalFailedRow?.c || 0);
+
+  // عرض التنبيهات الأمنية الحقيقية الجديدة فقط (محاولات دخول فاشلة فعلية غير مقروءة) وتجميعها في بطاقة واحدة
+  if (unreadFailedCount > 0) {
+    const uniqueItems = [];
+    const seenItems = new Set();
+    for (const f of failedLogins) {
+      const line = `${f.username || 'مجهول'} (${f.ip_address || '-'}) • ${f.created_at || ''}`;
+      if (!seenItems.has(line)) {
+        seenItems.add(line);
+        uniqueItems.push(line);
+      }
+      if (uniqueItems.length >= 4) break;
+    }
+
     alerts.push({
       id: 'alert_failed_logins',
       severity: 'critical',
       section: 'monitoring',
       title: 'تنبيه أمني: محاولات دخول فاشلة جديدة',
-      detail: `رُصد ${failedLogins.length} محاولة دخول فاشلة غير مراجعة على المنظومة.`,
-      count: failedLogins.length,
-      items: failedLogins.slice(0, 4).map((f) => `${f.username || 'مجهول'} (${f.ip_address || '-'}) • ${f.created_at || ''}`)
+      detail: `رُصد ${unreadFailedCount} محاولة دخول فاشلة غير مراجعة على المنظومة.`,
+      count: unreadFailedCount,
+      items: uniqueItems
     });
   }
 
   return {
     alerts,
     counters: {
-      urgentDecisions: pendingDecisions.length,
-      overdueLeaves: overdueLeaves.length,
-      disabledVehicles: disabledVehicles.length,
-      todayClinicPatients: todayClinicPatients.length,
-      selfUpdatedMembers: selfUpdatedMembers.length,
-      failedLogins: failedLogins.length,
-      unappliedPenalties: unappliedPenalties.length,
+      pendingMail: Number(pendingMailRow?.c || 0),
+      urgentDecisions: Number(pendingDecisionsRow?.c || 0),
+      overdueLeaves: Number(overdueLeavesRow?.c || 0),
+      disabledVehicles: Number(disabledVehiclesRow?.c || 0),
+      todayClinicPatients: Number(todayClinicPatientsRow?.c || 0),
+      selfUpdatedMembers: Number(selfUpdatedMembersRow?.c || 0),
+      failedLogins: unreadFailedCount,
+      totalFailedAudits,
+      unappliedPenalties: Number(unappliedPenaltiesRow?.c || 0),
       fuelMainBalance: Number(fuelTank?.main_balance || 0),
       fuelSubBalance: Number(fuelTank?.sub_balance || 0)
     }
@@ -88,10 +115,12 @@ export async function getDirectorNotifications(req, res) {
 
     const [recentAudits, maxAuditRow, unreadAuditRow, operational] = await Promise.all([
       db.all(
-        `SELECT a.id, a.user_id, a.username, COALESCE(u.full_name, '') as actor_full_name,
+        `SELECT a.id, a.user_id, a.username,
+                COALESCE(u_id.full_name, u_name.full_name, '') as actor_full_name,
                 a.action, a.ip_address, a.status, a.details, a.created_at
          FROM audit_logs a
-         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN users u_id ON u_id.id = a.user_id
+         LEFT JOIN users u_name ON u_id.id IS NULL AND u_name.username = a.username
          ORDER BY a.id DESC LIMIT 35`
       ),
       db.get('SELECT MAX(id) as maxId FROM audit_logs'),
@@ -110,7 +139,7 @@ export async function getDirectorNotifications(req, res) {
         last_seen_audit_id: lastSeenId,
         latest_audit_id: maxAuditRow?.maxId || 0,
         unread_audit_count: unreadAuditRow?.c || 0,
-        critical_alerts_count: 0,
+        critical_alerts_count: operational.alerts.length,
         operational_alerts: operational.alerts,
         operational_counters: operational.counters,
         recent_activities: notifications
@@ -157,11 +186,17 @@ export async function getMonitoringOverview(req, res) {
   try {
     const { db, isSqliteConnected } = getDb();
     const { search, category } = req.query;
+    const readRow = await db.get(
+      'SELECT last_seen_audit_id FROM monitoring_read_state WHERE user_id = ?',
+      [req.user.id]
+    );
+    const lastSeenId = readRow?.last_seen_audit_id || 0;
 
     const [
       auditRows,
       todayAuditsRow,
       totalAuditsRow,
+      unreadAuditsRow,
       failedAuditsRow,
       usersList,
       userEventCounts,
@@ -177,17 +212,20 @@ export async function getMonitoringOverview(req, res) {
       operational
     ] = await Promise.all([
       db.all(
-        `SELECT a.id, a.user_id, a.username, COALESCE(u.full_name, '') as actor_full_name,
+        `SELECT a.id, a.user_id, a.username,
+                COALESCE(u_id.full_name, u_name.full_name, '') as actor_full_name,
                 a.action, a.ip_address, a.status, a.details, a.created_at
          FROM audit_logs a
-         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN users u_id ON u_id.id = a.user_id
+         LEFT JOIN users u_name ON u_id.id IS NULL AND u_name.username = a.username
          ORDER BY a.id DESC LIMIT 400`
       ),
       db.get("SELECT COUNT(*) as c FROM audit_logs WHERE date(created_at) = date('now', 'localtime')"),
       db.get('SELECT COUNT(*) as c FROM audit_logs'),
+      db.get('SELECT COUNT(*) as c FROM audit_logs WHERE id > ?', [lastSeenId]),
       db.get("SELECT COUNT(*) as c FROM audit_logs WHERE status = 'failed'"),
       db.all('SELECT id, username, full_name, rank_title, department, role, status, last_login, created_at FROM users ORDER BY id ASC'),
-      db.all('SELECT username, COUNT(*) as action_count, MAX(created_at) as last_action_at FROM audit_logs GROUP BY username'),
+      db.all('SELECT user_id, username, COUNT(*) as cnt, MAX(created_at) as last_at FROM audit_logs GROUP BY user_id, username'),
       db.get('SELECT COUNT(*) as c FROM force_members'),
       db.get('SELECT COUNT(*) as c FROM vehicles'),
       db.get("SELECT COUNT(*) as c FROM vehicles WHERE status = 'جاهزة للعمل'"),
@@ -197,16 +235,41 @@ export async function getMonitoringOverview(req, res) {
       db.get('SELECT COUNT(*) as c FROM clinic_sheets'),
       db.get('SELECT COUNT(*) as c FROM mail_records'),
       db.get('SELECT COUNT(*) as c FROM operations_logs').catch(() => ({ c: 0 })),
-      buildLiveOperationalAlerts(db)
+      buildLiveOperationalAlerts(db, lastSeenId)
     ]);
 
-    const countMap = new Map(userEventCounts.map((r) => [r.username, r]));
+    const countById = new Map();
+    const countByUsername = new Map();
+    const lastById = new Map();
+    const lastByUsername = new Map();
+    for (const row of userEventCounts) {
+      const cnt = Number(row.cnt || 0);
+      const lastAt = String(row.last_at || '');
+      if (row.user_id) {
+        const uid = Number(row.user_id);
+        countById.set(uid, (countById.get(uid) || 0) + cnt);
+        if (!lastById.has(uid) || lastAt > lastById.get(uid)) {
+          lastById.set(uid, lastAt);
+        }
+      } else if (row.username) {
+        const uname = String(row.username);
+        countByUsername.set(uname, (countByUsername.get(uname) || 0) + cnt);
+        if (!lastByUsername.has(uname) || lastAt > lastByUsername.get(uname)) {
+          lastByUsername.set(uname, lastAt);
+        }
+      }
+    }
+
     const enrichedUsers = usersList.map((u) => {
-      const stats = countMap.get(u.username);
+      const uid = Number(u.id);
+      const uname = String(u.username || '');
+      const lastIdAt = lastById.get(uid) || '';
+      const lastNameAt = lastByUsername.get(uname) || '';
+      const lastCandidate = lastNameAt > lastIdAt ? lastNameAt : lastIdAt;
       return {
         ...u,
-        action_count: stats?.action_count || 0,
-        last_action_at: stats?.last_action_at || u.last_login || ''
+        action_count: (countById.get(uid) || 0) + (countByUsername.get(uname) || 0),
+        last_action_at: lastCandidate || u.last_login || ''
       };
     });
 
@@ -260,6 +323,7 @@ export async function getMonitoringOverview(req, res) {
         summary: {
           total_audits: totalAuditsRow?.c || 0,
           today_audits: todayAuditsRow?.c || 0,
+          unread_audits: unreadAuditsRow?.c || 0,
           failed_audits: failedAuditsRow?.c || 0,
           active_users: enrichedUsers.filter((u) => u.status === 'active').length
         },

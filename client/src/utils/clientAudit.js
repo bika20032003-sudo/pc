@@ -111,6 +111,10 @@ export function buildLocalMonitoringSnapshot() {
 
   const today = new Date().toISOString().slice(0, 10);
   const failedRecent = logs.filter((l) => l.status === 'failed' && Number(l.id) > lastSeenId);
+  const pendingDecisions = decisions.filter((d) => ['قيد التنفيذ', 'عاجل (لم ينفذ بعد)'].includes(d.status));
+  const overdueLeaves = leaves.filter((l) => ['سارية', 'نشط'].includes(l.Status || l.status) && String(l.EndDate || l.end_date || '').slice(0, 10) <= today && String(l.EndDate || l.end_date || '').trim() !== '');
+  const disabledVehicles = vehicles.filter((v) => v.status && v.status !== 'جاهزة للعمل');
+  const selfUpdated = forceMembers.filter((m) => Number(m.self_updated) === 1);
 
   const alerts = [];
   if (failedRecent.length > 0) {
@@ -148,7 +152,7 @@ export function buildLocalMonitoringSnapshot() {
     source: 'local_browser',
     last_seen_audit_id: lastSeenId,
     unread_audit_count: unreadAuditCount,
-    critical_alerts_count: 0,
+    critical_alerts_count: alerts.length,
     system_health: {
       status: 'local',
       database_engine: 'التخزين المحلي المؤمن (GitHub Pages / Offline)',

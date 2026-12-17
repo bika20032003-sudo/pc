@@ -176,8 +176,66 @@ export function requireSectionAccess(...allowedSectionIds) {
   };
 }
 
+export function canReceiveNotificationsAccount(user) {
+  if (!user || (user.status && user.status !== 'active')) return false;
+  if (isDirectorAccount(user) || isSystemEngineerAccount(user)) return true;
+  const role = String(user.role || '').trim().toLowerCase();
+  const username = String(user.username || '').trim().toLowerCase();
+  return role === 'super_admin' || role === 'admin' || username === 'admin' || Number(user.id) === 1;
+}
+
 /**
- * وسيط حصر إشعارات ومراقبة المنظومة على حساب مدير الأمن فقط (تحقق لحظي من SQLite)
+ * وسيط حصر إشعارات المنظومة على القيادة والمشرفين المصرح لهم (مدير الأمن، مهندس المنظومة، المشرف العام)
+ */
+export async function requireDirectorOrEngineer(req, res, next) {
+  try {
+    const auth = await fetchVerifiedActiveUser(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
+    }
+    const dbUser = auth.dbUser;
+
+    if (!canReceiveNotificationsAccount(dbUser)) {
+      return res.status(403).json({
+        success: false,
+        message: 'عذراً، هذا الإجراء مخصص للقيادة والمشرفين المصرح لهم باستلام الإشعارات فقط'
+      });
+    }
+
+    req.directorUser = dbUser;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * وسيط حصر مركز المراقبة الشامل على حساب مهندس المنظومة فقط
+ */
+export async function requireEngineerOnly(req, res, next) {
+  try {
+    const auth = await fetchVerifiedActiveUser(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
+    }
+    const dbUser = auth.dbUser;
+
+    if (!isSystemEngineerAccount(dbUser)) {
+      return res.status(403).json({
+        success: false,
+        message: 'عذراً، هذا القسم مخصص حصرياً لمهندس المنظومة فقط'
+      });
+    }
+
+    req.engineerUser = dbUser;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * وسيط حصر إشعارات ومراقبة المنظومة على حساب مدير الأمن أو مهندس المنظومة
  */
 export async function requireDirectorOnly(req, res, next) {
   try {

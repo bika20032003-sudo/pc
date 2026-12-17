@@ -506,7 +506,7 @@ function dispatchWebPushBatch(PDO $pdo, array $subscriptions, array $payload) {
 function shouldBroadcastAuditPush($action) {
     $a = trim((string)$action);
     if ($a === '') return false;
-    $ignorePrefixes = array('تنزيل', 'تصدير', 'تسجيل دخول', 'تأكيد قراءة');
+    $ignorePrefixes = array('تنزيل', 'تصدير', 'تسجيل دخول', 'تسجيل خروج', 'تأكيد قراءة');
     foreach ($ignorePrefixes as $prefix) {
         if (strpos($a, $prefix) === 0) {
             return false;

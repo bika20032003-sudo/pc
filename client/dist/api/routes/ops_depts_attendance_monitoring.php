@@ -269,35 +269,86 @@ function buildMonitoringPayload(PDO $pdo, $directorId) {
     $stUnread->execute(array($lastSeenId));
     $unreadCount = (int)$stUnread->fetchColumn();
 
+    // ربط غير مكرر: المطابقة بـ user_id أولاً، وعند غيابه فقط بـ username لمنع تكرار صفوف السجل
     $recentLogs = $pdo->query("
-        SELECT a.*, u.full_name AS actor_full_name, u.rank_title AS actor_rank_title, u.department AS actor_department
+        SELECT a.*,
+               COALESCE(u_id.full_name, u_name.full_name, '') AS actor_full_name,
+               COALESCE(u_id.rank_title, u_name.rank_title, '') AS actor_rank_title,
+               COALESCE(u_id.department, u_name.department, '') AS actor_department
         FROM audit_logs a
-        LEFT JOIN users u ON u.id = a.user_id OR u.username = a.username
+        LEFT JOIN users u_id ON u_id.id = a.user_id
+        LEFT JOIN users u_name ON u_id.id IS NULL AND u_name.username = a.username
         ORDER BY a.id DESC LIMIT 120
     ")->fetchAll(PDO::FETCH_ASSOC);
 
     $recentActivities = array();
-    $opAlerts = array();
+    $seenAuditIds = array();
     foreach ($recentLogs as $l) {
-        $l['id'] = (int)$l['id'];
-        $l['is_unread'] = ($l['id'] > $lastSeenId);
-        $recentActivities[] = $l;
-        if ($l['status'] === 'failed' && $l['id'] > $lastSeenId) {
-            $opAlerts[] = array(
-                'id' => 'failed-' . $l['id'],
-                'severity' => 'critical',
-                'title' => $l['action'],
-                'message' => $l['details'] ?: $l['username'],
-                'created_at' => $l['created_at']
-            );
+        $aid = (int)$l['id'];
+        if (isset($seenAuditIds[$aid])) {
+            continue;
         }
+        $seenAuditIds[$aid] = true;
+        $l['id'] = $aid;
+        $l['is_unread'] = ($aid > $lastSeenId);
+        $recentActivities[] = $l;
     }
 
+    // تجميع محاولات الفشل الأمنية غير المراجعة في تنبيه واحد دقيق دون تكرار بطاقات لكل سطر
+    $stUnreadFailedCnt = $pdo->prepare("SELECT COUNT(*) FROM audit_logs WHERE status = 'failed' AND id > ?");
+    $stUnreadFailedCnt->execute(array($lastSeenId));
+    $unreadFailedCount = (int)$stUnreadFailedCnt->fetchColumn();
+
+    $opAlerts = array();
+    if ($unreadFailedCount > 0) {
+        $stFailedRecent = $pdo->prepare("SELECT id, username, ip_address, details, created_at FROM audit_logs WHERE status = 'failed' AND id > ? ORDER BY id DESC LIMIT 10");
+        $stFailedRecent->execute(array($lastSeenId));
+        $failedRows = $stFailedRecent->fetchAll(PDO::FETCH_ASSOC);
+        $failedItems = array();
+        $seenItemText = array();
+        foreach ($failedRows as $fr) {
+            $actorLabel = !empty($fr['username']) ? $fr['username'] : 'مجهول';
+            $ipLabel = !empty($fr['ip_address']) ? $fr['ip_address'] : '-';
+            $timeLabel = !empty($fr['created_at']) ? $fr['created_at'] : '';
+            $itemLine = $actorLabel . ' (' . $ipLabel . ') • ' . $timeLabel;
+            if (!isset($seenItemText[$itemLine])) {
+                $seenItemText[$itemLine] = true;
+                $failedItems[] = $itemLine;
+            }
+            if (count($failedItems) >= 4) {
+                break;
+            }
+        }
+        $opAlerts[] = array(
+            'id' => 'alert_failed_logins',
+            'severity' => 'critical',
+            'section' => 'monitoring',
+            'title' => 'تنبيه أمني: محاولات دخول فاشلة جديدة',
+            'detail' => 'رُصد ' . $unreadFailedCount . ' محاولة دخول فاشلة غير مراجعة على المنظومة.',
+            'count' => $unreadFailedCount,
+            'items' => $failedItems
+        );
+    }
+
+    $today = date('Y-m-d');
     $tank = $pdo->query('SELECT main_balance, sub_balance, total_consumed FROM fuel_tanks WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+
+    $stOverdueLeaves = $pdo->prepare("SELECT COUNT(*) FROM leaves WHERE Status IN ('سارية', 'نشط') AND EndDate IS NOT NULL AND TRIM(EndDate) != '' AND substr(EndDate, 1, 10) <= ?");
+    $stOverdueLeaves->execute(array($today));
+
+    $stClinicToday = $pdo->prepare("SELECT COUNT(*) FROM clinic_patients cp INNER JOIN clinic_sheets cs ON cs.id = cp.sheet_id WHERE cs.sheet_date = ? AND TRIM(cp.full_name) != ''");
+    $stClinicToday->execute(array($today));
+
     $counters = array(
         'pendingMail' => (int)$pdo->query("SELECT COUNT(*) FROM mail_records WHERE status IN ('in_progress', 'تحت الإجراء')")->fetchColumn(),
-        'urgentDecisions' => (int)$pdo->query("SELECT COUNT(*) FROM decisions WHERE status = 'عاجل (لم ينفذ بعد)'")->fetchColumn(),
-        'failedLogins' => (int)$pdo->query("SELECT COUNT(*) FROM audit_logs WHERE status = 'failed'")->fetchColumn(),
+        'urgentDecisions' => (int)$pdo->query("SELECT COUNT(*) FROM decisions WHERE status IN ('عاجل (لم ينفذ بعد)', 'قيد التنفيذ')")->fetchColumn(),
+        'overdueLeaves' => (int)$stOverdueLeaves->fetchColumn(),
+        'disabledVehicles' => (int)$pdo->query("SELECT COUNT(*) FROM vehicles WHERE status != 'جاهزة للعمل'")->fetchColumn(),
+        'todayClinicPatients' => (int)$stClinicToday->fetchColumn(),
+        'selfUpdatedMembers' => (int)$pdo->query('SELECT COUNT(*) FROM force_members WHERE self_updated = 1')->fetchColumn(),
+        'unappliedPenalties' => (int)$pdo->query('SELECT COUNT(*) FROM penalties WHERE is_applied = 0')->fetchColumn(),
+        'failedLogins' => $unreadFailedCount,
+        'totalFailedAudits' => (int)$pdo->query("SELECT COUNT(*) FROM audit_logs WHERE status = 'failed'")->fetchColumn(),
         'fuelMainBalance' => $tank ? (float)$tank['main_balance'] : 0,
         'fuelSubBalance' => $tank ? (float)$tank['sub_balance'] : 0
     );
@@ -308,7 +359,7 @@ function buildMonitoringPayload(PDO $pdo, $directorId) {
         'unread_audit_count' => $unreadCount,
         'critical_alerts_count' => count($opAlerts),
         'operational_alerts' => $opAlerts,
-        'recent_activities' => array_slice($recentActivities, 0, 20),
+        'recent_activities' => array_slice($recentActivities, 0, 25),
         'operational_counters' => $counters,
         'all_logs' => $recentActivities,
         'generated_at' => gmdate('c')
@@ -325,6 +376,8 @@ function handleMonitoringRoutes($method, $subPath) {
         jsonResponse(array(
             'success' => true,
             'data' => array(
+                'last_seen_audit_id' => $m['last_seen_audit_id'],
+                'latest_audit_id' => $m['max_audit_id'],
                 'unread_audit_count' => $m['unread_audit_count'],
                 'critical_alerts_count' => $m['critical_alerts_count'],
                 'operational_alerts' => $m['operational_alerts'],
@@ -346,15 +399,48 @@ function handleMonitoringRoutes($method, $subPath) {
         $engineer = requireEngineerOnly($pdo, $jwtUser);
         $m = buildMonitoringPayload($pdo, $engineer['id']);
         $users = $pdo->query('SELECT id, username, full_name, badge_number, rank_title, department, role, status, last_login, created_at FROM users ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
+
+        $countById = array();
+        $countByUsername = array();
+        $lastById = array();
+        $lastByUsername = array();
+        $auditStatsRows = $pdo->query('SELECT user_id, username, COUNT(*) AS cnt, MAX(created_at) AS last_at FROM audit_logs GROUP BY user_id, username')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($auditStatsRows as $asr) {
+            $cnt = (int)$asr['cnt'];
+            $lastAt = isset($asr['last_at']) ? (string)$asr['last_at'] : '';
+            if (!empty($asr['user_id'])) {
+                $uid = (int)$asr['user_id'];
+                $countById[$uid] = (isset($countById[$uid]) ? $countById[$uid] : 0) + $cnt;
+                if (!isset($lastById[$uid]) || $lastAt > $lastById[$uid]) {
+                    $lastById[$uid] = $lastAt;
+                }
+            } elseif (!empty($asr['username'])) {
+                $uname = (string)$asr['username'];
+                $countByUsername[$uname] = (isset($countByUsername[$uname]) ? $countByUsername[$uname] : 0) + $cnt;
+                if (!isset($lastByUsername[$uname]) || $lastAt > $lastByUsername[$uname]) {
+                    $lastByUsername[$uname] = $lastAt;
+                }
+            }
+        }
+
         $activeUsers = 0;
         foreach ($users as &$u) {
-            $u['id'] = (int)$u['id'];
+            $uid = (int)$u['id'];
+            $u['id'] = $uid;
+            $uname = (string)$u['username'];
+            $u['action_count'] = (isset($countById[$uid]) ? $countById[$uid] : 0) + (isset($countByUsername[$uname]) ? $countByUsername[$uname] : 0);
+            $lastByIdVal = isset($lastById[$uid]) ? $lastById[$uid] : '';
+            $lastByUsernameVal = isset($lastByUsername[$uname]) ? $lastByUsername[$uname] : '';
+            $lastCandidate = $lastByUsernameVal > $lastByIdVal ? $lastByUsernameVal : $lastByIdVal;
+            $u['last_action_at'] = $lastCandidate !== '' ? $lastCandidate : (isset($u['last_login']) ? $u['last_login'] : '');
             if ($u['status'] === 'active') $activeUsers++;
         }
+        unset($u);
 
         $vehTotal = (int)$pdo->query('SELECT COUNT(*) FROM vehicles')->fetchColumn();
         $vehOut = (int)$pdo->query("SELECT COUNT(*) FROM vehicles WHERE status LIKE '%عطل%' OR status LIKE '%صيانة%' OR status LIKE '%خارج%'")->fetchColumn();
         $totalAudits = (int)$pdo->query('SELECT COUNT(*) FROM audit_logs')->fetchColumn();
+        $todayAudits = (int)$pdo->query("SELECT COUNT(*) FROM audit_logs WHERE date(created_at) = date('now', 'localtime')")->fetchColumn();
 
         jsonResponse(array(
             'success' => true,
@@ -362,8 +448,9 @@ function handleMonitoringRoutes($method, $subPath) {
                 'source' => 'sqlite',
                 'summary' => array(
                     'total_audits' => $totalAudits,
+                    'today_audits' => $todayAudits,
                     'unread_audits' => $m['unread_audit_count'],
-                    'failed_audits' => $m['operational_counters']['failedLogins'],
+                    'failed_audits' => $m['operational_counters']['totalFailedAudits'],
                     'active_users' => $activeUsers
                 ),
                 'system_health' => array(
