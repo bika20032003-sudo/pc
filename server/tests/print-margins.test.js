@@ -22,9 +22,11 @@ test('Print stylesheets use valid @page rules (no !important) and comfortable A4
     assert.ok(!/!important/i.test(block), `@page must not contain !important: ${block}`);
   }
 
-  // Printed A4 letter sheet must retain at least 7mm vertical / 10mm horizontal padding
-  assert.match(printHelper, /\.official-a4-letter-sheet\s*\{[\s\S]*?padding:\s*7mm\s+10mm\s*!important/);
-  assert.match(indexCss, /\.official-a4-letter-sheet\s*\{[\s\S]*?padding:\s*7mm\s+10mm\s*!important/);
+  // Printed A4 letter sheet must retain at least 5mm vertical / 10mm horizontal padding and safe 1-page min-height
+  assert.match(printHelper, /\.official-a4-letter-sheet\s*\{[\s\S]*?padding:\s*5mm\s+10mm\s*!important/);
+  assert.match(indexCss, /\.official-a4-letter-sheet\s*\{[\s\S]*?padding:\s*5mm\s+10mm\s*!important/);
+  assert.match(printHelper, /min-height:\s*230mm\s*!important/);
+  assert.match(indexCss, /min-height:\s*230mm\s*!important/);
 
   // Screen previews match real A4 margins (not cramped 4mm 6mm)
   for (const rel of [

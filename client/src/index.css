@@ -5024,7 +5024,7 @@ body {
     max-width: 100% !important;
     min-height: 0 !important;
     height: auto !important;
-    padding: 7mm 10mm !important;
+    padding: 5mm 10mm !important;
     box-sizing: border-box !important;
     margin: 0 auto !important;
     box-shadow: none !important;
@@ -5040,7 +5040,27 @@ body {
 
   #official-letter-to-print,
   #official-template-to-print {
-    min-height: 256mm !important;
+    min-height: 230mm !important;
+  }
+
+  #official-letter-to-print .a4-signature-block,
+  #official-template-to-print .a4-signature-block {
+    margin-top: 12px !important;
+    margin-bottom: 10px !important;
+  }
+
+  #official-letter-to-print .a4-cc-distribution-block + .a4-letter-footer,
+  #official-template-to-print .a4-cc-distribution-block + .a4-letter-footer {
+    margin-top: 6px !important;
+  }
+
+  #official-letter-to-print .a4-letter-footer,
+  #official-template-to-print .a4-letter-footer,
+  #official-letter-to-print .footer-details-row,
+  #official-template-to-print .footer-details-row {
+    font-size: 9.5px !important;
+    flex-wrap: wrap !important;
+    gap: 3px 10px !important;
   }
 
   #moi-exit-permit-to-print,
@@ -5163,7 +5183,7 @@ body {
 
   @page {
     size: A4 portrait;
-    margin: 12mm 14mm;
+    margin: 10mm 14mm;
   }
 }
 

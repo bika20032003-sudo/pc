@@ -1,4 +1,4 @@
-import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i,A=/^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,[A-Za-z0-9+/=\s]+$/i,u=["script","noscript","iframe","object","embed","applet","frame","frameset","meta","base","link","svg","math","form","input","textarea","select","button"];function b(i){return String(i??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function z(i){return i?v.test(String(i).trim()):!1}function $(i){return i?A.test(String(i).trim()):!1}function w(i,e="src"){const a=String(i??"").replace(/[\u0000-\u001f\u007f]+/g,"").trim();if(!a)return"";const o=a.toLowerCase();return o.startsWith("data:")?z(a)?a:"":o.startsWith("./")||o.startsWith("../")||o.startsWith("/")||o.startsWith("#")||o.startsWith("https://")||o.startsWith("http://")||String(e).toLowerCase()==="href"&&(o.startsWith("mailto:")||o.startsWith("tel:"))?a:""}function g(i){return String(i??"").replace(/expression\s*\(/gi,"blocked(").replace(/-moz-binding/gi,"blocked").replace(/behavior\s*:/gi,"blocked:").replace(/url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data:(?!image\/(?:png|jpe?g|webp|gif|bmp);base64,))[^)]*\)/gi,"url(about:blank)")}function S(i){let e=String(i??"");const a=u.join("|");return e=e.replace(new RegExp(`<\\s*(${a})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`,"gi"),""),e=e.replace(new RegExp(`<\\s*(${a})\\b[^>]*\\/?>`,"gi"),""),e=e.replace(/<\s*style\b([^>]*)>([\s\S]*?)<\s*\/\s*style\s*>/gi,(o,n,t)=>`<style${n}>${g(t)}</style>`),e=e.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction|xlink:href)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,""),e=e.replace(/\s+style\s*=\s*(["'])([\s\S]*?)\1/gi,(o,n,t)=>` style=${n}${g(t)}${n}`),e=e.replace(/\s+(src|href|poster|action)\s*=\s*(["'])\s*([\s\S]*?)\2/gi,(o,n,t,l)=>{const m=w(l,n);return m?` ${n}=${t}${b(m)}${t}`:` ${n}=${t}${t}`}),e}function j(i){const e=String(i??"");if(!e.trim())return"";if(typeof DOMParser<"u")try{const o=new DOMParser().parseFromString(e,"text/html");if(o&&o.body){const n=u.join(",");return o.body.querySelectorAll(n).forEach(t=>t.remove()),o.body.querySelectorAll("style").forEach(t=>{t.textContent=g(t.textContent||"")}),o.body.querySelectorAll("*").forEach(t=>{const l=Array.from(t.attributes||[]);for(const m of l){const r=m.name.toLowerCase();if(r.startsWith("on")||r==="srcdoc"||r==="formaction"||r==="xlink:href"){t.removeAttribute(m.name);continue}if(r==="style"){t.setAttribute("style",g(m.value));continue}if(r==="src"||r==="href"||r==="poster"||r==="action"){const d=w(m.value,r);d?t.setAttribute(m.name,d):t.removeAttribute(m.name)}}}),o.body.innerHTML}}catch{}return S(e)}let f="";async function _(){if(f)return f;try{f=(await k(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return f}const T=async(i,e="وثيقة رسمية")=>{try{const a=document.getElementById("moi-print-isolated-iframe");a&&a.remove();let o=j(i);if(o.includes("moi-logo.png")){const p=await _();p&&(o=o.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${p}"`))}const n=!!(i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))),t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.setAttribute("sandbox","allow-same-origin allow-modals"),t.style.position="fixed",t.style.left="-12000px",t.style.top="0",t.style.width=n?"297mm":"210mm",t.style.height=n?"210mm":"297mm",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0",t.style.pointerEvents="none",document.body.appendChild(t);let l="./";if(typeof window<"u"&&window.location){const p=window.location.href.split("#")[0].split("?")[0];l=p.endsWith("/")?p:p.substring(0,p.lastIndexOf("/")+1)}const m=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(p=>p.outerHTML).join(`
+import{_ as k}from"./index-fShNfy0n.js";const v=/^data:image\/(png|jpe?g|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i,A=/^data:(image\/(png|jpe?g|webp|gif|bmp)|application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document);base64,[A-Za-z0-9+/=\s]+$/i,u=["script","noscript","iframe","object","embed","applet","frame","frameset","meta","base","link","svg","math","form","input","textarea","select","button"];function b(i){return String(i??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function z(i){return i?v.test(String(i).trim()):!1}function $(i){return i?A.test(String(i).trim()):!1}function w(i,e="src"){const a=String(i??"").replace(/[\u0000-\u001f\u007f]+/g,"").trim();if(!a)return"";const o=a.toLowerCase();return o.startsWith("data:")?z(a)?a:"":o.startsWith("./")||o.startsWith("../")||o.startsWith("/")||o.startsWith("#")||o.startsWith("https://")||o.startsWith("http://")||String(e).toLowerCase()==="href"&&(o.startsWith("mailto:")||o.startsWith("tel:"))?a:""}function g(i){return String(i??"").replace(/expression\s*\(/gi,"blocked(").replace(/-moz-binding/gi,"blocked").replace(/behavior\s*:/gi,"blocked:").replace(/url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data:(?!image\/(?:png|jpe?g|webp|gif|bmp);base64,))[^)]*\)/gi,"url(about:blank)")}function S(i){let e=String(i??"");const a=u.join("|");return e=e.replace(new RegExp(`<\\s*(${a})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`,"gi"),""),e=e.replace(new RegExp(`<\\s*(${a})\\b[^>]*\\/?>`,"gi"),""),e=e.replace(/<\s*style\b([^>]*)>([\s\S]*?)<\s*\/\s*style\s*>/gi,(o,n,t)=>`<style${n}>${g(t)}</style>`),e=e.replace(/\s+(?:on[a-z0-9_-]+|srcdoc|formaction|xlink:href)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,""),e=e.replace(/\s+style\s*=\s*(["'])([\s\S]*?)\1/gi,(o,n,t)=>` style=${n}${g(t)}${n}`),e=e.replace(/\s+(src|href|poster|action)\s*=\s*(["'])\s*([\s\S]*?)\2/gi,(o,n,t,l)=>{const m=w(l,n);return m?` ${n}=${t}${b(m)}${t}`:` ${n}=${t}${t}`}),e}function j(i){const e=String(i??"");if(!e.trim())return"";if(typeof DOMParser<"u")try{const o=new DOMParser().parseFromString(e,"text/html");if(o&&o.body){const n=u.join(",");return o.body.querySelectorAll(n).forEach(t=>t.remove()),o.body.querySelectorAll("style").forEach(t=>{t.textContent=g(t.textContent||"")}),o.body.querySelectorAll("*").forEach(t=>{const l=Array.from(t.attributes||[]);for(const m of l){const r=m.name.toLowerCase();if(r.startsWith("on")||r==="srcdoc"||r==="formaction"||r==="xlink:href"){t.removeAttribute(m.name);continue}if(r==="style"){t.setAttribute("style",g(m.value));continue}if(r==="src"||r==="href"||r==="poster"||r==="action"){const d=w(m.value,r);d?t.setAttribute(m.name,d):t.removeAttribute(m.name)}}}),o.body.innerHTML}}catch{}return S(e)}let f="";async function _(){if(f)return f;try{f=(await k(()=>import("./moi-logo-b64-BrJI_P2u.js"),[],import.meta.url))?.MOI_LOGO_BASE64||""}catch{}return f}const T=async(i,e="وثيقة رسمية")=>{try{const a=document.getElementById("moi-print-isolated-iframe");a&&a.remove();let o=j(i);if(o.includes("moi-logo.png")){const p=await _();p&&(o=o.replace(/src=["'][^"']*moi-logo\.png[^"']*["']/gi,`src="${p}"`))}const n=!!(i&&(i.includes("size: A4 landscape")||i.includes("printable-force-roster")||i.includes("orientation-landscape")||i.includes("indictment-sheet-page"))),t=document.createElement("iframe");t.id="moi-print-isolated-iframe",t.setAttribute("sandbox","allow-same-origin allow-modals"),t.style.position="fixed",t.style.left="-12000px",t.style.top="0",t.style.width=n?"297mm":"210mm",t.style.height=n?"210mm":"297mm",t.style.border="none",t.style.zIndex="-9999",t.style.opacity="0",t.style.pointerEvents="none",document.body.appendChild(t);let l="./";if(typeof window<"u"&&window.location){const p=window.location.href.split("#")[0].split("?")[0];l=p.endsWith("/")?p:p.substring(0,p.lastIndexOf("/")+1)}const m=Array.from(document.querySelectorAll('style, link[rel="stylesheet"]')).map(p=>p.outerHTML).join(`
 `),r=t.contentWindow.document;r.open(),r.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
@@ -73,7 +73,7 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
           }
           @page {
             size: ${n?"A4 landscape":"A4 portrait"};
-            margin: ${n?"8mm 10mm":"12mm 14mm"};
+            margin: ${n?"8mm 10mm":"10mm 14mm"};
           }
           html, body {
             margin: 0 !important;
@@ -95,10 +95,6 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
-          #official-letter-to-print,
-          #official-template-to-print {
-            min-height: 256mm !important;
-          }
           .official-a4-letter-sheet {
             position: relative !important;
             box-shadow: none !important;
@@ -108,7 +104,7 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
             max-width: 100% !important;
             min-height: 0 !important;
             height: auto !important;
-            padding: 7mm 10mm !important;
+            padding: 5mm 10mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -116,6 +112,10 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
             flex-direction: column !important;
             direction: rtl !important;
             overflow: visible !important;
+          }
+          #official-letter-to-print,
+          #official-template-to-print {
+            min-height: 230mm !important;
           }
           /* Leaves Section Forms: Form ن ش 1/99 & Exit Permit (Clean 1-page A4 within margins) */
           #official-leave-form-99,
@@ -367,32 +367,32 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
           }
           .a4-recipient-headline {
             text-align: center !important;
-            margin-bottom: 14px !important;
+            margin-bottom: 8px !important;
           }
           .a4-recipient-headline h3 {
-            font-size: 19px !important;
+            font-size: 18px !important;
             font-weight: 800 !important;
             color: #000000 !important;
             margin: 0 !important;
           }
           .a4-greetings-section {
-            margin-bottom: 14px !important;
+            margin-bottom: 8px !important;
           }
           .greeting-line-1 {
-            font-size: 16px !important;
+            font-size: 15.5px !important;
             font-weight: 700 !important;
-            margin: 0 0 4px 0 !important;
+            margin: 0 0 3px 0 !important;
           }
           .greeting-line-2 {
-            font-size: 15px !important;
+            font-size: 14.5px !important;
             font-weight: 700 !important;
             margin: 0 !important;
-            line-height: 1.5 !important;
+            line-height: 1.45 !important;
           }
           .a4-body-content {
-            margin-bottom: 18px !important;
-            line-height: 1.85 !important;
-            font-size: 15.5px !important;
+            margin-bottom: 10px !important;
+            line-height: 1.72 !important;
+            font-size: 15px !important;
             flex: 0 0 auto !important;
           }
           .body-main-clause {
@@ -436,8 +436,8 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
             flex-direction: row !important;
             justify-content: flex-end !important;
             width: 100% !important;
-            margin-top: 22px !important;
-            margin-bottom: 16px !important;
+            margin-top: 12px !important;
+            margin-bottom: 10px !important;
             box-sizing: border-box !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
@@ -550,7 +550,7 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
           .a4-letter-footer {
             margin-top: auto !important;
             width: 100% !important;
-            font-size: 11px !important;
+            font-size: 9.5px !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
@@ -560,13 +560,14 @@ import{_ as k}from"./index-CcvS-xsH.js";const v=/^data:image\/(png|jpe?g|webp|gi
           .footer-solid-divider {
             height: 1px !important;
             background: #cbd5e1 !important;
-            margin-bottom: 5px !important;
+            margin-bottom: 4px !important;
           }
           .footer-details-row {
             display: flex !important;
             flex-direction: row !important;
             flex-wrap: wrap !important;
-            gap: 4px 12px !important;
+            gap: 3px 10px !important;
+            font-size: 9.5px !important;
             justify-content: space-between !important;
             color: #64748b !important;
           }
