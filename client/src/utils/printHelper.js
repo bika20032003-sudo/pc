@@ -143,8 +143,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             display: table-footer-group !important;
           }
           @page {
-            size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'} !important;
-            margin: ${isLandscape ? '8mm 10mm' : '12mm 14mm'} !important;
+            size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'};
+            margin: ${isLandscape ? '8mm 10mm' : '12mm 14mm'};
           }
           html, body {
             margin: 0 !important;
@@ -168,7 +168,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           }
           #official-letter-to-print,
           #official-template-to-print {
-            min-height: 262mm !important;
+            min-height: 256mm !important;
           }
           .official-a4-letter-sheet {
             position: relative !important;
@@ -179,7 +179,7 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
             max-width: 100% !important;
             min-height: 0 !important;
             height: auto !important;
-            padding: 2mm 4mm !important;
+            padding: 7mm 10mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             color: #000000 !important;
@@ -636,6 +636,8 @@ export const printDocumentInIframe = async (contentHtml, documentTitle = 'وثي
           .footer-details-row {
             display: flex !important;
             flex-direction: row !important;
+            flex-wrap: wrap !important;
+            gap: 4px 12px !important;
             justify-content: space-between !important;
             color: #64748b !important;
           }

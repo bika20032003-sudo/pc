@@ -5024,7 +5024,7 @@ body {
     max-width: 100% !important;
     min-height: 0 !important;
     height: auto !important;
-    padding: 2mm 4mm !important;
+    padding: 7mm 10mm !important;
     box-sizing: border-box !important;
     margin: 0 auto !important;
     box-shadow: none !important;
@@ -5036,6 +5036,11 @@ body {
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  #official-letter-to-print,
+  #official-template-to-print {
+    min-height: 256mm !important;
   }
 
   #moi-exit-permit-to-print,
