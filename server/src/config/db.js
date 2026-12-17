@@ -542,6 +542,80 @@ export async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_clinic_patients_force ON clinic_patients(force_member_id);
     `);
 
+    // إعادة بناء نظيفة لمرة واحدة لحسابات النظام الثلاثة المعزولة (1: admin، 2: director، 3: يحي)
+    const accountsResetMarker = path.resolve(dataDir, '.accounts_clean_reset_v2');
+    if (!fs.existsSync(accountsResetMarker)) {
+      await dbInstance.exec('BEGIN TRANSACTION;');
+      try {
+        await dbInstance.exec('DELETE FROM auth_db.monitoring_read_state;');
+        await dbInstance.exec('DELETE FROM auth_db.users;');
+        try {
+          await dbInstance.exec("DELETE FROM auth_db.sqlite_sequence WHERE name = 'users';");
+        } catch (_) {}
+
+        const adminHash = bcrypt.hashSync('admin1234', 12);
+        await dbInstance.run(`
+          INSERT INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          1,
+          'admin',
+          'admin@moi.gov.ly',
+          adminHash,
+          'عبدالصمد موسى محمد الشيخ الانصارى',
+          'MOI-10492',
+          'مشرف المنظومة والإدارة العامة',
+          'ديوان مديرية أمن أوباري',
+          'super_admin',
+          '["all"]',
+          'active',
+          ''
+        ]);
+
+        await dbInstance.run(`
+          INSERT INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          2,
+          'director',
+          'director@ubari.moi.gov.ly',
+          '$2a$10$utlxep.XbJdsgaem2LP2Su/dHPiUeEjfH6CE0aFvhzePriz4uHzf2',
+          'لواء / موسى سعد محمد البدين',
+          'MOI-10492',
+          'لواء شرطة / مدير أمن أوباري',
+          'مكتب مدير أمن أوباري',
+          'director',
+          '["dashboard","operations","decisions","force","departments","vehicles","fuel","weapons","leaves","clinic","penalties","mail","referred","letters"]',
+          'active',
+          './director-ubari.jpg'
+        ]);
+
+        await dbInstance.run(`
+          INSERT INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+          3,
+          'يحي',
+          'yahya@moi.gov.ly',
+          '$2a$10$paiL2xphSQXdsW6nDyOhu.p2BlH.i6nZSpDhRIrtM7QYlGG1/Na5K',
+          'مهندس المنظومة',
+          'ENG-001',
+          'مهندس المنظومة',
+          'إدارة النظم والمراقبة التقنية',
+          'system_engineer',
+          '["all"]',
+          'active',
+          ''
+        ]);
+
+        await dbInstance.exec('COMMIT;');
+        fs.writeFileSync(accountsResetMarker, new Date().toISOString(), 'utf8');
+      } catch (resetErr) {
+        await dbInstance.exec('ROLLBACK;').catch(() => {});
+        throw resetErr;
+      }
+    }
+
     // 8. التحقق من وجود حساب المشرف العام (عبدالصمد) + حساب مدير الأمن (قراءة فقط) + حساب مهندس المنظومة (يحي)
     const adminUser = await dbInstance.get("SELECT id, email, full_name, avatar FROM users WHERE id = 1 OR username = 'admin' LIMIT 1");
     if (!adminUser) {

@@ -31,4 +31,7 @@ server/bin/
 *.db-wal
 .jwt_secret
 .schema_ready*
+.accounts_clean_reset*
+.engineer_user_seeded*
+.director_abdulsamad_split*
 *.zip

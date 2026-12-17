@@ -47,6 +47,11 @@ function getDbConnection($reset = false) {
 
     attachAccountsDatabase($pdo, $dataDir);
 
+    $accountsResetMarker = $dataDir . '/.accounts_clean_reset_v2';
+    if (!is_file($accountsResetMarker)) {
+        resetAndRecreateOfficialAccounts($pdo, $dataDir, $accountsResetMarker);
+    }
+
     $engineerSeedMarker = $dataDir . '/.engineer_user_seeded_v1';
     if (!is_file($engineerSeedMarker)) {
         ensureEngineerAccountSeeded($pdo, $engineerSeedMarker);
@@ -58,6 +63,78 @@ function getDbConnection($reset = false) {
     }
 
     return $pdo;
+}
+
+function resetAndRecreateOfficialAccounts(PDO $pdo, $dataDir, $markerPath) {
+    try {
+        $pdo->beginTransaction();
+        $pdo->exec('DELETE FROM auth_db.monitoring_read_state;');
+        $pdo->exec('DELETE FROM auth_db.users;');
+        try {
+            $pdo->exec("DELETE FROM auth_db.sqlite_sequence WHERE name = 'users';");
+        } catch (Exception $eSeq) {}
+
+        $adminHash = password_hash('admin1234', PASSWORD_BCRYPT, array('cost' => 10));
+        $stmt = $pdo->prepare('INSERT INTO auth_db.users (id, username, email, password_hash, full_name, badge_number, rank_title, department, role, allowed_sections, status, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+
+        // 1. حساب المشرف العام: عبدالصمد موسى محمد الشيخ الانصارى
+        $stmt->execute(array(
+            1,
+            'admin',
+            'admin@moi.gov.ly',
+            $adminHash,
+            'عبدالصمد موسى محمد الشيخ الانصارى',
+            'MOI-10492',
+            'مشرف المنظومة والإدارة العامة',
+            'ديوان مديرية أمن أوباري',
+            'super_admin',
+            '["all"]',
+            'active',
+            ''
+        ));
+
+        // 2. حساب مدير الأمن (قراءة ومتابعة وإشعارات فقط)
+        $stmt->execute(array(
+            2,
+            'director',
+            'director@ubari.moi.gov.ly',
+            '$2a$10$utlxep.XbJdsgaem2LP2Su/dHPiUeEjfH6CE0aFvhzePriz4uHzf2',
+            'لواء / موسى سعد محمد البدين',
+            'MOI-10492',
+            'لواء شرطة / مدير أمن أوباري',
+            'مكتب مدير أمن أوباري',
+            'director',
+            '["dashboard","operations","decisions","force","departments","vehicles","fuel","weapons","leaves","clinic","penalties","mail","referred","letters"]',
+            'active',
+            './director-ubari.jpg'
+        ));
+
+        // 3. حساب مهندس المنظومة: يحي
+        $stmt->execute(array(
+            3,
+            'يحي',
+            'yahya@moi.gov.ly',
+            '$2a$10$paiL2xphSQXdsW6nDyOhu.p2BlH.i6nZSpDhRIrtM7QYlGG1/Na5K',
+            'مهندس المنظومة',
+            'ENG-001',
+            'مهندس المنظومة',
+            'إدارة النظم والمراقبة التقنية',
+            'system_engineer',
+            '["all"]',
+            'active',
+            ''
+        ));
+
+        $pdo->commit();
+        $nowIso = date('c');
+        @file_put_contents($markerPath, $nowIso, LOCK_EX);
+        @file_put_contents($dataDir . '/.engineer_user_seeded_v1', $nowIso, LOCK_EX);
+        @file_put_contents($dataDir . '/.director_abdulsamad_split_v1', $nowIso, LOCK_EX);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+    }
 }
 
 function attachAccountsDatabase(PDO $pdo, $dataDir) {
