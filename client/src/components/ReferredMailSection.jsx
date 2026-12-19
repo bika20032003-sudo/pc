@@ -61,7 +61,7 @@ export default function ReferredMailSection({ user = {} }) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch (_) {}
+    } catch (_) { }
     return [];
   });
 
@@ -74,7 +74,7 @@ export default function ReferredMailSection({ user = {} }) {
           return parsed.map((d) => d.DepartmentName || d.department_name).filter(Boolean);
         }
       }
-    } catch (_) {}
+    } catch (_) { }
     return ['الشؤون الأمنية', 'الشؤون العامة', 'قسم الخدمات'];
   });
 
@@ -104,7 +104,7 @@ export default function ReferredMailSection({ user = {} }) {
           setReferredList(mapped);
           try {
             localStorage.setItem('ubari_referred_mail', JSON.stringify(mapped));
-          } catch (_) {}
+          } catch (_) { }
         }
       }
 
@@ -138,7 +138,7 @@ export default function ReferredMailSection({ user = {} }) {
   useEffect(() => {
     try {
       localStorage.setItem('ubari_referred_mail', JSON.stringify(referredList));
-    } catch (_) {}
+    } catch (_) { }
   }, [referredList]);
 
   // Unique Departments appearing in referrals + directorate list
